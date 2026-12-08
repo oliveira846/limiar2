@@ -9,9 +9,9 @@
 
 | Arquivo | Função | Status |
 | :--- | :--- | :--- |
-| [`art_bible_spec.md`](art_bible_spec.md) | Bíblia de Arte numérica: paleta mestre curada (47 cores cenário + 22 protagonista), inventário de tiles `64×32`, paredes, props 3D, Normal Maps 2.5D e tabela de iluminação. | **Aprovado (`PG-V2-01: 9.2/10`)** — Aguardando OK do criador |
-| [`art_bible_preview.html`](art_bible_preview.html) | Estúdio interativo autocontido (`640×360`) com **lanterna 2.5D em tempo real sobre Normal Maps**, protagonista animada em `Y-sort` (todas as 6 animações), alternador de luzes raras, inspetor `3×`, atlas e paleta clicável. | **Aprovado (`PG-V2-01: 9.2/10`)** — Aguardando OK do criador |
-| [`assets/`](assets/warehouse_palette.json) | `54` PNGs do depósito (`25` pares Difuso+Normal + `4` emissivos) + `player_iso*` extraída de `raw_videos/` + folhas de inspeção (`tileset_atlas_sheet.png`, `protagonist_showcase_sheet.png`) + renders `640×360`. | Auditado (`0` semi-alfa, `0` `#000000`, `0.77%` órfãos) |
+| [`art_bible_spec.md`](art_bible_spec.md) | Bíblia de Arte V2.1 Hi-Bit Nítido: paleta mestre (47 cores cenário + 24 protagonista), tiles `96×48`, paredes `96×144`, props 3D, protagonista `96×96` (`86 px`), Normal Maps 2.5D e iluminação limpa. | Aprovado (`PG-V2-02`: `9.8/10`) |
+| [`art_bible_preview.html`](art_bible_preview.html) | Estúdio interativo autocontido (`640×360` *full-bleed*) com **lanterna 2.5D nítida ao vivo sobre Normal Maps**, protagonista `96×96` animada em `Y-sort` (6 animações), alternador de luzes raras, inspetor `2×`, atlas e paleta clicável. | Aprovado (`PG-V2-02`: `9.8/10`) |
+| [`assets/`](assets/warehouse_palette.json) | `50` PNGs Hi-Bit do depósito (`23` pares Difuso+Normal + `4` emissivos) + `player_iso*` `96×96` extraída de `raw_videos/` + folhas de inspeção (`tileset_atlas_sheet.png`, `protagonist_showcase_sheet.png`) + renders `640×360`. | Auditado (`16/16` em `testes/rodar_testes.py`) |
 
 ---
 
@@ -19,4 +19,5 @@
 
 | Ciclo | Data | Alvo Avaliado | Avaliador (Tier) | Nota (1–10) | Decisão | Observações |
 | :---: | :--- | :--- | :--- | :---: | :--- | :--- |
-| `PG-V2-01` | `2026-12-08` | `art_bible_spec.md` + `art_bible_preview.html` + `preview/assets/` + `tools/` | Avaliador Independente (`flash`) | **`9.2`** | **APROVADO (`>= 9.0`)** — `src/` bloqueado até OK do criador | 66 PNGs com `0` semi-alfa e `0` `#000000`; `player_iso*` `0.77%` órfãos e `norma=1.000`; aplicados ainda os 5 polimentos pós-auditoria (`47` cores, `idle_back`/`aim_back` no HTML, `touchstart`, toggle do LED da porta, default de `validate_assets.py` e docstring do extrator). |
+| `PG-V2-01` | `2026-12-08` | `art_bible_spec.md` + `art_bible_preview.html` + `preview/assets/` (V2 `64×32`/`64×64`) | Avaliador Independente (`flash`) | `9.2` | APROVADO (`>= 9.0`) | Criador pediu upgrade de nitidez na protagonista e enquadramento mais próximo. |
+| `PG-V2-02` | `2026-12-08` | **Upgrade V2.1 Hi-Bit Nítido** (`96×48`, `96×96`, *full-bleed* `0` vazio, lanterna limpa) | Revisor Independente (`flash`) | `9.8` | APROVADO (`>= 9.0`) | R1 `7.7` → R2 `8.9` → **R3 `9.8`**: `16/16` testes, `0` px vazio `#070b14`, zero corte na porta NE, protagonista `96×96` cristalina. |

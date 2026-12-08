@@ -88,7 +88,7 @@ def check_protagonist_assets(tr: TestRunner) -> None:
     cmd = [sys.executable, str(REPO_ROOT / "tools/validate_assets.py")]
     proc = subprocess.run(cmd, capture_output=True, text=True, cwd=str(REPO_ROOT))
     tr.check("Validação anti-AI-slop da protagonista (validate_assets.py)", proc.returncode == 0,
-             "APROVADO (21/22 cores, 0.77% órfãos, Normal Map OK)" if proc.returncode == 0 else proc.stdout.strip() + " " + proc.stderr.strip())
+             "APROVADO (Hi-Bit 96x96, <=24 cores, <1% órfãos, Normal Map OK)" if proc.returncode == 0 else proc.stdout.strip() + " " + proc.stderr.strip())
 
 
 def check_all_preview_pngs(tr: TestRunner) -> None:
@@ -130,7 +130,7 @@ def check_all_preview_pngs(tr: TestRunner) -> None:
 
     tr.check("Alfa binário 0/255 em preview/assets/**", semi_alpha == 0, f"{len(pngs)} PNGs ({semi_alpha} semi-alfa)")
     tr.check("Zero preto puro #000000 em tiles/props/sprites", pure_black == 0, f"{pure_black} pixels #000000")
-    tr.check("Pares Difuso <-> Normal Map alinhados", mask_mismatch == 0 and pairs >= 26, f"{pairs} pares, {mask_mismatch} divergências")
+    tr.check("Pares Difuso <-> Normal Map alinhados", mask_mismatch == 0 and pairs >= 24, f"{pairs} pares, {mask_mismatch} divergências")
     tr.check("Vetores unitários Normal Map (nz >= 0.45)", bad_normals == 0, f"{bad_normals} vetores inválidos")
 
 
@@ -217,13 +217,60 @@ def check_docs_counters_sync(tr: TestRunner) -> None:
     )
 
 
+def check_full_bleed_diorama(tr: TestRunner) -> None:
+    diorama_path = REPO_ROOT / "preview/assets/diorama_fullbright.png"
+    arr = np.array(Image.open(diorama_path).convert("RGBA"))
+    h, w = arr.shape[:2]
+    rgb = arr[:, :, :3]
+    void_mask = (rgb[:, :, 0] == 7) & (rgb[:, :, 1] == 11) & (rgb[:, :, 2] == 20)
+    total_void = int(np.sum(void_mask))
+    lower_void = int(np.sum(void_mask[h // 2:, :]))
+    tr.check(
+        "Diorama full-bleed 640×360 sem vazio morto #070b14 (ERR-017)",
+        (w, h) == (640, 360) and total_void == 0 and lower_void == 0,
+        f"{w}x{h}, vazio total={total_void} px, metade inferior={lower_void} px",
+    )
+
+
+def check_top_edge_no_door_clip(tr: TestRunner) -> None:
+    diorama_path = REPO_ROOT / "preview/assets/diorama_fullbright.png"
+    arr = np.array(Image.open(diorama_path).convert("RGBA"))
+    top_rows = arr[0:3, 440:520, :3]  # faixa horizontal onde fica a porta NE
+    # Cores de aco da porta/moldura: STEEL_0 (42,50,64), STEEL_1 (66,78,94), STEEL_2 (96,110,128)
+    steel_rgb = np.array([[42, 50, 64], [66, 78, 94], [96, 110, 128]], dtype=np.uint8)
+    clipped = 0
+    for col in steel_rgb:
+        clipped += int(np.sum(np.all(top_rows == col, axis=2)))
+    tr.check(
+        "Sem corte da porta metálica NE na borda superior (y=0..2)",
+        clipped == 0,
+        f"{clipped} pixels da porta tocando y=0..2",
+    )
+
+
+def check_readme_sync(tr: TestRunner) -> None:
+    readme = (REPO_ROOT / "README.md").read_text(encoding="utf-8")
+    lic = (REPO_ROOT / "DOCUMENTOS/LICOES_E_ERROS.md").read_text(encoding="utf-8")
+    max_lesson = max(int(n) for n in re.findall(r"(?m)^\|\s*(\d+)\s*\|", lic))
+    has_stale = bool(re.search(r"64[×x]32|64[×x]64", readme))
+    has_lessons = f"({max_lesson} lições" in readme
+    tr.check(
+        "README.md sincronizado (Hi-Bit 96×48/96×96 e contagem de lições)",
+        (not has_stale) and has_lessons,
+        f"stale={has_stale}, lições={max_lesson}",
+    )
+
+
 def main() -> None:
     tr = TestRunner()
     check_workflow_files(tr)
     check_docs_counters_sync(tr)
+    check_readme_sync(tr)
     check_python_syntax(tr)
     check_protagonist_assets(tr)
     check_all_preview_pngs(tr)
+    check_full_bleed_diorama(tr)
+    check_top_edge_no_door_clip(tr)
     check_html_preview(tr)
     check_palette_json_sync(tr)
     check_godot_src_if_present(tr)

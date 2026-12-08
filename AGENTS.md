@@ -28,7 +28,7 @@ Antes de propor planos, editar arquivos ou escrever código:
 - **Engine:** Godot `4.4.1-stable`.
 - **Renderer:** `gl_compatibility` (obrigatório para WebGL2).
 - **Export Web:** **single-threaded** (`variant/thread_support=false`) no GitHub Pages (`https://oliveira846.github.io/limiar2/`), sem COOP/COEP, com `.nojekyll` e `include_filter="*.json"`.
-- **Resolução e Pixel Art:** `640×360` nativa, `stretch/mode="viewport"`, `stretch/aspect="keep"`, tiles isométricos `64×32` (`2:1`), filtro `Nearest`, `snap_2d_transforms_to_pixel=true`, alfa binário `0/255`, zero `#000000` chapado, zero *AI slop*.
+- **Resolução e Pixel Art:** `640×360` nativa (enquadramento *full-bleed* próximo), `stretch/mode="viewport"`, `stretch/aspect="keep"`, tiles isométricos Hi-Bit `96×48` (`2:1`), protagonista `96×96` (`86 px` útil), filtro `Nearest`, `snap_2d_transforms_to_pixel=true`, alfa binário `0/255`, zero `#000000` chapado, zero *AI slop*.
 - **Protagonista (Google Flow):** Vídeos 1080p em `raw_videos/` sempre com fundo **Chroma Blue (`#0044FF`)** (nunca verde por causa da jaqueta verde-oliva) e câmera travada 30° isométrico.
 - **Áudio:** Proibido `AudioStreamGenerator` em runtime no Web single-thread; usar foley real em `.ogg`/`.wav` curtos (mapa em `DOCUMENTOS/prompts/PROMPTS_SONS.md`).
 - **Testes:** Toda entrega deve passar em `python3 testes/rodar_testes.py` (e Godot `4.4.1 --headless` sempre que `src/` existir).

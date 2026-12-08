@@ -182,6 +182,17 @@ Todo novo erro adicionado a este arquivo deve seguir exatamente os campos abaixo
   2. Definir `environment/defaults/default_clear_color=Color(0.0235, 0.0353, 0.0588, 1)` (`#06090f`) em `preview/warehouse_test/project.godot`.
 - **Prevenção:** Nunca colar duas chamadas consecutivas a `Godot_v4.4.1-stable_win64.exe` sem `-Wait` no PowerShell, e sempre validar renderização real via `xvfb-run` + `--write-movie` em Godot 4.4.1 OpenGL3 (`gl_compatibility`).
 
+### `ERR-017` — Triângulos vazios `#070b14` nos cantos do viewport `16:9` no diorama *full-bleed* (`PG-V2-02`)
+- **Data:** `2026-12-08`
+- **Categoria:** `Render/PixelArt`
+- **Sintoma:** Na primeira rodada do `PG-V2-02` (`7.7 / 10`), `preview/assets/diorama_fullbright.png` ainda exibia `17.86%` da tela (`73.7%` do canto inferior esquerdo, `33.6%` do inferior direito e `26.8%` do topo) em vazio `#070b14`, contradizendo o requisito de enquadramento *full-bleed*.
+- **Causa Raiz:** Uma grade isométrica `8×8` de tiles `96×48` com origem em `(368, 26)` termina antes das coordenadas de grade correspondentes aos cantos `(0, 360)` (`gx≈3.5, gy≈11.1`) e `(640, 360)` (`gx≈10.1, gy≈4.5`), além de deixar o fundo cru acima do corte das paredes NW/NE.
+- **Solução:**
+  1. Expandir o piso para `13×13` (`MAP_COLS = 13, MAP_ROWS = 13`) e estender as paredes NW/NE para `10` módulos cada em `tools/build_warehouse_art_v2.py`.
+  2. Preencher a laje arquitetônica de corte do teto acima do topo das paredes NW/NE com `PAL["OUT_INDIGO"]` (alinhado ao conceito visual `warehouse_mood_concept.jpg`).
+  3. Adicionar checagem automática em `testes/rodar_testes.py` (`check_full_bleed_diorama`) garantindo `0` pixels vazios `#070b14` em `preview/assets/diorama_fullbright.png`.
+- **Prevenção:** Sempre projetar os 4 cantos do viewport `640×360` de volta para `(gx, gy)` antes de escolher o tamanho do mapa e validar pixel a pixel via teste automatizado.
+
 ---
 
 ## Registro de Rodadas de Build, Testes e CI
@@ -200,6 +211,7 @@ Todo novo erro adicionado a este arquivo deve seguir exatamente os campos abaixo
 | `R08 — 2026-12-08` | CI GitHub Pages (`deploy-web.yml`) | **VERDE (`run 48034698451`)** — publicado em `oliveira846.github.io/limiar2/` | `ERR-014` (`Found 0 artifact(s)` resolvido separando jobs `build` e `deploy`). |
 | `R09 — 2026-12-08` | Execução local Windows após clone limpo | Diagnosticado e reproduzido | `ERR-015` (necessidade de `--headless --import --quit` 1× após `git clone`). |
 | `R10 — 2026-12-08` | Versão de teste isolada `preview/warehouse_test/` (`PG-04: 9.3/10`) + renderização real OpenGL3 | **PASSOU (`33/33` headless + frame real OpenGL3 validado)** | `ERR-016` (corrida assíncrona no PowerShell sem `Start-Process -Wait` + `default_clear_color` ajustado para `#06090f` + toast/luz solar polidos). |
-| `V2-R01 — 2026-12-08` | **Recomeço Limpo do Zero (`archive/legacy-v1`) — Fase 0: Bíblia de Arte (`preview/`)** | `54` PNGs depósito + `player_iso*` auditados (`0` semi-alfa, `0` `#000000`, `0.77%` órfãos) + `art_bible_preview.html` (`node --check` OK) | Zero erros. `src/` removido intencionalmente na `main` até aprovação da arte (`PG-V2-01 >= 9.0` + OK do criador); CI Web restrito a `paths: ['src/**']`. |
+| `V2-R01 — 2026-12-08` | **Recomeço Limpo do Zero (`archive/legacy-v1`) — Fase 0: Bíblia de Arte (`preview/`)** | `54` PNGs depósito + `player_iso*` auditados (`0` semi-alfa, `0` `#000000`, `0.77%` órfãos) + `art_bible_preview.html` (`node --check` OK); `PG-V2-01` (`9.2 / 10`) | Zero erros. `src/` removido intencionalmente na `main` até aprovação da arte (`PG-V2-01 >= 9.0` + OK do criador); CI Web restrito a `paths: ['src/**']`. |
+| `V2-R02 — 2026-12-08` | **Upgrade Hi-Bit V2.1 (`96×48` full-bleed + protagonista `96×96`)** | R1 `7.7` → R2 `8.9` → **R3 `PG-V2-02` APROVADO (`9.8 / 10`)**; `16/16` em `testes/rodar_testes.py` | `ERR-017` resolvido (`0` px vazio `#070b14`, zero corte superior na porta NE, `README.md` sincronizado e protegido por testes). |
 
-*(Adicione novos blocos `ERR-017`... acima desta tabela sempre que surgir um defeito real durante o desenvolvimento ou CI.)*
+*(Adicione novos blocos `ERR-018`... acima desta tabela sempre que surgir um defeito real durante o desenvolvimento ou CI.)*

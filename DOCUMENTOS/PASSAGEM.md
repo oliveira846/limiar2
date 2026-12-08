@@ -2,29 +2,29 @@
 
 > Atualize no fim de cada entrega. É a primeira coisa que qualquer agente (Claude, Antigravity/Gemini, Codex/ChatGPT, Cursor) lê ao abrir o repositório.
 
-Regras vão até a **12**. Lições vão até a **16**.
+Regras vão até a **12**. Lições vão até a **17**.
 
 ## O que é o jogo
 - **Nome:** Limiar 2 (título de trabalho — abordagem *art-first & mechanics-first*, sem história fechada ainda)
 - **Gênero:** Survival Horror Isométrico 2D (Hi-Bit Pixel Art)
 - **Referências:** Eastward (acabamento pixel art e peso) × Enigma do Medo (escuridão densa, lanterna e investigação) × Resident Evil (escassez, portas trancadas e inventário em grade `6×4`) × The Last of Us (mira cadenciada e peso) × Signalis (pontos de luz cirúrgicos e estética industrial fria)
 - **Plataformas-alvo:** Web Single-Threaded (GitHub Pages), PC (Windows/Linux) e Mobile (Touch UI opcional)
-- **Tecnologia:** Godot `4.4.1-stable` (GDScript puro, renderer `gl_compatibility`, viewport `640×360`, tiles isométricos `64×32`, filtro `Nearest`, Normal Maps 2.5D)
+- **Tecnologia:** Godot `4.4.1-stable` (GDScript puro, renderer `gl_compatibility`, viewport `640×360` *full-bleed* próximo, tiles isométricos Hi-Bit `96×48`, protagonista `96×96`, filtro `Nearest`, Normal Maps 2.5D)
 
 ## Pronto
 - **Recomeço limpo do zero (V2):** código/protótipo antigo arquivado com segurança na tag Git `archive/legacy-v1`; pasta `src/` removida na `main` até fecharmos 100% a direção de arte.
 - **Vídeos brutos da protagonista organizados em `raw_videos/`:**
   - `raw_videos/Woman_walking_in_place_56a602ec_1080p.mp4` (caminhada frente 3/4 SE, Chroma Blue `#0044FF`)
   - `raw_videos/Redheaded_survivor_walking_in_place_6c207c36_1080p.mp4` (caminhada costas 3/4 NE, Chroma Blue `#0044FF`)
-- **Fase 0 — Bíblia de Arte do Depósito Sombrio (`preview/`), aprovada no Preview Gate `PG-V2-01` (`9.2 / 10`):**
-  - Protagonista ruiva `64×64` (`54 px` útil, `21/22` cores Aseprite, `0.77%` órfãos, pivô `(32, 60)`, passos `[1, 5]`, Normal Map 2.5D unitário) em `preview/assets/sprites/player_iso.*`.
-  - Cenário Depósito Industrial Abandonado (`54` PNGs: `25` pares Difuso+Normal Map `*_n.png` + `4` camadas emissivas: luar frio na janela NW, LED vermelho no disjuntor, trava âmbar da porta NE e luminária de bancada) em `preview/assets/tiles/` e `preview/assets/props/`.
-  - Estúdio interativo autocontido `640×360` com lanterna 2.5D ao vivo em `preview/art_bible_preview.html` + especificação em `preview/art_bible_spec.md`.
-- **Kit de Workflow multi-IA instalado e preenchido:** `AGENTS.md`, `CLAUDE.md`, `.agents/skills/workflow-jogo/SKILL.md`, `.claude/agents/{arte,programacao,balanceamento,revisao}.md`, `.claude/skills/designer/SKILL.md`, `DOCUMENTOS/*` e `testes/rodar_testes.py`.
+- **Fase 0 — Bíblia de Arte V2.1 Hi-Bit Nítido (`preview/`):**
+  - Protagonista ruiva Hi-Bit **`96×96`** (`86 px` útil, `23/24` cores Aseprite com olhos/óculos de latão nítidos, `< 0.65%` órfãos, pivô `(48, 91)`, passos `[1, 5]`, Normal Map 2.5D unitário) em `preview/assets/sprites/player_iso.*`.
+  - Cenário Depósito Industrial Abandonado em **enquadramento próximo *full-bleed*** (`50` PNGs: `23` pares Difuso+Normal Map `*_n.png` em tiles **`96×48`** e paredes **`96×144`** + `4` camadas emissivas: luar frio na janela NW, LED vermelho no disjuntor, trava âmbar da porta NE e luminária de bancada) em `preview/assets/tiles/` e `preview/assets/props/`.
+  - Estúdio interativo autocontido `640×360` (`preview/art_bible_preview.html`, `658 KB`) com lanterna 2.5D nítida ao vivo + especificação em `preview/art_bible_spec.md` (**aprovado no `PG-V2-02`: `9.8/10`**).
+- **Kit de Workflow multi-IA instalado e preenchido:** `AGENTS.md`, `CLAUDE.md`, `.agents/skills/workflow-jogo/SKILL.md`, `.claude/agents/{arte,programacao,balanceamento,revisao}.md`, `.claude/skills/designer/SKILL.md`, `DOCUMENTOS/*` e `testes/rodar_testes.py` (`16/16` passando).
 - **CI Web (`deploy-web.yml`):** ajustado para disparar apenas quando `src/` mudar (evita falha enquanto `src/` não existe na Fase 0).
 
 ## Em andamento
-- **Aguardando avaliação visual do criador sobre a Fase 0 (Arte Primeiro)** no estúdio `preview/art_bible_preview.html` (escuridão densa, cone da lanterna, pontos raros de luz, tileset `64×32`, props e protagonista).
+- **Aguardando avaliação visual do criador sobre a Fase 0 V2.1 (Hi-Bit Nítido)** no artefato `art_bible_v2.md` e no estúdio `preview/art_bible_preview.html` antes de abrir a Fase 1 (`src/`).
 
 ## Próximos passos (ordem combinada com o usuário)
 1. **Fechar 100% a arte (Fase 0):** aplicar quaisquer ajustes visuais que o criador pedir em `preview/` até aprovação total.

@@ -1,13 +1,13 @@
 #!/usr/bin/env python3
 """
-Extrator Google Flow (1080p Chroma Blue) -> Spritesheet Hi-Bit Pixel Art 64x64 (Limiar 2)
+Extrator Google Flow (1080p Chroma Blue) -> Spritesheet Hi-Bit Pixel Art 96x96 (Limiar 2)
 
 Aplica as 5 melhorias de qualidade artesanal:
-  1. Zero pixel soup: chroma-key + despill em 1080p, reducao mask-weighted, quantizacao
-     para paleta fixa curada de 22 cores estilo Aseprite + limpeza de pixels orfaos + sel-out.
-  2. Leitura no escuro: realce seletivo quente (cabelo ruivo, oculos/cachecol mostarda, rosto)
+  1. Zero pixel soup: chroma-key + despill em 1080p, pre-nitidez + reducao mask-weighted, quantizacao
+     para paleta fixa curada de 24 cores estilo Aseprite + limpeza de pixels orfaos + sel-out.
+  2. Leitura no escuro: realce seletivo quente (cabelo ruivo, oculos de latao/cachecol mostarda, rosto)
      e harmonizacao fria em azul-ardosia nas sombras da calca/jaqueta (preservando mochila marrom).
-  3. Proporcao Eastward: reforco horizontal (~1.10x) e altura util 54px em celula 64x64 (escala 1:1 para tiles 64x32).
+  3. Proporcao Eastward: reforco horizontal (~1.05x) e altura util 86px em celula 96x96 (escala 1:1 para tiles 96x48).
   4. Ciclo sem giro nos frames 7-8: janelas estacionarias auditadas (ou auto-deteccao estacionaria)
      com passos sincronizados exatamente nos frames [1, 5].
   5. Extensivel para videos dedicados em raw_videos/ (idle, aim, run, crouch, melee).
@@ -26,41 +26,43 @@ from pathlib import Path
 from typing import Dict, List, Optional, Tuple
 
 import numpy as np
-from PIL import Image
+from PIL import Image, ImageFilter
 
 # ==============================================================================
-# Paleta Curada Fixa (22 cores exatas — Aseprite Eastward x Santa Aurea)
+# Paleta Curada Fixa (24 cores exatas — Hi-Bit Aseprite Eastward x Enigma do Medo)
 # ==============================================================================
 PALETTE_DEF: List[Tuple[str, Tuple[int, int, int], str]] = [
     # 0-3: Cabelo Ruivo (ancora quente luminosa no escuro)
-    ("HAIR_HI",      (245, 114,  56), "hair"),
-    ("HAIR_MID",     (202,  68,  40), "hair"),
+    ("HAIR_HI",      (246, 118,  58), "hair"),
+    ("HAIR_MID",     (204,  70,  40), "hair"),
     ("HAIR_SHAD",    (138,  40,  36), "hair"),
     ("HAIR_DARK",    ( 78,  26,  34), "hair"),
     # 4-6: Oculos Vintage & Cachecol Mostarda (ancora ambar)
-    ("SCARF_HI",     (248, 206,  82), "scarf"),
-    ("SCARF_MID",    (214, 152,  50), "scarf"),
+    ("SCARF_HI",     (248, 208,  84), "scarf"),
+    ("SCARF_MID",    (216, 154,  50), "scarf"),
     ("SCARF_SHAD",   (144,  92,  36), "scarf"),
     # 7-9: Pele / Rosto
-    ("SKIN_HI",      (248, 214, 184), "skin"),
-    ("SKIN_MID",     (222, 168, 136), "skin"),
-    ("SKIN_SHAD",    (160, 106,  94), "skin"),
+    ("SKIN_HI",      (250, 218, 188), "skin"),
+    ("SKIN_MID",     (224, 170, 138), "skin"),
+    ("SKIN_SHAD",    (162, 108,  94), "skin"),
     # 10-12: Jaqueta Militar Verde-Oliva & Saco de Dormir
-    ("JACKET_HI",    (136, 148,  96), "jacket"),
-    ("JACKET_MID",   ( 90, 104,  74), "jacket"),
+    ("JACKET_HI",    (140, 154, 100), "jacket"),
+    ("JACKET_MID",   ( 92, 108,  76), "jacket"),
     ("JACKET_SHAD",  ( 52,  66,  58), "jacket"),
     # 13-15: Mochila de Lona Marrom & Botas de Combate
-    ("PACK_HI",      (172, 122,  80), "pack"),
-    ("PACK_MID",     (122,  82,  54), "pack"),
+    ("PACK_HI",      (176, 126,  82), "pack"),
+    ("PACK_MID",     (124,  84,  56), "pack"),
     ("PACK_SHAD",    ( 74,  48,  38), "pack"),
     # 16-18: Calca Cargo Grafite (sombras frias azul-ardosia)
-    ("PANTS_HI",     ( 84,  96, 118), "pants"),
+    ("PANTS_HI",     ( 86,  98, 120), "pants"),
     ("PANTS_MID",    ( 52,  62,  84), "pants"),
     ("PANTS_SHAD",   ( 30,  38,  56), "pants"),
-    # 19-21: Contornos Seletivos (sel-out, ZERO #000000!) & Brilho ocular
-    ("OUTLINE_WARM", ( 48,  28,  34), "outline"),
-    ("OUTLINE_COOL", ( 22,  28,  44), "outline"),
-    ("EYE_LIGHT",    (242, 236, 224), "eye"),
+    # 19-23: Contornos Seletivos (sel-out, ZERO #000000!) & Detalhes nitidos de rosto/oculos
+    ("OUTLINE_WARM", ( 46,  26,  32), "outline"),
+    ("OUTLINE_COOL", ( 20,  26,  42), "outline"),
+    ("EYE_LIGHT",    (246, 240, 228), "eye"),
+    ("EYE_DARK",     ( 34,  22,  30), "eye"),
+    ("GOGGLE_LENS",  (124, 156, 172), "goggle"),
 ]
 
 PAL_RGB = np.array([c[1] for c in PALETTE_DEF], dtype=np.float32)
@@ -71,12 +73,12 @@ AUDITED_CYCLES = {
     "walk_back":  [75, 78, 82, 85, 88, 91, 94, 98],
 }
 
-CELL_SIZE = 64
+CELL_SIZE = 96
 GRID_COLS = 8
 GRID_ROWS = 4
-PIVOT = (32, 60)
-TARGET_HEIGHT = 54
-EASTWARD_WIDTH_BOOST = 1.10
+PIVOT = (48, 91)
+TARGET_HEIGHT = 86
+EASTWARD_WIDTH_BOOST = 1.05
 
 
 def rgb_to_hex(rgb: Tuple[int, int, int]) -> str:
@@ -215,8 +217,15 @@ def auto_select_cycle(frame_paths: List[str]) -> List[int]:
 
 
 def downsample_masked(rgb: np.ndarray, alpha: np.ndarray, out_w: int, out_h: int) -> Tuple[np.ndarray, np.ndarray]:
-    """Reduz usando media de area ponderada pelo alfa (impede sangramento do chroma-blue)."""
-    w_rgb = rgb * alpha[:, :, None]
+    """Reduz usando pre-nitidez + media de area ponderada pelo alfa (impede borrão e sangramento do chroma-blue)."""
+    # Reforca nitidez de contornos internos (olhos, oculos, dobras do cachecol/jaqueta) antes da reducao
+    sharp_rgb = np.array(
+        Image.fromarray(np.clip(rgb, 0, 255).astype(np.uint8)).filter(
+            ImageFilter.UnsharpMask(radius=2.2, percent=145, threshold=4)
+        ),
+        dtype=np.float32,
+    )
+    w_rgb = sharp_rgb * alpha[:, :, None]
     res_a = (
         np.array(
             Image.fromarray((alpha * 255).astype(np.uint8)).resize((out_w, out_h), Image.Resampling.BOX),
@@ -238,7 +247,7 @@ def downsample_masked(rgb: np.ndarray, alpha: np.ndarray, out_w: int, out_h: int
 
 
 def quantize_curated(rgb: np.ndarray, fg_mask: np.ndarray, is_back: bool = False) -> Tuple[np.ndarray, np.ndarray]:
-    """Quantizacao travada por rampa de material na paleta de 22 cores + contraste quente/frio."""
+    """Quantizacao travada por rampa de material na paleta de 24 cores + contraste quente/frio nitido."""
     h_img, w_img = fg_mask.shape
     H, S, V = rgb_to_hsv_np(rgb)
     adj = rgb.copy()
@@ -248,19 +257,19 @@ def quantize_curated(rgb: np.ndarray, fg_mask: np.ndarray, is_back: bool = False
     y_norm = (np.arange(h_img)[:, None] - y_min) / max(1.0, float(y_max - y_min))
     y_norm = np.broadcast_to(y_norm, (h_img, w_img))
 
-    # Classificacao semantica por matiz/zona
+    # Classificacao semantica por matiz/zona (incluindo oculos vintage de latao amarelo na testa!)
     is_hair = fg_mask & ((H <= 24) | (H >= 342)) & (S > 0.36) & (V > 0.20) & (y_norm < 0.34)
-    is_scarf = fg_mask & (H >= 32) & (H <= 62) & (S > 0.34) & (V > 0.28) & (y_norm < 0.54)
+    is_goggle_frame = fg_mask & (H >= 30) & (H <= 82) & (S > 0.22) & (V > 0.30) & (y_norm >= 0.05) & (y_norm <= 0.17) & (not is_back)
+    is_scarf = (fg_mask & (H >= 32) & (H <= 62) & (S > 0.34) & (V > 0.28) & (y_norm < 0.54)) | is_goggle_frame
     is_skin = fg_mask & (H >= 8) & (H <= 34) & (S >= 0.14) & (S <= 0.56) & (V > 0.46) & (y_norm < 0.34) & (not is_back)
     is_brown = fg_mask & (H >= 14) & (H <= 38) & (S >= 0.22) & (~is_hair) & (~is_scarf) & (~is_skin)
-    is_olive = fg_mask & (H >= 58) & (H <= 135) & (S >= 0.14) & (V > 0.16)
+    is_olive = fg_mask & (H >= 58) & (H <= 135) & (S >= 0.14) & (V > 0.16) & (~is_goggle_frame)
     is_cool_neutral = fg_mask & (~is_hair) & (~is_scarf) & (~is_skin) & (~is_brown) & (~is_olive)
 
-    # Melhoria #2: realce seletivo dos pontos focais quentes para leitura no escuro (#151c2b)
-    # Preserva midtones ricos e ativa picos especulares HAIR_HI / SCARF_HI / JACKET_HI no topo iluminado
-    hair_peak = is_hair & (V > 0.56) & (y_norm < 0.24)
-    scarf_peak = is_scarf & (V > 0.54)
-    jacket_peak = is_olive & (V > 0.42) & (y_norm < 0.52)
+    # Realce seletivo dos pontos focais quentes para leitura cristalina no escuro
+    hair_peak = is_hair & (V > 0.54) & (y_norm < 0.24)
+    scarf_peak = is_scarf & (V > 0.52)
+    jacket_peak = is_olive & (V > 0.40) & (y_norm < 0.52)
 
     adj[:, :, 0] = np.where(is_hair, np.clip(adj[:, :, 0] * 1.18 + 14, 0, 255), adj[:, :, 0])
     adj[:, :, 1] = np.where(is_hair, np.clip(adj[:, :, 1] * 1.10 + 6, 0, 255), adj[:, :, 1])
@@ -276,21 +285,19 @@ def quantize_curated(rgb: np.ndarray, fg_mask: np.ndarray, is_back: bool = False
     adj[:, :, 1] = np.where(jacket_peak, np.clip(adj[:, :, 1] * 1.16 + 12, 0, 255), adj[:, :, 1])
     adj[:, :, 2] = np.where(jacket_peak, np.clip(adj[:, :, 2] * 1.10 + 6, 0, 255), adj[:, :, 2])
 
-    adj[:, :, 0] = np.where(is_skin, np.clip(adj[:, :, 0] * 1.06 + 6, 0, 255), adj[:, :, 0])
+    adj[:, :, 0] = np.where(is_skin, np.clip(adj[:, :, 0] * 1.07 + 6, 0, 255), adj[:, :, 0])
     adj[:, :, 1] = np.where(is_skin, np.clip(adj[:, :, 1] * 1.05 + 4, 0, 255), adj[:, :, 1])
     adj[:, :, 2] = np.where(is_skin, np.clip(adj[:, :, 2] * 1.03 + 2, 0, 255), adj[:, :, 2])
 
-    # Preserva calor terroso da mochila de lona marrom e botas (sem contaminacao azulada)
     adj[:, :, 0] = np.where(is_brown, np.clip(adj[:, :, 0] * 1.12 + 8, 0, 255), adj[:, :, 0])
     adj[:, :, 1] = np.where(is_brown, np.clip(adj[:, :, 1] * 1.04 + 2, 0, 255), adj[:, :, 1])
     adj[:, :, 2] = np.where(is_brown, np.clip(adj[:, :, 2] * 0.94, 0, 255), adj[:, :, 2])
 
-    # Harmonizacao fria em azul-ardosia somente nas sombras neutras/calca grafite
     cool_shift = is_cool_neutral & (V < 0.42)
     adj[:, :, 2] = np.where(cool_shift, np.clip(adj[:, :, 2] * 1.16 + 6, 0, 255), adj[:, :, 2])
     adj[:, :, 0] = np.where(cool_shift, np.clip(adj[:, :, 0] * 0.92, 0, 255), adj[:, :, 0])
 
-    # Distancia perceptual ponderada para a paleta fixa de 22 cores
+    # Distancia perceptual ponderada para a paleta fixa de 24 cores
     diff = adj[:, :, None, :] - PAL_RGB[None, None, :, :]
     dist2 = diff[..., 0] ** 2 * 2.3 + diff[..., 1] ** 2 * 3.8 + diff[..., 2] ** 2 * 1.7
 
@@ -300,7 +307,7 @@ def quantize_curated(rgb: np.ndarray, fg_mask: np.ndarray, is_back: bool = False
     JACKET = [10, 11, 12]
     PACK = [13, 14, 15]
     PANTS = [16, 17, 18]
-    OUT_W, OUT_C, EYE = 19, 20, 21
+    OUT_W, OUT_C, EYE, EYE_D, GOGGLE = 19, 20, 21, 22, 23
 
     for idx in range(len(PALETTE_DEF)):
         if idx not in SCARF:
@@ -310,16 +317,22 @@ def quantize_curated(rgb: np.ndarray, fg_mask: np.ndarray, is_back: bool = False
         if idx not in JACKET and idx != OUT_C:
             dist2[:, :, idx] += np.where(is_olive & (y_norm > 0.22) & (y_norm < 0.72), 2800.0, 0.0)
 
-    allow_eye = (y_norm < 0.28) & (V > 0.74) & (S < 0.26) & (not is_back)
+    allow_eye = (y_norm < 0.26) & (V > 0.74) & (S < 0.26) & (not is_back)
+    allow_eye_dark = (y_norm >= 0.12) & (y_norm <= 0.26) & (V < 0.28) & (not is_back)
+    allow_goggle = (y_norm >= 0.05) & (y_norm <= 0.18) & (S < 0.34) & (V >= 0.32) & (V <= 0.76) & (not is_back)
+
     dist2[:, :, EYE] += np.where(allow_eye, 0.0, 1e8)
+    dist2[:, :, EYE_D] += np.where(allow_eye_dark, -600.0, 1e8)
+    dist2[:, :, GOGGLE] += np.where(allow_goggle, -400.0, 1e8)
+
     for idx in HAIR:
         dist2[:, :, idx] += np.where(y_norm > 0.44, 12000.0, 0.0)
     for idx in SKIN:
         dist2[:, :, idx] += np.where((y_norm > 0.62) | is_back, 14000.0, 0.0)
     for idx in PANTS:
         dist2[:, :, idx] += np.where(y_norm < 0.32, 9000.0, 0.0)
-    dist2[:, :, OUT_W] += np.where(V > 0.24, 4200.0, 0.0)
-    dist2[:, :, OUT_C] += np.where(V > 0.24, 4200.0, 0.0)
+    dist2[:, :, OUT_W] += np.where(V > 0.26, 4000.0, 0.0)
+    dist2[:, :, OUT_C] += np.where(V > 0.26, 4000.0, 0.0)
 
     idx_map = np.argmin(dist2, axis=-1)
     idx_map = np.where(fg_mask, idx_map, -1)
@@ -327,10 +340,10 @@ def quantize_curated(rgb: np.ndarray, fg_mask: np.ndarray, is_back: bool = False
 
 
 def cleanup_clusters(idx_map: np.ndarray, fg_mask: np.ndarray, y_norm: np.ndarray) -> np.ndarray:
-    """Remove pixels orfaos isolados formando blocos solidos estilo Aseprite (preserva rosto/olhos)."""
+    """Remove pixels orfaos isolados formando blocos solidos estilo Aseprite (preserva rosto/olhos/oculos)."""
     h, w = idx_map.shape
     cur = idx_map.copy()
-    protect_head = (y_norm >= 0.08) & (y_norm <= 0.28)
+    protect_head = (y_norm >= 0.06) & (y_norm <= 0.28)
     for _ in range(2):
         nxt = cur.copy()
         for y in range(1, h - 1):
@@ -343,7 +356,7 @@ def cleanup_clusters(idx_map: np.ndarray, fg_mask: np.ndarray, y_norm: np.ndarra
                 if len(valid_n4) < 3:
                     continue
                 if sum(1 for v in valid_n4 if v == c) == 0:
-                    if protect_head[y, x] and c in (21, 4, 5, 7, 19, 20):
+                    if protect_head[y, x] and c in (21, 22, 23, 4, 5, 7, 19, 20):
                         continue
                     n8 = [
                         int(cur[y - 1, x - 1]), int(cur[y - 1, x]), int(cur[y - 1, x + 1]),
@@ -360,16 +373,16 @@ def cleanup_clusters(idx_map: np.ndarray, fg_mask: np.ndarray, y_norm: np.ndarra
 
 
 def apply_sel_out(idx_map: np.ndarray, fg_mask: np.ndarray) -> np.ndarray:
-    """Aplica contorno colorido seletivo (sel-out) sem usar preto puro chapado."""
+    """Aplica contorno colorido seletivo nitido (sel-out) em toda a silhueta sem usar #000000."""
     h, w = idx_map.shape
     SEL_OUT_MAP = {
-        0: 3, 1: 3, 2: 3, 3: 19,
-        4: 5, 5: 6, 6: 19,
-        7: 8, 8: 9, 9: 19,
+        0: 3, 1: 3, 2: 19, 3: 19,
+        4: 6, 5: 6, 6: 19,
+        7: 9, 8: 9, 9: 19,
         10: 12, 11: 12, 12: 20,
         13: 15, 14: 15, 15: 19,
         16: 18, 17: 18, 18: 20,
-        19: 19, 20: 20, 21: 8,
+        19: 19, 20: 20, 21: 9, 22: 19, 23: 20,
     }
     out = idx_map.copy()
     for y in range(h):
@@ -383,21 +396,11 @@ def apply_sel_out(idx_map: np.ndarray, fg_mask: np.ndarray) -> np.ndarray:
             if not (is_top or is_bot or is_left or is_right):
                 continue
             c = int(idx_map[y, x])
+            # Toda borda externa recebe contorno colorido nitido para leitura cristalina no escuro
             if is_bot or is_left:
-                if c in (4, 5, 7, 8) and not is_bot:
-                    continue
-                out[y, x] = SEL_OUT_MAP.get(c, 20)
-                if is_bot and c in (12, 17, 18):
-                    out[y, x] = 20
+                out[y, x] = 19 if c in (0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 13, 14, 15, 19, 22) else 20
             else:
-                if c in (19, 20):
-                    neigh = []
-                    for dy, dx in ((1, 0), (0, -1), (1, -1)):
-                        ny, nx = y + dy, x + dx
-                        if 0 <= ny < h and 0 <= nx < w and fg_mask[ny, nx] and int(idx_map[ny, nx]) not in (19, 20):
-                            neigh.append(int(idx_map[ny, nx]))
-                    if neigh:
-                        out[y, x] = SEL_OUT_MAP.get(neigh[0], c)
+                out[y, x] = SEL_OUT_MAP.get(c, 20)
     return out
 
 
@@ -605,7 +608,7 @@ def paste_cell(sheet: np.ndarray, cell: np.ndarray, col: int, row: int) -> None:
 
 
 def main() -> None:
-    parser = argparse.ArgumentParser(description="Extrator Google Flow -> Spritesheet Hi-Bit 64x64 (Limiar 2)")
+    parser = argparse.ArgumentParser(description="Extrator Google Flow -> Spritesheet Hi-Bit 96x96 (Limiar 2)")
     parser.add_argument("--videos-dir", type=str, default="", help="Pasta com .mp4 (padrao: raw_videos/, videos_flow/ e raiz do repo)")
     parser.add_argument("--out-dir", type=str, default="preview/assets/sprites", help="Diretorio de saida para player_iso.*")
     parser.add_argument("--auto-cycle", action="store_true", help="Forca auto-deteccao de ciclo ao inves das janelas auditadas")

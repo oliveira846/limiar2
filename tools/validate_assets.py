@@ -4,11 +4,11 @@ Validador rigoroso anti-"IA Slop" para spritesheets Hi-Bit Pixel Art (Limiar 2).
 
 Verifica:
   1. Alfa 100% binario (0 ou 255) no difuso e no Normal Map.
-  2. Paleta fixa curada (<= 22 cores exatas, 100% dentro da paleta JSON, zero #000000 puro, zero chroma-blue).
+  2. Paleta fixa curada (<= 24 cores exatas, 100% dentro da paleta JSON, zero #000000 puro, zero chroma-blue).
   3. Baixissima taxa de pixels orfaos isolados (zero pixel soup).
-  4. Alinhamento exato do pivo nos pes (32, 60) sem jitter entre frames.
+  4. Alinhamento exato do pivo nos pes (ex.: (48, 91) em 96x96) sem jitter entre frames.
   5. Normal Map 2.5D valido (mesmas dimensoes, mesma mascara alfa, vetores unitarios com nz >= 0.45).
-  6. Esquema completo de player_iso.json (passos em [1, 5], celulas 64x64).
+  6. Esquema completo de player_iso.json (passos em [1, 5], dimensoes de celula coerentes).
 """
 
 from __future__ import annotations

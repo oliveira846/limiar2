@@ -5,7 +5,7 @@
 ---
 
 ## Visão geral
-- **Aprovado:** *Survival horror* isométrico 2D em **Hi-Bit Pixel Art** (`640×360`, tiles `64×32`), construído com abordagem **Arte Primeiro → Mecânicas Depois** (fechar 100% o visual e depois construir gameplay passo a passo em Godot `4.4.1-stable` para Web, PC e Mobile).
+- **Aprovado:** *Survival horror* isométrico 2D em **Hi-Bit Pixel Art** (`640×360` *full-bleed* próximo, tiles `96×48`, protagonista `96×96`), construído com abordagem **Arte Primeiro → Mecânicas Depois** (fechar 100% o visual e depois construir gameplay passo a passo em Godot `4.4.1-stable` para Web, PC e Mobile).
 - **Aprovado — 5 Pilares de Referência:**
   - **Eastward:** qualidade artesanal da pixel art, expressividade da protagonista, peso de movimentação e contraste quente × frio.
   - **Enigma do Medo:** escuridão densa, exploração tática guiada pelo cone da lanterna e investigação.
@@ -19,20 +19,20 @@
 ## Personagens jogáveis
 - **Aprovado — Protagonista (sem nome definitivo ainda):**
   - Jovem sobrevivente ruiva com cabelo preso em rabo de cavalo alto, óculos/goggles vintage amarelos de latão na testa, cachecol mostarda de tricô, jaqueta militar verde-oliva, mochila grande de lona marrom com saco de dormir verde enrolado, calça cargo grafite escura e botas marrons de combate.
-  - **Pipeline aprovado:** vídeos 1080p gerados no Google Flow com fundo **Chroma Blue (`#0044FF`)** e câmera travada 30° isométrico (guardados em `raw_videos/`), convertidos por `tools/extract_flow_walk.py` em spritesheet `64×64` curada (22 cores Aseprite + Normal Map 2.5D, pivô fixo `(32, 60)`).
+  - **Pipeline aprovado:** vídeos 1080p gerados no Google Flow com fundo **Chroma Blue (`#0044FF`)** e câmera travada 30° isométrico (guardados em `raw_videos/`), convertidos por `tools/extract_flow_walk.py` em spritesheet Hi-Bit **`96×96`** (`86 px` útil, 24 cores Aseprite + Normal Map 2.5D, pivô fixo `(48, 91)` — rosto, olhos, óculos de latão e roupa cristalinos).
 - **Em discussão:** vídeos dedicados futuros no Google Flow para `idle`, `aim`, `run`, `crouch` e `melee` (faca).
 
 ## Inimigos e chefes
 - **Em discussão (planejado para Fase 2):**
-  - **Zumbi Stalker** em pixel art `64×64` (paleta harmonizada ao depósito + Normal Map 2.5D), patrulhando e reagindo a ruído de passos/tiros, usando `NavigationAgent2D` + fallback de *wall-sliding* para nunca travar em quinas.
+  - **Zumbi Stalker** em pixel art Hi-Bit `96×96` (paleta harmonizada ao depósito + Normal Map 2.5D), patrulhando e reagindo a ruído de passos/tiros, usando `NavigationAgent2D` + fallback de *wall-sliding* para nunca travar em quinas.
   - Demais variantes de inimigos e chefes: ainda não definidos.
 
 ## Fases e mundo
 - **Aprovado — 1º Cenário (Diorama de Referência — Fase 0):**
-  - **Depósito / Galpão Industrial Abandonado:** piso em lajes de concreto rachadas com poças úmidas, ralo e mancha de óleo; paredes verde-sálvia descascando com tijolos expostos e canos enferrujados; estantes metálicas com latas e caixas; caixotes de madeira com trava em X; pilar de concreto com vergalhões expostos; armário metálico; tambores de óleo; porta metálica pesada trancada com cadeado.
+  - **Depósito / Galpão Industrial Abandonado (enquadramento próximo *full-bleed*, tiles `96×48`, paredes `96×144`):** piso em lajes de concreto rachadas com poças úmidas, ralo e mancha de óleo; paredes verde-sálvia descascando com tijolos expostos e canos enferrujados; estantes metálicas com latas rotuladas e caixas; caixotes de madeira com trava em X; pilar de concreto com vergalhões expostos em 1º plano; armário metálico; tambores de óleo; porta metálica pesada trancada com cadeado.
 - **Aprovado — Clima de Iluminação:**
-  - **Escuridão densa** azul-índigo/ardósia (`#060910`) + **cone de lanterna quente** direcional + **pontos de luz raros** (luar frio pálido na janela gradeada NW, LED vermelho pulsante no disjuntor, luminária de bancada âmbar de baixo alcance e LED discreto na trava da porta).
-- **Em discussão:** aprovação final dos detalhes visuais do diorama em `preview/art_bible_preview.html` antes de criar `src/`; salas seguintes além do depósito.
+  - **Escuridão densa nítida** azul-índigo/ardósia (`#070b14`) + **cone marcado de lanterna quente** direcional + **pontos de luz raros** (luar frio pálido na janela gradeada NW, LED vermelho pulsante no disjuntor, luminária de bancada âmbar de baixo alcance e LED discreto na trava da porta).
+- **Em discussão:** aprovação final da versão Hi-Bit V2.1 em `preview/art_bible_preview.html` antes de criar `src/`; salas seguintes além do depósito.
 
 ## Sistemas (combate, progressão, economia)
 - **Aprovados como mecânicas-alvo (serão implementados 1 fase por vez após aprovação da arte):**
@@ -52,3 +52,4 @@
 | `2026-12-08` | 1º cenário = **Depósito / Galpão Industrial Abandonado**. |
 | `2026-12-08` | Clima de iluminação = **Escuridão densa + cone de lanterna quente + pontos de luz raros** (*Enigma do Medo × Resident Evil*). |
 | `2026-12-08` | Adotar integralmente o **`kit-workflow-jogo`** (`AGENTS.md`, `CLAUDE.md`, `.agents/`, `.claude/`, `DOCUMENTOS/`, `testes/`) como fluxo oficial multi-IA do repositório. |
+| `2026-12-08` | **Padrão Hi-Bit Nítido (V2.1):** câmera próxima *full-bleed* sem vazio preto, tiles **`96×48`** e protagonista **`96×96` (`86 px` útil)** para rosto, óculos, cabelo e cenário super definidos (igual ao Conceito-Alvo). |

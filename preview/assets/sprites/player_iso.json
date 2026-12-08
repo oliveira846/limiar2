@@ -1,40 +1,40 @@
 {
   "schema_version": 2,
   "character": "Miriam (Sobrevivente Ruiva — Limiar 2)",
-  "cell_width": 64,
-  "cell_height": 64,
-  "sheet_width": 512,
-  "sheet_height": 256,
+  "cell_width": 96,
+  "cell_height": 96,
+  "sheet_width": 768,
+  "sheet_height": 384,
   "columns": 8,
   "rows": 4,
   "pivot": {
-    "x": 32,
-    "y": 60
+    "x": 48,
+    "y": 91
   },
-  "target_visual_height_px": 54,
-  "eastward_width_boost": 1.1,
+  "target_visual_height_px": 86,
+  "eastward_width_boost": 1.05,
   "alpha_mode": "binary_0_255",
   "texture_filter": "nearest",
-  "palette_count": 22,
+  "palette_count": 24,
   "palette": [
     {
       "index": 0,
       "name": "HAIR_HI",
-      "hex": "#f57238",
+      "hex": "#f6763a",
       "rgb": [
-        245,
-        114,
-        56
+        246,
+        118,
+        58
       ],
       "group": "hair"
     },
     {
       "index": 1,
       "name": "HAIR_MID",
-      "hex": "#ca4428",
+      "hex": "#cc4628",
       "rgb": [
-        202,
-        68,
+        204,
+        70,
         40
       ],
       "group": "hair"
@@ -64,21 +64,21 @@
     {
       "index": 4,
       "name": "SCARF_HI",
-      "hex": "#f8ce52",
+      "hex": "#f8d054",
       "rgb": [
         248,
-        206,
-        82
+        208,
+        84
       ],
       "group": "scarf"
     },
     {
       "index": 5,
       "name": "SCARF_MID",
-      "hex": "#d69832",
+      "hex": "#d89a32",
       "rgb": [
-        214,
-        152,
+        216,
+        154,
         50
       ],
       "group": "scarf"
@@ -97,32 +97,32 @@
     {
       "index": 7,
       "name": "SKIN_HI",
-      "hex": "#f8d6b8",
+      "hex": "#fadabc",
       "rgb": [
-        248,
-        214,
-        184
+        250,
+        218,
+        188
       ],
       "group": "skin"
     },
     {
       "index": 8,
       "name": "SKIN_MID",
-      "hex": "#dea888",
+      "hex": "#e0aa8a",
       "rgb": [
-        222,
-        168,
-        136
+        224,
+        170,
+        138
       ],
       "group": "skin"
     },
     {
       "index": 9,
       "name": "SKIN_SHAD",
-      "hex": "#a06a5e",
+      "hex": "#a26c5e",
       "rgb": [
-        160,
-        106,
+        162,
+        108,
         94
       ],
       "group": "skin"
@@ -130,22 +130,22 @@
     {
       "index": 10,
       "name": "JACKET_HI",
-      "hex": "#889460",
+      "hex": "#8c9a64",
       "rgb": [
-        136,
-        148,
-        96
+        140,
+        154,
+        100
       ],
       "group": "jacket"
     },
     {
       "index": 11,
       "name": "JACKET_MID",
-      "hex": "#5a684a",
+      "hex": "#5c6c4c",
       "rgb": [
-        90,
-        104,
-        74
+        92,
+        108,
+        76
       ],
       "group": "jacket"
     },
@@ -163,22 +163,22 @@
     {
       "index": 13,
       "name": "PACK_HI",
-      "hex": "#ac7a50",
+      "hex": "#b07e52",
       "rgb": [
-        172,
-        122,
-        80
+        176,
+        126,
+        82
       ],
       "group": "pack"
     },
     {
       "index": 14,
       "name": "PACK_MID",
-      "hex": "#7a5236",
+      "hex": "#7c5438",
       "rgb": [
-        122,
-        82,
-        54
+        124,
+        84,
+        56
       ],
       "group": "pack"
     },
@@ -196,11 +196,11 @@
     {
       "index": 16,
       "name": "PANTS_HI",
-      "hex": "#546076",
+      "hex": "#566278",
       "rgb": [
-        84,
-        96,
-        118
+        86,
+        98,
+        120
       ],
       "group": "pants"
     },
@@ -229,35 +229,57 @@
     {
       "index": 19,
       "name": "OUTLINE_WARM",
-      "hex": "#301c22",
+      "hex": "#2e1a20",
       "rgb": [
-        48,
-        28,
-        34
+        46,
+        26,
+        32
       ],
       "group": "outline"
     },
     {
       "index": 20,
       "name": "OUTLINE_COOL",
-      "hex": "#161c2c",
+      "hex": "#141a2a",
       "rgb": [
-        22,
-        28,
-        44
+        20,
+        26,
+        42
       ],
       "group": "outline"
     },
     {
       "index": 21,
       "name": "EYE_LIGHT",
-      "hex": "#f2ece0",
+      "hex": "#f6f0e4",
       "rgb": [
-        242,
-        236,
-        224
+        246,
+        240,
+        228
       ],
       "group": "eye"
+    },
+    {
+      "index": 22,
+      "name": "EYE_DARK",
+      "hex": "#22161e",
+      "rgb": [
+        34,
+        22,
+        30
+      ],
+      "group": "eye"
+    },
+    {
+      "index": 23,
+      "name": "GOGGLE_LENS",
+      "hex": "#7c9cac",
+      "rgb": [
+        124,
+        156,
+        172
+      ],
+      "group": "goggle"
     }
   ],
   "animations": {
