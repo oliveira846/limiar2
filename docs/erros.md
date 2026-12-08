@@ -154,6 +154,14 @@ Todo novo erro adicionado a este arquivo deve seguir exatamente os campos abaixo
   3. Configurar `compress/mode=0` (Lossless), `mipmaps/generate=false`, `process/fix_alpha_border=false` e `detect_3d/compress_to=0` em `player_iso.png.import` e `player_iso_n.png.import`.
 - **Prevenção:** Cobrir `has_normal_map()`, `PointLight2D.height > 0`, `include_filter="*.json"` e validação `tools/validate_assets.py` na suíte headless (`src/tests/test_protagonist_and_slice.gd`).
 
+### `ERR-014` — `No artifacts named "github-pages" were found` no CI do GitHub Pages
+- **Data:** `2026-12-08`
+- **Categoria:** `CI/Pages`
+- **Sintoma:** No workflow `.github/workflows/deploy-web.yml` (run `48034173809`), o export Web do Godot 4.4.1 e o `actions/upload-pages-artifact@v3` concluíram com sucesso (`9.78 MB`), mas o passo imediato `actions/deploy-pages@v4` (0.5 s depois no mesmo job) falhou com `Found 0 artifact(s)` / `No artifacts named "github-pages" were found`.
+- **Causa Raiz:** Executar `upload-pages-artifact` e `deploy-pages` no mesmo job cria condição de corrida com a indexação eventual de artefatos da API do GitHub Actions.
+- **Solução:** Separar `build` (export Godot + `upload-pages-artifact@v3`) e `deploy` (`needs: build` + `deploy-pages@v4`) em dois jobs distintos em `.github/workflows/deploy-web.yml`, seguindo o padrão oficial do GitHub Pages.
+- **Prevenção:** Sempre manter `build` e `deploy` como jobs separados com `needs: build` em workflows de GitHub Pages.
+
 ---
 
 ## Registro de Rodadas de Build, Testes e CI
@@ -168,6 +176,7 @@ Todo novo erro adicionado a este arquivo deve seguir exatamente os campos abaixo
 | `R04 — 2026-12-08` | *Smoke test* completo em runtime `--headless` | PASSOU (0 erros, 0 warnings); `RG-01` (`8.9 / 10`) | `ERR-011` resolvido; apontados 4 ajustes em `RG-01`. |
 | `R05 — 2026-12-08` | Correções pós-`RG-01` + revalidação `--headless` | **PASSOU (0 erros, 0 warnings)**; `RG-02` (`9.5 / 10`) | `ERR-012` resolvido e coberto por novas asserções no *smoke test*. |
 | `R06 — 2026-12-08` | Pipeline Protagonista Flow → `64×64` + Preview Gate `PG-03` | **APROVADO (`9.4 / 10`)** + polimento `HAIR_HI`/`JACKET_HI` (`0.81%` órfãos) | Zero regressões; 3 polimentos recomendados no `PG-03` aplicados antes da promoção. |
-| `R07 — 2026-12-08` | Promoção Protagonista `src/` + Normal Map 2.5D + Testes Headless | **PASSOU (`45/45` headless, 0 erros, 0 warnings)**; `RG-03` (`9.5 / 10`) | `ERR-013` prevenido (`PointLight2D.height > 0`, `include_filter="*.json"`, import Lossless sem `fix_alpha_border`) e `AudioSynth.stop_all()`/_exit_tree() zerou warning de saída. |
+| `R07 — 2026-12-08` | Promoção Protagonista `src/` + Normal Map 2.5D + Testes Headless | **PASSOU (`45/45` headless, 0 erros, 0 warnings)**; `RG-03` (`9.5 / 10`) | `ERR-013` prevenido (`PointLight2D.height > 0`, `include_filter="*.json"`, import Lossless sem `fix_alpha_border`) e `AudioSynth.stop_all()`/`_exit_tree()` zerou warning de saída. |
+| `R08 — 2026-12-08` | CI GitHub Pages (`deploy-web.yml`) | Corrigido (jobs `build` e `deploy` separados) | `ERR-014` (`Found 0 artifact(s)` por race condition no mesmo job). |
 
-*(Adicione novos blocos `ERR-014`... acima desta tabela sempre que surgir um defeito real durante o desenvolvimento ou CI.)*
+*(Adicione novos blocos `ERR-015`... acima desta tabela sempre que surgir um defeito real durante o desenvolvimento ou CI.)*
