@@ -1,0 +1,233 @@
+{
+  "schema_version": 1,
+  "character": "Zumbi Stalker (Deposito)",
+  "cell_width": 64,
+  "cell_height": 64,
+  "sheet_width": 512,
+  "sheet_height": 256,
+  "columns": 8,
+  "rows": 4,
+  "pivot": {
+    "x": 32,
+    "y": 60
+  },
+  "alpha_mode": "binary_0_255",
+  "palette_count": 16,
+  "palette": [
+    {
+      "name": "SKIN_HI",
+      "rgb": [
+        168,
+        170,
+        152
+      ],
+      "hex": "#a8aa98"
+    },
+    {
+      "name": "SKIN_MID",
+      "rgb": [
+        124,
+        128,
+        112
+      ],
+      "hex": "#7c8070"
+    },
+    {
+      "name": "SKIN_SHAD",
+      "rgb": [
+        78,
+        84,
+        76
+      ],
+      "hex": "#4e544c"
+    },
+    {
+      "name": "COAT_HI",
+      "rgb": [
+        114,
+        104,
+        90
+      ],
+      "hex": "#72685a"
+    },
+    {
+      "name": "COAT_MID",
+      "rgb": [
+        78,
+        72,
+        64
+      ],
+      "hex": "#4e4840"
+    },
+    {
+      "name": "COAT_SHAD",
+      "rgb": [
+        48,
+        46,
+        48
+      ],
+      "hex": "#302e30"
+    },
+    {
+      "name": "PANTS_HI",
+      "rgb": [
+        66,
+        68,
+        76
+      ],
+      "hex": "#42444c"
+    },
+    {
+      "name": "PANTS_DK",
+      "rgb": [
+        36,
+        40,
+        50
+      ],
+      "hex": "#242832"
+    },
+    {
+      "name": "BLOOD_HI",
+      "rgb": [
+        154,
+        38,
+        44
+      ],
+      "hex": "#9a262c"
+    },
+    {
+      "name": "BLOOD_DK",
+      "rgb": [
+        88,
+        20,
+        28
+      ],
+      "hex": "#58141c"
+    },
+    {
+      "name": "HAIR_DK",
+      "rgb": [
+        44,
+        40,
+        42
+      ],
+      "hex": "#2c282a"
+    },
+    {
+      "name": "BOOT_MID",
+      "rgb": [
+        74,
+        56,
+        46
+      ],
+      "hex": "#4a382e"
+    },
+    {
+      "name": "BOOT_DK",
+      "rgb": [
+        42,
+        32,
+        32
+      ],
+      "hex": "#2a2020"
+    },
+    {
+      "name": "EYE_GLOW",
+      "rgb": [
+        232,
+        92,
+        64
+      ],
+      "hex": "#e85c40"
+    },
+    {
+      "name": "OUT_COOL",
+      "rgb": [
+        22,
+        26,
+        38
+      ],
+      "hex": "#161a26"
+    },
+    {
+      "name": "OUT_WARM",
+      "rgb": [
+        46,
+        26,
+        30
+      ],
+      "hex": "#2e1a1e"
+    }
+  ],
+  "animations": {
+    "walk_front": {
+      "row": 0,
+      "start_col": 0,
+      "frames": 6,
+      "fps": 6.5,
+      "footstep_frames": [
+        1,
+        4
+      ]
+    },
+    "idle_front": {
+      "row": 0,
+      "start_col": 6,
+      "frames": 2,
+      "fps": 2.4,
+      "footstep_frames": []
+    },
+    "walk_back": {
+      "row": 1,
+      "start_col": 0,
+      "frames": 6,
+      "fps": 6.5,
+      "footstep_frames": [
+        1,
+        4
+      ]
+    },
+    "idle_back": {
+      "row": 1,
+      "start_col": 6,
+      "frames": 2,
+      "fps": 2.4,
+      "footstep_frames": []
+    },
+    "attack_front": {
+      "row": 2,
+      "start_col": 0,
+      "frames": 3,
+      "fps": 7.5,
+      "footstep_frames": []
+    },
+    "attack_back": {
+      "row": 2,
+      "start_col": 3,
+      "frames": 3,
+      "fps": 7.5,
+      "footstep_frames": []
+    },
+    "stagger_front": {
+      "row": 3,
+      "start_col": 0,
+      "frames": 1,
+      "fps": 1.0,
+      "footstep_frames": []
+    },
+    "stagger_back": {
+      "row": 3,
+      "start_col": 1,
+      "frames": 1,
+      "fps": 1.0,
+      "footstep_frames": []
+    },
+    "down": {
+      "row": 3,
+      "start_col": 7,
+      "frames": 1,
+      "fps": 1.0,
+      "footstep_frames": []
+    }
+  }
+}

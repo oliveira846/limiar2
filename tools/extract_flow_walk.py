@@ -75,8 +75,8 @@ CELL_SIZE = 64
 GRID_COLS = 8
 GRID_ROWS = 4
 PIVOT = (32, 60)
-TARGET_HEIGHT = 45
-EASTWARD_WIDTH_BOOST = 1.12
+TARGET_HEIGHT = 54
+EASTWARD_WIDTH_BOOST = 1.10
 
 
 def rgb_to_hex(rgb: Tuple[int, int, int]) -> str:

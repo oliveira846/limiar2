@@ -1,6 +1,7 @@
 # Godot 4.4.1 cache & exports
 src/.godot/
 .godot/
+**/.godot/
 build/
 *.translation
 *.tmp
