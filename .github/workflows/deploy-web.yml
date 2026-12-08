@@ -1,0 +1,96 @@
+name: Deploy Web (GitHub Pages)
+
+on:
+  push:
+    branches:
+      - main
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: "pages"
+  cancel-in-progress: false
+
+env:
+  GODOT_VERSION: "4.4.1"
+  GODOT_RELEASE: "4.4.1-stable"
+  GODOT_TEMPLATES_DIR: "4.4.1.stable"
+
+jobs:
+  build_and_deploy:
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+
+    steps:
+      - name: Checkout do repositório
+        uses: actions/checkout@v4
+
+      - name: Cache do Godot 4.4.1 e Export Templates
+        id: godot-cache
+        uses: actions/cache@v4
+        with:
+          path: |
+            .godot_dl
+          key: godot-${{ env.GODOT_RELEASE }}-linux-web
+
+      - name: Baixar e instalar Godot 4.4.1-stable + Templates
+        run: |
+          mkdir -p .godot_dl "$HOME/.local/bin" "$HOME/.local/share/godot/export_templates/${{ env.GODOT_TEMPLATES_DIR }}"
+          if [ ! -f ".godot_dl/Godot_v${{ env.GODOT_RELEASE }}_linux.x86_64.zip" ]; then
+            curl -fL "https://github.com/godotengine/godot/releases/download/${{ env.GODOT_RELEASE }}/Godot_v${{ env.GODOT_RELEASE }}_linux.x86_64.zip" \
+              -o ".godot_dl/Godot_v${{ env.GODOT_RELEASE }}_linux.x86_64.zip"
+          fi
+          if [ ! -f ".godot_dl/Godot_v${{ env.GODOT_RELEASE }}_export_templates.tpz" ]; then
+            curl -fL "https://github.com/godotengine/godot/releases/download/${{ env.GODOT_RELEASE }}/Godot_v${{ env.GODOT_RELEASE }}_export_templates.tpz" \
+              -o ".godot_dl/Godot_v${{ env.GODOT_RELEASE }}_export_templates.tpz"
+          fi
+          unzip -oq ".godot_dl/Godot_v${{ env.GODOT_RELEASE }}_linux.x86_64.zip" -d "$HOME/.local/bin"
+          chmod +x "$HOME/.local/bin/Godot_v${{ env.GODOT_RELEASE }}_linux.x86_64"
+          ln -sf "$HOME/.local/bin/Godot_v${{ env.GODOT_RELEASE }}_linux.x86_64" "$HOME/.local/bin/godot"
+
+          unzip -oq ".godot_dl/Godot_v${{ env.GODOT_RELEASE }}_export_templates.tpz" -d /tmp/godot_tpl
+          cp -r /tmp/godot_tpl/templates/* "$HOME/.local/share/godot/export_templates/${{ env.GODOT_TEMPLATES_DIR }}/"
+          rm -rf /tmp/godot_tpl
+
+      - name: Validar single-threaded (variant/thread_support=false)
+        run: |
+          if ! grep -q '^variant/thread_support=false$' src/export_presets.cfg; then
+            echo "ERRO: variant/thread_support=false ausente em src/export_presets.cfg"
+            exit 1
+          fi
+
+      - name: Importar e exportar preset Web (single-threaded)
+        run: |
+          export PATH="$HOME/.local/bin:$PATH"
+          godot --headless --path src --import --quit
+          mkdir -p "$GITHUB_WORKSPACE/build/web"
+          godot --headless --path src --export-release "Web" "$GITHUB_WORKSPACE/build/web/index.html"
+
+      - name: Validar artefato Web e criar .nojekyll
+        run: |
+          for f in build/web/index.html build/web/index.js build/web/index.wasm build/web/index.pck; do
+            if [ ! -s "$f" ]; then
+              echo "ERRO: artefato Web ausente ou vazio: $f"
+              exit 1
+            fi
+          done
+          touch build/web/.nojekyll
+          ls -lh build/web
+
+      - name: Configurar GitHub Pages
+        uses: actions/configure-pages@v5
+
+      - name: Upload do artefato Pages
+        uses: actions/upload-pages-artifact@v3
+        with:
+          path: build/web
+
+      - name: Deploy no GitHub Pages
+        id: deployment
+        uses: actions/deploy-pages@v4

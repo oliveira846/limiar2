@@ -1,0 +1,13 @@
+# Godot 4.4.1 cache & exports
+src/.godot/
+.godot/
+build/
+*.translation
+*.tmp
+*.bak
+*.log
+.DS_Store
+Thumbs.db
+
+# Manter export_presets.cfg versionado para o CI Web single-threaded
+!src/export_presets.cfg

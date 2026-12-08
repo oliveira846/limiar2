@@ -1,0 +1,160 @@
+# Limiar 2 — Diário Vivo de Erros e Armadilhas (`docs/erros.md`)
+
+> **Propósito:** Registrar toda armadilha técnica conhecida, erro de build/exportação, falha de CI ou bug de jogabilidade descoberto durante o desenvolvimento de *Limiar 2*, impedindo reincidências entre sessões e agentes.
+
+---
+
+## Formato Padronizado de Registro
+
+Todo novo erro adicionado a este arquivo deve seguir exatamente os campos abaixo:
+
+- **ID:** `ERR-XXX` (sequencial)
+- **Data:** `AAAA-MM-DD`
+- **Categoria:** `Web/Export` | `Render/PixelArt` | `Áudio` | `Godot4.4/Resources` | `Input/Viewport` | `Gameplay/UI` | `CI/Pages`
+- **Sintoma:** O que foi observado pelo usuário, no console ou no CI.
+- **Causa Raiz:** Explicação técnica objetiva do porquê ocorreu.
+- **Solução:** Correção exata aplicada (arquivos, flags, código).
+- **Prevenção:** Regra ou checagem para evitar que o problema retorne.
+
+---
+
+## Armadilhas Críticas Pré-Catalogadas (Godot 4.4.1 & Arquitetura)
+
+### `ERR-001` — Tela preta ou erro de `SharedArrayBuffer` no GitHub Pages
+- **Data:** `2026-12-08`
+- **Categoria:** `Web/Export`
+- **Sintoma:** Ao abrir o jogo publicado no GitHub Pages (`https://oliveira846.github.io/limiar2/`), o carregamento trava na barra inicial ou exibe `Error: SharedArrayBuffer is not defined` / `Cross-Origin Isolation missing`.
+- **Causa Raiz:** Exportar o preset Web do Godot 4.4.1 com suporte a threads habilitado (`variant/thread_support=true`) exige cabeçalhos HTTP `Cross-Origin-Opener-Policy: same-origin` (COOP) e `Cross-Origin-Embedder-Policy: require-corp` (COEP), que o servidor estático do GitHub Pages não envia.
+- **Solução:** Configurar explicitamente `variant/thread_support=false` no `src/export_presets.cfg` para gerar build Web **single-threaded**.
+- **Prevenção:** Nunca habilitar threads no preset Web; validar no CI que `variant/thread_support=false` está presente antes do export.
+
+---
+
+### `ERR-002` — Falha de inicialização WebGL2 / shader inválido no navegador
+- **Data:** `2026-12-08`
+- **Categoria:** `Render/PixelArt`
+- **Sintoma:** Navegador acusa falha ao criar contexto gráfico (`Forward+` / `Mobile` não suportado na Web) ou shaders 2D quebram no export HTML5.
+- **Causa Raiz:** Godot 4.4.1 na Web suporta exclusivamente o backend `GL Compatibility` (`WebGL2`). Projetos criados com `forward_plus` falham ou exigem conversão incompatível no export.
+- **Solução:** Definir `rendering/renderer/rendering_method="gl_compatibility"` e `rendering/renderer/rendering_method.mobile="gl_compatibility"` em `project.godot`, evitando recursos exclusivos de Vulkan/Forward+.
+- **Prevenção:** Testar todo shader e `PointLight2D` no modo `gl_compatibility` desde o primeiro protótipo.
+
+---
+
+### `ERR-003` — Assets ou scripts `.wasm`/internos retornam `404` no GitHub Pages
+- **Data:** `2026-12-08`
+- **Categoria:** `CI/Pages`
+- **Sintoma:** Deploy conclui no GitHub Actions, mas arquivos ou subdiretórios iniciados por `_` (ou extensões específicas) falham ao carregar no navegador com HTTP 404.
+- **Causa Raiz:** Por padrão, o GitHub Pages passa o site pelo processador **Jekyll**, que ignora diretórios e arquivos prefixados com `_` ou aplica transformações indevidas.
+- **Solução:** Criar um arquivo vazio `.nojekyll` na raiz do diretório de saída Web (`build/web/.nojekyll`) antes do `actions/upload-pages-artifact`.
+- **Prevenção:** Incluir `touch build/web/.nojekyll` como passo fixo no workflow `.github/workflows/deploy-web.yml`.
+
+---
+
+### `ERR-004` — Engasgos, estalos ou silêncio com `AudioStreamGenerator` no Web Single-Thread
+- **Data:** `2026-12-08`
+- **Categoria:** `Áudio`
+- **Sintoma:** Efeitos sonoros gerados proceduralmente via `AudioStreamGenerator` falham, picotam (*buffer underrun*) ou causam queda severa de FPS no navegador.
+- **Causa Raiz:** Sem threads dedicadas (`variant/thread_support=false`), o preenchimento contínuo do ring-buffer no `_process()` disputa o mesmo loop principal de renderização/JS do navegador, tornando o streaming procedural frágil.
+- **Solução:** Substituir `AudioStreamGenerator` por `AudioStreamWAV` (buffers PCM pré-sintetizados na inicialização ou gravados em disco) e arquivos `.ogg` curtos reproduzidos por `AudioStreamPlayer` / `AudioStreamPlayer2D`.
+- **Prevenção:** Regra estrita de arquitetura: proibido `AudioStreamGenerator` em runtime no `limiar2`.
+
+---
+
+### `ERR-005` — `uid://` órfãos e `Failed to load resource` no Godot 4.4
+- **Data:** `2026-12-08`
+- **Categoria:** `Godot4.4/Resources`
+- **Sintoma:** Ao rodar `godot --headless --quit` ou exportar no CI, surgem erros `ERROR: Cannot open file 'uid://...'` ou cenas apontam para scripts/texturas inexistentes após renomear arquivos.
+- **Causa Raiz:** O Godot 4.4 gera arquivos `.uid` para scripts/recursos e grava referências `uid://...` dentro de `.tscn` e `.tres`. Mover ou renomear arquivos via terminal/git sem atualizar o `.uid` correspondente ou referências textuais deixa UIDs órfãos.
+- **Solução:** Ao criar ou mover recursos fora do editor Godot, manter pares `arquivo.gd` + `arquivo.gd.uid` consistentes (ou referenciar por caminho `res://...` válido quando gerado via texto) e rodar validação headless para reimportar/verificar integridade.
+- **Prevenção:** Sempre executar `godot --headless --path src --import` / `--quit` após alterações estruturais em `src/` e checar ausência de erros de UID no log.
+
+---
+
+### `ERR-006` — Coordenadas de mouse dessincronizadas no Viewport `640×360` (`keep`)
+- **Data:** `2026-12-08`
+- **Categoria:** `Input/Viewport`
+- **Sintoma:** O cone da lanterna, o retículo de mira ou o *drag & drop* do inventário `6×4` ficam deslocados do cursor real quando a janela está maximizada, em tela cheia ou com barras pretas (*letterbox*).
+- **Causa Raiz:** Misturar coordenadas da janela física (`DisplayServer.mouse_get_position()` / `event.position` sem transformação de viewport) com coordenadas lógicas da câmera `640×360` quando `stretch/mode="viewport"` e `stretch/aspect="keep"` estão ativos.
+- **Solução:**
+  - Para mira e lanterna no mundo isométrico: usar `get_global_mouse_position()` a partir de um `Node2D` dentro do mundo.
+  - Para UI do inventário `6×4` em `CanvasLayer`: usar `get_viewport().get_mouse_position()` ou eventos locais (`_gui_input(event)`) dos controles dentro do `Control` ancorado ao viewport `640×360`.
+- **Prevenção:** Nunca usar `DisplayServer.mouse_get_position()` nem hardcodar resolução da janela do SO em cálculos de mira ou grade.
+
+---
+
+### `ERR-007` — Colisão falsa ou perda de item ao rotacionar (`R`) no inventário `6×4`
+- **Data:** `2026-12-08`
+- **Categoria:** `Gameplay/UI`
+- **Sintoma:** Ao tentar rotacionar um item `2×1` (ex.: Gravador ou Kit Médico `1×2`) pressionando `R`, o sistema acusa colisão consigo mesmo ou deixa o item sair fora dos limites `[0..5, 0..3]`.
+- **Causa Raiz:** A função de validação `can_place(item, x, y, rotated)` consulta a matriz de ocupação enquanto as células antigas do próprio `item` ainda estão marcadas como ocupadas, ou gira sem verificar bordas/reverter estado.
+- **Solução:**
+  1. Passar `ignore_item_id = item.instance_id` para `can_place(...)`.
+  2. Ao rotacionar um item já encaixado, testar `(x, y)` e deslocamentos de compensação de 1 célula (`(x-1, y)`, `(x, y-1)`) antes de recusar; se nenhuma posição couber, cancelar a rotação mantendo estado anterior íntegro.
+- **Prevenção:** Escrever teste determinístico de borda e auto-colisão na lógica da grade antes de integrar à UI final.
+
+---
+
+### `ERR-008` — `Y-Sort` invertido em tiles isométricos e personagens atravessando paredes
+- **Data:** `2026-12-08`
+- **Categoria:** `Render/PixelArt`
+- **Sintoma:** Miriam ou a Anomalia aparecem na frente de um balcão/parede mesmo estando atrás dele no plano isométrico, ou desaparecem atrás do piso.
+- **Causa Raiz:** Piso foi colocado dentro do mesmo nó `y_sort_enabled` que os obstáculos verticais, ou o pivô dos sprites está no centro geométrico em vez da base de contato no chão.
+- **Solução:** Separar em camadas: `GroundLayer` (sem Y-sort, sempre atrás) e `WorldYSort` (`y_sort_enabled = true`) contendo Miriam, Anomalia, balcão, luminária e paredes baixas com pivô na base.
+- **Prevenção:** Conferir alinhamento de origem/pivô na base de todo sprite no plano isométrico `2:1`.
+
+---
+
+### `ERR-009` — Corrupção de estado no drag+rotação e *soft-lock* em contêiner com inventário cheio (`PG-01`)
+- **Data:** `2026-12-08`
+- **Categoria:** `Gameplay/UI`
+- **Sintoma:** No Preview Gate `PG-01` (`preview/art_direction_preview.html`), fechar o inventário `6×4` durante um arraste combinado com rotação (`R`) deixava `item.rotated` alterado fora da célula original, causando sobreposição visual/lógica; além disso, coletar o contêiner `mesa_arquivo` (`chave_ala_oeste` + `municao_38`) com a grade quase cheia podia marcar `done = true` sem entregar a chave ou exceder `max_stack = 12`.
+- **Causa Raiz:** `toggleInventory()` limpava `state.inv.drag = null` sem restaurar `origX`, `origY` e `origRot`; `addItemToInventory()` não particionava excesso acima de `max_stack = 12`, e `mesa_arquivo` usava uma única flag booleana `done` para dois itens distintos.
+- **Solução:**
+  1. Em `toggleInventory()`, restaurar `it.x = drag.origX`, `it.y = drag.origY` e `it.rotated = drag.origRot` antes de zerar `state.inv.drag`.
+  2. Respeitar estritamente `max_stack = 12` em `tryAddItem()` distribuindo sobras em novos slots livres.
+  3. Rastrear `keyRemaining` e `ammoRemaining` separadamente em `mesa_arquivo` para impedir *soft-lock* da Porta da Ala Oeste.
+- **Prevenção:** Cobrir cancelamento de *drag* com rotação, limite `max_stack = 12` e coleta parcial de contêineres nos *smoke tests* de todo preview e na futura suíte GDScript em `src/`.
+
+### `ERR-010` — Erro de tipo `Vector2` -> `float` e deriva axial no deslizamento isométrico `2:1`
+- **Data:** `2026-12-08`
+- **Categoria:** `Godot4.4/Resources`
+- **Sintoma:** Na primeira importação headless (`Godot 4.4.1`), `anomaly_entity.gd:167` acusou `Parse Error: Value of type "Vector2" cannot be assigned to a variable of type "float"` (`gy = cand_y`); além disso, atualizar apenas `gx` ou `gy` após converter `iso_to_grid` em `player_controller.gd` e `anomaly_entity.gd` causaria deriva diagonal em movimentos horizontais/verticais na tela.
+- **Causa Raiz:** Como `iso_x = (gx - gy) * 16` e `iso_y = (gx + gy) * 8`, variar apenas `iso_x` altera simultaneamente `gx` e `gy` no espaço de grade; descartar o outro componente do `Vector2` retornado por `IsoMath.iso_to_grid` distorce o vetor de deslocamento.
+- **Solução:** Atualizar ambos `gx = cand.x` e `gy = cand.y` nos dois passos de colisão deslizante (`step_iso_x` e `step_iso_y`) tanto em `src/player/player_controller.gd` quanto em `src/world/anomaly_entity.gd`.
+- **Prevenção:** Manter tipagem estática rigorosa (`cand_x: Vector2`) e rodar `godot --headless --path src --import --quit` após toda alteração em scripts de movimento.
+
+### `ERR-011` — Atribuição de ternário `Array` em `Array[bool]` e warning de `size` com `PRESET_FULL_RECT`
+- **Data:** `2026-12-08`
+- **Categoria:** `Godot4.4/Resources`
+- **Sintoma:** No primeiro *smoke test* headless (`task-55`), `game_state.gd:361` lançou `Trying to assign an array of type "Array" to a variable of type "Array[bool]"` ao executar `try_add_item()`, e `grid_inventory_ui.gd` / `hud.gd` emitiram warnings `Nodes with non-equal opposite anchors will have their size overridden after _ready()`.
+- **Causa Raiz:** Expressões ternárias com arrays literais (`[false, true] if cond else [false]`) produzem `Array` não-tipado em GDScript 4.4.1; definir `size = Vector2(640, 360)` manualmente após `set_anchors_preset(Control.PRESET_FULL_RECT)` conflita com as âncoras esticadas.
+- **Solução:** Declarar `var rots: Array[bool] = [false]` com `append(true)` condicional em `game_state.gd`, e remover atribuições diretas de `size` nos `Control` com `PRESET_FULL_RECT` (`grid_inventory_ui.gd` e `hud.gd`).
+- **Prevenção:** Sempre executar *smoke test* completo em runtime `--headless` exercitando `try_add_item()` e instanciação da árvore `main.tscn` antes de declarar build limpo.
+
+### `ERR-012` — Dupla transformação mundo→tela, ponto cego à queima-roupa e proximidade acoplada à lanterna (`RG-01`)
+- **Data:** `2026-12-08`
+- **Categoria:** `Gameplay/UI`
+- **Sintoma:** Na auditoria do Release Gate `RG-01` (`8.9 / 10`), foram identificados 3 defeitos de runtime/lógica: (1) `get_interactable_screen_pos()` e `get_player_muzzle_screen_pos()` multiplicavam `get_viewport_transform() * get_canvas_transform()`, deslocando as linhas da mira e prompts `[E]`; (2) disparos à queima-roupa (`proj < 6.0`) ignoravam o Eco da Triagem em `reception_world.gd`; (3) o `elif dist_iso < 44.0` em `anomaly_entity.gd` ficava anulado quando `flashlight_on == true` e a lanterna apontava para o lado oposto. Além disso, `CRIT_THRESHOLD` foi alinhado de `0.92` para `0.95` conforme `vertical_slice_spec.md`.
+- **Causa Raiz:** No Godot 4, `Node2D.get_canvas_transform()` já converte coordenadas do mundo para coordenadas do viewport `640×360` usadas pelo `CanvasLayer`; compor `get_viewport_transform()` aplicava o stretch/offset da janela em duplicidade. No combate, `proj >= 6.0` criava zona morta de `6 px`, e a cadeia `if/elif` unificava detecção por cone de luz e proximidade corporal.
+- **Solução:**
+  1. Usar apenas `get_canvas_transform() * world_pos` em `reception_world.gd`.
+  2. Alterar `proj >= 6.0` para `proj >= 0.0` em `reception_world.gd`.
+  3. Separar `if ai_state == AiState.PATRULHA and dist_iso < 44.0:` em bloco `if` independente em `anomaly_entity.gd`.
+  4. Alinhar `AimCombat.CRIT_THRESHOLD = 0.95` e atualizar referências de `.github/workflows/deploy-web.yml` nos documentos.
+- **Prevenção:** Cobrir projeção mundo→viewport, disparo à queima-roupa e detecção por proximidade de costas nos *smoke tests* headless.
+
+---
+
+## Registro de Rodadas de Build, Testes e CI
+
+> Preencher abaixo a cada rodada de implementação em `preview/` ou `src/`, mesmo quando houver apenas warnings relevantes.
+
+| Rodada / Data | Etapa | Resultado | Erros Registrados |
+| :--- | :--- | :--- | :--- |
+| `R01 — 2026-12-08` | Fase 1 / Preview Gate `PG-01` | Reprovado (`8.6 / 10`) no Avaliador | `ERR-009` (drag+rotação, `max_stack`, *soft-lock* da chave, rota da Anomalia, `aspect-ratio`, guarda `R` e alinhamento numérico). |
+| `R02 — 2026-12-08` | Correções pós-`PG-01` | Validado em `node --check` e *smoke tests* direcionados | `ERR-009` resolvido; aprovado no `PG-02` (`9.5 / 10`). |
+| `R03 — 2026-12-08` | Promoção `src/` + Godot `4.4.1 --headless` | `--import --quit` OK (0 erros) | `ERR-010` detectado na 1ª importação e corrigido imediatamente. |
+| `R04 — 2026-12-08` | *Smoke test* completo em runtime `--headless` | PASSOU (0 erros, 0 warnings); `RG-01` (`8.9 / 10`) | `ERR-011` resolvido; apontados 4 ajustes em `RG-01`. |
+| `R05 — 2026-12-08` | Correções pós-`RG-01` + revalidação `--headless` | **PASSOU (0 erros, 0 warnings)** | `ERR-012` resolvido e coberto por novas asserções no *smoke test*. |
+
+*(Adicione novos blocos `ERR-013`... acima desta tabela sempre que surgir um defeito real durante o desenvolvimento ou CI.)*
