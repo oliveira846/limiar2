@@ -216,6 +216,25 @@ Todo novo erro adicionado a este arquivo deve seguir exatamente os campos abaixo
   3. Validar automaticamente via `check_protagonist_v3_hibit_hd()` em `testes/rodar_testes.py`.
 - **Prevenção:** Nunca reduzir personagens principais abaixo da densidade necessária para preservar a identidade facial da arte original, nem sobrepor templates manuais de pixelão sobre arte 1080p de alta fidelidade.
 
+### `ERR-020` — `SubViewportContainer(stretch=true)` bloqueia troca de resolução PS1 (`480×270`/`640×360`) e emite warning no Godot 4.4.1
+- **Data:** `2026-12-08`
+- **Categoria:** `Render/PixelArt`
+- **Sintoma:** Ao tentar alterar `sub_viewport.size` para `480×270` ou `640×360` no preview 3D PS1, o Godot 4.4.1 emitia `WARNING: Can't change the size of a SubViewport with a SubViewportContainer parent that has stretch enabled` e mantinha a renderização em `1280×720` sem pixelização real.
+- **Causa Raiz:** Quando `SubViewportContainer.stretch = true`, o contêiner força `SubViewport.size` ao retângulo da janela física, rejeitando alterações manuais de resolução interna.
+- **Solução:** Substituir `SubViewportContainer` por um `SubViewport` independente (`UPDATE_ALWAYS`, `MSAA_DISABLED`) exibido por um `TextureRect` fullscreen (`PRESET_FULL_RECT`, `EXPAND_IGNORE_SIZE`, `STRETCH_SCALE`, `TEXTURE_FILTER_NEAREST`) usando `sub_viewport.get_texture()` e `ps1_post.gdshader` (`preview/ps1_3d_preview/scripts/main.gd`).
+- **Prevenção:** Nunca usar `SubViewportContainer(stretch=true)` quando a cena precisar alternar resoluções internas retrô em runtime.
+
+### `ERR-021` — Ossos Mixamo `:` → `_`, escala `0.01` em `BoneAttachment3D` e *candy-wrapper twist* no braço ao mirar (`PG-PS1-01`)
+- **Data:** `2026-12-08`
+- **Categoria:** `Godot4.4/Resources`
+- **Sintoma:** No preview 3D PS1 (`protagonist.glb`), (1) inicialmente `find_bone("mixamorig:LeftArm")` retornava `-1` deixando a protagonista em T-pose e sem arma/lanterna; (2) anexos de mão herdavam a escala `0.01` do esqueleto Mixamo (ficando com `2 mm`); (3) na Rodada 1 do `PG-PS1-01` (`8.1/10`), torcer `_r_hand_idx` em `+0.62 rad` no eixo longitudinal e manter `PersonalSpill` fora de `model_root` criou torção/escurecimento no antebraço direito e desalinhou a pistola/lanterna em close-up.
+- **Causa Raiz:** O importador glTF do Godot 4.4.1 sanitiza `:` para `_` nos nomes de ossos (`mixamorig_RightHand`), preserva a unidade em centímetros (`scale = 0.01`) na hierarquia da Armature, e malhas sem *twist bones* sofrem estreitamento (*candy-wrapper*) quando o osso da mão gira no eixo longitudinal em relação ao antebraço.
+- **Solução:**
+  1. Resolver nomes de ossos com fallback `mixamorig_` / `mixamorig:` e compensar `inv_scale = _compute_skeleton_inv_scale()` em todo `BoneAttachment3D` (`preview/ps1_3d_preview/scripts/player_ps1.gd`).
+  2. Remover a torção longitudinal de `_r_hand_idx`, nivelando a pistola pela rotação local em `pistol_node.rotation_degrees = Vector3(0, 34, 0)`, alinhar o laser ao eixo real do cano (`pistol_node.global_basis.y`) e mover `PersonalSpill` para filho de `model_root`.
+  3. Validar automaticamente `bones_resolved`, `aim_arm_separation_m >= 0.25`, `pistol_grip_offset_m <= 0.10` e `flashlight_grip_offset_m <= 0.10` no `--self-check` e em `testes/rodar_testes.py`.
+- **Prevenção:** Sempre inspecionar poses procedurais de mira em **close-up real OpenGL3** e rodar asserções de separação de braços e encaixe de equipamento no `--self-check`.
+
 ---
 
 ## Registro de Rodadas de Build, Testes e CI
@@ -238,5 +257,6 @@ Todo novo erro adicionado a este arquivo deve seguir exatamente os campos abaixo
 | `V2-R02 — 2026-12-08` | **Upgrade Hi-Bit V2.1 (`96×48` full-bleed + protagonista `96×96`)** | R1 `7.7` → R2 `8.9` → **R3 `PG-V2-02` APROVADO (`9.8 / 10`)**; `16/16` em `testes/rodar_testes.py` | `ERR-017` resolvido (`0` px vazio `#070b14`, zero corte superior na porta NE, `README.md` sincronizado e protegido por testes). |
 | `V2-R03 — 2026-12-08` | **Refino Artesanal V2.2 da Protagonista (`96×96`, óculos/rosto/botas/lanterna/mira)** | **`PG-V2-03` APROVADO (`9.8 / 10`)**; `17/17` em `testes/rodar_testes.py` (`24/24` cores, `0.40%` órfãos) | `ERR-018` resolvido; criador decidiu subir resolução/paleta para Caminho 2 (V3 Hi-Bit HD). |
 | `V3-R01 — 2026-12-08` | **Upgrade V3 Hi-Bit HD (`960×540`, `144×72`, protagonista `160×160` / `64` cores fixas)** | **`PG-V3-01` APROVADO (`9.8 / 10`)**; `18/18` em `testes/rodar_testes.py` (`62/64` cores, `0.03%` órfãos, `0` halo azul) | `ERR-019` resolvido e travado por `check_protagonist_v3_hibit_hd`; `DOM IDs` do preview HTML auditados automaticamente. |
+| `PS1-R01 — 2026-12-08` | **Preview 3D PS1 / Signalis Jogável (`preview/ps1_3d_preview/`, `.glb` Mixamo otimizado + depósito 3D)** | R1 `8.1` → **R2 `PG-PS1-01` APROVADO (`9.5 / 10`)**; `20/20` em `testes/rodar_testes.py` (0 erros/warnings Godot `4.4.1`) | `ERR-020` (`SubViewport` independente + `TextureRect NEAREST`) e `ERR-021` (ossos `mixamorig_*`, `inv_scale`, zero *candy-wrapper* + laser colinear + asserções de rig no `--self-check`). |
 
-*(Adicione novos blocos `ERR-020`... acima desta tabela sempre que surgir um defeito real durante o desenvolvimento ou CI.)*
+*(Adicione novos blocos `ERR-022`... acima desta tabela sempre que surgir um defeito real durante o desenvolvimento ou CI.)*

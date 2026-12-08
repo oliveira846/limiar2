@@ -316,6 +316,88 @@ def check_protagonist_v3_hibit_hd(tr: TestRunner) -> None:
     )
 
 
+def _find_godot_binary() -> Path | None:
+    candidates = [
+        shutil.which("godot"),
+        shutil.which("godot4"),
+        str(Path.home() / ".local/bin/godot"),
+        str(
+            Path.home()
+            / "AppData/Local/Microsoft/WinGet/Packages/GodotEngine.GodotEngine_Microsoft.Winget.Source_8wekyb3d8bbwe/Godot_v4.4.1-stable_win64_console.exe"
+        ),
+        str(
+            Path.home()
+            / "AppData/Local/Microsoft/WinGet/Packages/GodotEngine.GodotEngine_Microsoft.Winget.Source_8wekyb3d8bbwe/Godot_v4.4.1-stable_win64.exe"
+        ),
+    ]
+    for cand in candidates:
+        if cand and Path(cand).is_file():
+            return Path(cand)
+    return None
+
+
+def check_ps1_3d_preview(tr: TestRunner) -> None:
+    root = REPO_ROOT / "preview/ps1_3d_preview"
+    proj = root / "project.godot"
+    glb = root / "assets/models/protagonist.glb"
+    tex_dir = root / "assets/textures"
+    shots_dir = root / "screenshots"
+
+    if not proj.is_file():
+        tr.check("Preview 3D PS1/Signalis (preview/ps1_3d_preview/)", False, "project.godot ausente")
+        return
+
+    proj_txt = proj.read_text(encoding="utf-8")
+    ok_renderer = ('renderer/rendering_method="gl_compatibility"' in proj_txt) and ("gl_compatibility" in proj_txt)
+    glb_size = glb.stat().st_size if glb.is_file() else 0
+    ok_glb = glb.is_file() and (100_000 <= glb_size <= 2_097_152)
+    tex_pngs = sorted(tex_dir.glob("*.png")) if tex_dir.is_dir() else []
+    req_shots = [
+        "shot_1_signalis_640x360.png",
+        "shot_2_closeup_aim.png",
+        "shot_3_ps1_480x270.png",
+    ]
+    missing_shots = [s for s in req_shots if not (shots_dir / s).is_file()]
+    gd_files = sorted((root / "scripts").glob("*.gd"))
+    bad_audio = [f.name for f in gd_files if "AudioStreamGenerator" in f.read_text(encoding="utf-8")]
+
+    tr.check(
+        "Preview 3D PS1 — estrutura, gl_compatibility, GLB <2MB e texturas",
+        ok_renderer and ok_glb and len(tex_pngs) >= 17 and len(missing_shots) == 0 and len(bad_audio) == 0,
+        f"gl_compat={ok_renderer}, glb={glb_size // 1024}KB, tex={len(tex_pngs)}, shots_ok={len(req_shots) - len(missing_shots)}/{len(req_shots)}, bad_audio={len(bad_audio)}",
+    )
+
+    godot_bin = _find_godot_binary()
+    if godot_bin:
+        proc = subprocess.run(
+            [str(godot_bin), "--headless", "--path", str(root), "--", "--self-check"],
+            capture_output=True,
+            text=True,
+            timeout=30,
+        )
+        out = (proc.stdout or "") + "\n" + (proc.stderr or "")
+        diag_match = re.search(r"Diag:(\{[^\n]+\})", out)
+        diag = json.loads(diag_match.group(1)) if diag_match else {}
+        arm_sep = float(diag.get("aim_arm_separation_m", 0.0))
+        pistol_off = float(diag.get("pistol_grip_offset_m", 99.0))
+        fl_off = float(diag.get("flashlight_grip_offset_m", 99.0))
+        ok_run = (
+            proc.returncode == 0
+            and ("RESULTADO:PASSOU" in out)
+            and bool(diag.get("bones_resolved", False))
+            and arm_sep >= 0.25
+            and pistol_off <= 0.10
+            and fl_off <= 0.10
+        )
+        tr.check(
+            "Preview 3D PS1 — Godot 4.4.1 --headless --self-check",
+            ok_run,
+            f"exit 0, 24 ossos Mixamo, sep_braços={arm_sep:.2f}m, off_pistola={pistol_off:.2f}m, off_lanterna={fl_off:.2f}m"
+            if ok_run
+            else out.strip()[:240],
+        )
+
+
 def main() -> None:
     tr = TestRunner()
     check_workflow_files(tr)
@@ -329,6 +411,7 @@ def main() -> None:
     check_top_edge_no_door_clip(tr)
     check_html_preview(tr)
     check_palette_json_sync(tr)
+    check_ps1_3d_preview(tr)
     check_godot_src_if_present(tr)
 
     print("=== LIMIAR 2 — TESTES AUTOMÁTICOS (testes/rodar_testes.py) ===")

@@ -2,7 +2,7 @@
 
 > Atualize no fim de cada entrega. É a primeira coisa que qualquer agente (Claude, Antigravity/Gemini, Codex/ChatGPT, Cursor) lê ao abrir o repositório.
 
-Regras vão até a **12**. Lições vão até a **19**.
+Regras vão até a **12**. Lições vão até a **21**.
 
 ## O que é o jogo
 - **Nome:** Limiar 2 (título de trabalho — abordagem *art-first & mechanics-first*, sem história fechada ainda)
@@ -20,11 +20,15 @@ Regras vão até a **12**. Lições vão até a **19**.
   - Protagonista ruiva Hi-Bit HD **`160×160`** (`142 px` úteis, **`62/64` cores globais fixas** com `16` âncoras pele/cachecol/olhos/contorno + `48` `MEDIANCUT`, **`0.03%` órfãos**, `0` halo azul, `0` `#000000`, pivô `(80, 155)`, passos `[1, 5]`, Normal Map 2.5D unitário) preservando 100% do rosto, óculos, mechas, mochila e botas reais dos vídeos 1080p (`preview/assets/sprites/player_iso.*`); *slots* prontos em `raw_videos/` para vídeos dedicados futuros (`idle_*`, `aim_*`, `run_*`, `crouch_*`, `melee_*`).
   - Cenário Depósito Industrial Abandonado nativo **`960×540` *full-bleed*** (`50` PNGs: `23` pares Difuso+Normal Map `*_n.png` em tiles **`144×72`**, paredes **`144×216`** e props `1.5×` sem mixels + `4` camadas emissivas: luar frio na janela NW, LED vermelho no disjuntor, trava âmbar da porta NE e luminária de bancada) em `preview/assets/tiles/` e `preview/assets/props/`.
   - Estúdio interativo autocontido `960×540` (`preview/art_bible_preview.html`) com lanterna 2.5D nítida ao vivo + especificação em `preview/art_bible_spec.md` (**aprovado no `PG-V3-01`: `9.8/10`**).
-- **Kit de Workflow multi-IA instalado e preenchido:** `AGENTS.md`, `CLAUDE.md`, `.agents/skills/workflow-jogo/SKILL.md`, `.claude/agents/{arte,programacao,balanceamento,revisao}.md`, `.claude/skills/designer/SKILL.md`, `DOCUMENTOS/*` e `testes/rodar_testes.py` (**`18/18` passando**, incluindo `check_protagonist_v3_hibit_hd` e checagem de IDs DOM do HTML).
+- **Fase 0 — Preview 3D Low-Poly PS1 / Signalis Jogável (`preview/ps1_3d_preview/`, `PG-PS1-01: 9.5/10`):**
+  - Protagonista 3D riggada enviada pelo criador otimizada por `tools/optimize_glb_ps1.py` (`17.2 MB` bruto guardado localmente fora do Git em `raw_models/` → **`1.36 MB`** em `preview/ps1_3d_preview/assets/models/protagonist.glb`, preservando 100% da malha, `24` ossos Mixamo, `Walking`/`Running` e texturas `NEAREST`).
+  - `17` texturas PS1 pixeladas + Normal Maps (`tools/build_ps1_textures.py`) + depósito industrial 3D completo em Godot `4.4.1-stable` (`gl_compatibility`, `SubViewport` independente + shader Bayer 4×4 sem warnings): movimentação 360° (`WASD`/`Shift`), lanterna 3D com sombras reais na mão esquerda seguindo o mouse (`F`), mira tática com pistola compacta + laser vermelho colinear (`Botão Dir.`/`Q`, funciona parado e andando), câmera 3/4 ↔ close-up (`C`), 3 resoluções reais (`1`=PS1 `480×270`, `2`=Signalis `640×360`, `3`=HD `960×540`) e alternador de dither (`G`).
+  - `3` screenshots reais OpenGL3 capturados em `preview/ps1_3d_preview/screenshots/` e **aprovados na Rodada 2 do `PG-PS1-01` (`9.5/10`)**.
+- **Kit de Workflow multi-IA instalado e preenchido:** `AGENTS.md`, `CLAUDE.md`, `.agents/skills/workflow-jogo/SKILL.md`, `.claude/agents/{arte,programacao,balanceamento,revisao}.md`, `.claude/skills/designer/SKILL.md`, `DOCUMENTOS/*` e `testes/rodar_testes.py` (**`20/20` passando**, incluindo `--headless --self-check` do preview 3D PS1 com checagem de ossos Mixamo, separação de braços e encaixe de pistola/lanterna).
 - **CI Web (`deploy-web.yml`):** ajustado para disparar apenas quando `src/` mudar (evita falha enquanto `src/` não existe na Fase 0).
 
 ## Em andamento
-- **Aguardando avaliação visual do criador sobre a Protagonista & Cenário V3 Hi-Bit HD (`960×540`)** no comparativo contra sua imagem objetivo e no estúdio `preview/art_bible_preview.html` para fechar 100% a Fase 0 e liberar a criação de `src/` (Fase 1).
+- **Aguardando decisão visual do criador após testar o Preview 3D PS1 / Signalis (`preview/ps1_3d_preview/`)** (comparando com a alternativa 2D Hi-Bit HD em `preview/art_bible_preview.html`) para fechar oficialmente o estilo de arte da Fase 0 e liberar a criação de `src/` (Fase 1).
 
 ## Próximos passos (ordem combinada com o usuário)
 1. **Fechar 100% a arte (Fase 0):** aplicar quaisquer ajustes visuais que o criador pedir em `preview/` até aprovação total.
@@ -37,7 +41,11 @@ Regras vão até a **12**. Lições vão até a **19**.
   ```bash
   python3 testes/rodar_testes.py
   ```
-- Abrir o estúdio interativo de direção de arte (Windows PowerShell, sem precisar do Godot):
+- Abrir o **Preview 3D PS1 / Signalis jogável** no Godot `4.4.1` (Windows PowerShell):
+  ```powershell
+  & "C:\Users\deoli\AppData\Local\Microsoft\WinGet\Packages\GodotEngine.GodotEngine_Microsoft.Winget.Source_8wekyb3d8bbwe\Godot_v4.4.1-stable_win64.exe" --path "$PWD\preview\ps1_3d_preview"
+  ```
+- Abrir o estúdio interativo 2D Hi-Bit HD (Windows PowerShell, sem precisar do Godot):
   ```powershell
   Start-Process "$PWD\preview\art_bible_preview.html"
   ```

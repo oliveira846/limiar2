@@ -13,5 +13,8 @@ __pycache__/
 **/__pycache__/
 *.pyc
 
+# Modelos 3D brutos de alta resolução (17+ MB) ficam fora do Git; apenas o .glb otimizado PS1 é versionado
+raw_models/
+
 # Manter export_presets.cfg versionado para o CI Web single-threaded
 !src/export_presets.cfg

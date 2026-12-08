@@ -2,13 +2,13 @@
 
 *Survival horror* isométrico 2D em **Hi-Bit HD Pixel Art** (`960×540` *full-bleed* próximo, tiles `144×72`, protagonista `160×160` com `150 px` úteis e paleta fixa de `64` cores, Godot `4.4.1-stable`, `gl_compatibility`, Web Single-Threaded + PC + Mobile), estruturado com o **Kit de Workflow Multi-IA** (`AGENTS.md`, `CLAUDE.md`, `.agents/`, `.claude/`, `DOCUMENTOS/`, `testes/`).
 
-> **Estado Atual:** **Fase 0 — Bíblia de Arte V3 Hi-Bit HD (`960×540`) & Preview Interativo (`preview/`)** aprovado no `PG-V3-01` (**`9.8/10`**, `18/18` testes).  
+> **Estado Atual:** **Fase 0 — Direção de Arte (`preview/`)** com dois caminhos prontos para decisão final do criador: **Preview 3D Low-Poly PS1 / Signalis jogável** (`preview/ps1_3d_preview/`, aprovado no `PG-PS1-01`: **`9.5/10`**) e **Estúdio 2D Hi-Bit HD (`960×540`)** (`preview/art_bible_preview.html`, aprovado no `PG-V3-01`: **`9.8/10`**), com **`20/20` testes passando**.  
 > Nenhum código de jogo em `src/` será criado até a aprovação visual do criador.  
 > *(O estado anterior do repositório está arquivado na tag `archive/legacy-v1`.)*
 
 ---
 
-## Como Testar Agora (Sem Precisar do Godot!)
+## Como Testar Agora
 
 1. Atualize o repositório local e rode os testes automáticos:
    ```powershell
@@ -16,7 +16,11 @@
    git pull origin main
    python3 testes/rodar_testes.py
    ```
-2. Abra o **Estúdio Interativo de Direção de Arte (`960×540` *full-bleed* com lanterna 2.5D ao vivo)** direto no navegador:
+2. **Opção A — Preview 3D PS1 / Signalis jogável no Godot `4.4.1`** (`WASD` andar, `Shift` correr, `Mouse` lanterna, `Botão Dir.`/`Q` mirar pistola com laser, `F` lanterna, `C` câmera 3/4 ↔ close-up, `1`/`2`/`3` resoluções PS1, `G` dither):
+   ```powershell
+   & "C:\Users\deoli\AppData\Local\Microsoft\WinGet\Packages\GodotEngine.GodotEngine_Microsoft.Winget.Source_8wekyb3d8bbwe\Godot_v4.4.1-stable_win64.exe" --path "$PWD\preview\ps1_3d_preview"
+   ```
+3. **Opção B — Estúdio Interativo 2D Hi-Bit HD (`960×540` *full-bleed* com lanterna 2.5D ao vivo)** direto no navegador:
    ```powershell
    Start-Process "$PWD\preview\art_bible_preview.html"
    ```
@@ -32,9 +36,9 @@
   - [`PASSAGEM.md`](DOCUMENTOS/PASSAGEM.md) (estado atual, pronto e próximos passos — **leia primeiro**),
   - [`CONTEXTO_IA.md`](DOCUMENTOS/CONTEXTO_IA.md) (identidade, regras numeradas e changelog),
   - [`DOCUMENTO_DO_JOGO.md`](DOCUMENTOS/DOCUMENTO_DO_JOGO.md) (aprovado vs. em discussão),
-  - [`LICOES_E_ERROS.md`](DOCUMENTOS/LICOES_E_ERROS.md) (19 lições que não podem voltar),
+  - [`LICOES_E_ERROS.md`](DOCUMENTOS/LICOES_E_ERROS.md) (21 lições que não podem voltar),
   - [`prompts/`](DOCUMENTOS/prompts/) (`PROMPTS_ARTE.md` e `PROMPTS_SONS.md`).
-- [`preview/`](preview/README.md) — Bíblia de Arte (`art_bible_spec.md`), estúdio interativo (`art_bible_preview.html`) e `62` PNGs auditados (`assets/`: `50` do depósito `144×72`/`144×216` + protagonista `160×160` + folhas/renders `960×540`).
+- [`preview/`](preview/README.md) — Preview 3D PS1/Signalis jogável (`ps1_3d_preview/`), Bíblia de Arte 2D (`art_bible_spec.md`), estúdio interativo (`art_bible_preview.html`) e `62` PNGs auditados (`assets/`).
 - [`raw_videos/`](raw_videos/) — Vídeos 1080p Chroma Blue originais da protagonista (Google Flow).
-- [`tools/`](tools/) — Extrator Flow V3 (`160×160`, `64` cores), gerador V3 do depósito 2.5D (`960×540`), validador anti-*AI slop* e compilador do estúdio HTML.
+- [`tools/`](tools/) — Otimizador `.glb` PS1 (`optimize_glb_ps1.py`), gerador de texturas PS1 3D (`build_ps1_textures.py`), extrator Flow V3 (`160×160`, `64` cores), gerador V3 do depósito 2.5D (`960×540`), validador anti-*AI slop* e compilador do estúdio HTML.
 - [`testes/`](testes/rodar_testes.py) — Suíte automática `testes/rodar_testes.py`.
