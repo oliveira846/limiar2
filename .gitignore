@@ -1,0 +1,29 @@
+# Godot 4+ specific ignores
+.godot/
+.import/
+*.translation
+
+# Export & build artifacts
+build/
+export/
+dist/
+*.pck
+*.wasm
+
+# Godot-specific ignores (keep export_presets.cfg tracked for CI/CD Web deploy!)
+*.tmp
+*.bak
+
+# Python / helper tooling
+__pycache__/
+*.pyc
+.venv/
+
+# OS & editor junk
+.DS_Store
+Thumbs.db
+desktop.ini
+*.swp
+*.swo
+.vscode/
+.idea/

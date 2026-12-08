@@ -1,0 +1,106 @@
+name: Deploy Godot 4.4.1 Web (Single-Threaded) to GitHub Pages
+
+on:
+  push:
+    branches: ["main"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: "pages"
+  cancel-in-progress: false
+
+env:
+  GODOT_VERSION: "4.4.1"
+  GODOT_RELEASE: "stable"
+
+jobs:
+  build:
+    name: Build Godot 4.4.1 Web (Single-Threaded)
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Cache Godot 4.4.1 binary & Web export templates
+        id: cache-godot
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cache/godot-4.4.1
+            ~/.local/share/godot/export_templates/4.4.1.stable
+          key: godot-${{ env.GODOT_VERSION }}-${{ env.GODOT_RELEASE }}-web-v1
+
+      - name: Install Godot 4.4.1 & Web export templates
+        if: steps.cache-godot.outputs.cache-hit != 'true'
+        run: |
+          mkdir -p ~/.cache/godot-4.4.1
+          mkdir -p ~/.local/share/godot/export_templates/${GODOT_VERSION}.${GODOT_RELEASE}
+
+          echo "Downloading Godot ${GODOT_VERSION}-${GODOT_RELEASE} Linux x86_64..."
+          curl -fSL -o /tmp/godot.zip \
+            "https://github.com/godotengine/godot-builds/releases/download/${GODOT_VERSION}-${GODOT_RELEASE}/Godot_v${GODOT_VERSION}-${GODOT_RELEASE}_linux.x86_64.zip"
+          unzip -o /tmp/godot.zip -d ~/.cache/godot-4.4.1
+          chmod +x ~/.cache/godot-4.4.1/Godot_v${GODOT_VERSION}-${GODOT_RELEASE}_linux.x86_64
+          rm -f /tmp/godot.zip
+
+          echo "Downloading Godot ${GODOT_VERSION}-${GODOT_RELEASE} Export Templates..."
+          curl -fSL -o /tmp/templates.tpz \
+            "https://github.com/godotengine/godot-builds/releases/download/${GODOT_VERSION}-${GODOT_RELEASE}/Godot_v${GODOT_VERSION}-${GODOT_RELEASE}_export_templates.tpz"
+          unzip -o -j /tmp/templates.tpz 'templates/web_*' 'templates/version.txt' \
+            -d ~/.local/share/godot/export_templates/${GODOT_VERSION}.${GODOT_RELEASE}
+          rm -f /tmp/templates.tpz
+
+      - name: Verify Godot & single-threaded export configuration
+        run: |
+          GODOT_BIN="$HOME/.cache/godot-4.4.1/Godot_v${GODOT_VERSION}-${GODOT_RELEASE}_linux.x86_64"
+          "$GODOT_BIN" --version
+          grep -q 'variant/thread_support=false' export_presets.cfg
+          grep -q 'renderer/rendering_method="gl_compatibility"' project.godot
+
+      - name: Import resources, run automated tests & headless smoke check
+        run: |
+          GODOT_BIN="$HOME/.cache/godot-4.4.1/Godot_v${GODOT_VERSION}-${GODOT_RELEASE}_linux.x86_64"
+          "$GODOT_BIN" --headless --path . --import
+          "$GODOT_BIN" --headless --path . -s res://tools/verify_systems.gd
+          "$GODOT_BIN" --headless --path . --quit-after 15 2>&1 | tee /tmp/godot_smoke.log
+          if grep -qE "SCRIPT ERROR:|Parse Error:" /tmp/godot_smoke.log; then
+            echo "Found Godot script/parse error during headless smoke check!"
+            exit 1
+          fi
+
+      - name: Export Web (Single-Threaded) release build
+        run: |
+          GODOT_BIN="$HOME/.cache/godot-4.4.1/Godot_v${GODOT_VERSION}-${GODOT_RELEASE}_linux.x86_64"
+          mkdir -p build/web
+          "$GODOT_BIN" --headless --path . --export-release "Web" build/web/index.html
+          touch build/web/.nojekyll
+          ls -lh build/web/
+          test -s build/web/index.html
+          test -s build/web/index.wasm
+          test -s build/web/index.pck
+          test -s build/web/index.js
+
+      - name: Setup Pages
+        uses: actions/configure-pages@v5
+
+      - name: Upload Pages artifact
+        uses: actions/upload-pages-artifact@v3
+        with:
+          path: build/web
+
+  deploy:
+    name: Deploy to GitHub Pages
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    runs-on: ubuntu-latest
+    needs: build
+    steps:
+      - name: Deploy to GitHub Pages
+        id: deployment
+        uses: actions/deploy-pages@v4
