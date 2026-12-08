@@ -406,8 +406,8 @@ def main() -> None:
   <!-- TAB 2: PROTAGONISTA -->
   <section id="tab-protagonist" class="tab-panel">
     <div class="card">
-      <h2>Protagonista Ruiva — Google Flow → Hi-Bit Pixel Art 96×96 (24 Cores Curadas)</h2>
-      <p>Altura útil 86 px (escala 1:1 para tiles 96×48), rosto/olhos/óculos de latão nítidos, pivô fixo nos pés (48, 91), passos [1, 5], taxa de órfãos ~0.57%, zero Chroma Blue e Normal Map 2.5D unitário.</p>
+      <h2>Protagonista Ruiva — Google Flow → Hi-Bit Pixel Art 96×96 (24/24 Cores Curadas — V2.2 Artesanal)</h2>
+      <p>Altura útil 86 px (escala 1:1 para tiles 96×48), óculos vintage de latão dourado com lentes azul-gelo, rosto/olhos expressivos, botas marrons de combate, jaqueta/mochila sem manchas azuis, poses reais com lanterna tática e mira, pivô fixo (48, 91), passos [1, 5], taxa de órfãos ~0.40% e Normal Map 2.5D unitário.</p>
       <div class="controls-bar" style="max-width:none; margin-bottom:10px;">
         <div class="ctrl-group">
           <button class="ctrl-btn on" data-panim="walk_front">walk_front (8f)</button>
@@ -688,8 +688,13 @@ async function boot() {{
     const ambG = ambScale * 1.30;
     const ambB = ambScale * 1.96;
 
-    const flX = feet[0] + (flipH ? -12 : 12);
-    const flY = feet[1] - 38;
+    // Origem do cone alinhada exatamente a lente da lanterna / modulo sob o cano da pose atual!
+    let flOffX = 26, flOffY = -39;
+    if (currentAnim === "aim_front") {{ flOffX = 26; flOffY = -50; }}
+    else if (currentAnim === "aim_back") {{ flOffX = 25; flOffY = -58; }}
+    else if (currentAnim === "walk_front" || currentAnim === "walk_back" || currentAnim === "idle_back") {{ flOffX = 14; flOffY = -40; }}
+    const flX = feet[0] + (flipH ? -flOffX : flOffX);
+    const flY = feet[1] + flOffY;
     const adx = mouseX - flX;
     const ady = mouseY - flY;
     const alen = Math.hypot(adx, ady) || 1;

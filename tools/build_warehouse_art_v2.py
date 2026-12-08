@@ -1216,9 +1216,9 @@ def shade_diorama_25d(
         for ch in range(3):
             light_rgb[:, :, ch] += contrib * color[ch]
 
-    # Cone direcional NITIDO da lanterna quente (borda definida estilo Eastward/Conceito-Alvo!)
-    px, py = anchors["player"]
-    fl_x, fl_y = float(px + 12), float(py + 6)
+    # Cone direcional NITIDO da lanterna quente saindo exatamente da lente na mao estendida (dx=+26, dy=-39 dos pes)!
+    px_f, py_f = anchors["player_feet"]
+    fl_x, fl_y = float(px_f + 26), float(py_f - 39)
     adx = aim_target[0] - fl_x
     ady = aim_target[1] - fl_y
     alen = math.hypot(adx, ady) + 1e-5
@@ -1345,13 +1345,13 @@ def build_protagonist_showcase(assets_root: Path) -> None:
     cw = im_d.width // 8
     ch = im_d.height // 4
     cards = [
-        ("Idle Frente",     0, 2, False),
+        ("Idle + Lanterna", 0, 2, False),
         ("Passo F #1 *",    1, 0, False),
         ("Meio F #3",       3, 0, False),
         ("Passo F #5 *",    5, 0, False),
         ("Idle Costas",     0, 3, False),
         ("Passo C #1 *",    1, 1, False),
-        ("Mira Frente",     4, 2, False),
+        ("Mira Tatica",     4, 2, False),
         ("Normal Map 2.5D", 0, 2, True),
     ]
     cols, rows = 4, 2

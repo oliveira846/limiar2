@@ -1,6 +1,6 @@
 # Lições e erros — o que não pode voltar
 
-> Migrado e sincronizado com [`docs/erros.md`](../docs/erros.md) (`ERR-001`..`ERR-017`). Todo erro novo vira linha numerada aqui e, sempre que der, vira teste em `testes/rodar_testes.py`.
+> Migrado e sincronizado com [`docs/erros.md`](../docs/erros.md) (`ERR-001`..`ERR-018`). Todo erro novo vira linha numerada aqui e, sempre que der, vira teste em `testes/rodar_testes.py`.
 
 | # | Erro | Por que aconteceu | Como evitar |
 |---|---|---|---|
@@ -21,3 +21,4 @@
 | 15 | Vão em V em prismas isométricos e mureta cutaway flutuando longe do piso | Fórmula de início da face frontal com sinal invertido e deslocamento de 1 tile errado na borda frontal | Iniciar faces frontais em `y_edge = top_cy + ry - abs(dx) * 0.5` e encaixar `wall_cut_sw/se` diretamente nos tiles `MAP_ROWS-1` / `MAP_COLS-1` com offset `(-32, -16)`. |
 | 16 | Blocos quadrados `4×4` artificiais em reboco/concreto e faixa de tambor parecendo "olhos" | Ruído em grade fixa `x//4, y//4` e recorte central estreito na faixa amarela do tambor | Usar ruído bilinear suave (`smooth_noise`) quantizado com Bayer `2×2` e faixa cilíndrica contínua envolvendo o tambor; sempre inspecionar screenshots reais antes de entregar. |
 | 17 | Grade isométrica curta deixa triângulos vazios `#070b14` nos cantos do viewport `16:9` (violando *full-bleed*) | Losango `8×8` de tiles `96×48` não alcança as coordenadas de grade projetadas nos cantos `(0, 360)` e `(640, 360)`, deixando `~17.8%` da tela vazia | Dimensionar a grade para cobrir os 4 cantos reais (`13×13` + `10` módulos NW/NE + laje de corte do teto `OUT_INDIGO` acima do topo das paredes) e validar `0` pixels vazios `#070b14` em `diorama_fullbright.png` via `testes/rodar_testes.py`. |
+| 18 | Protagonista downscalada de 1080p perde óculos de latão/botas marrons e ganha manchas azuis na jaqueta/mochila e olho verde | Lineart preta interna do vídeo 1080p vira cinza-azulado no `BOX` downscale (caindo em `PANTS_*`), `is_brown` travava em `y_norm < 0.72` (pintando botas de azul), `is_olive` engolia óculos/olho e `aim` só inclinava o `idle` 1 px | Aplicar *inpainting* de cromaticidade nas linhas internas ainda em 1080p + despill estendido, travar famílias por material (botas marrons `y >= 0.78`, zero `PANTS` na mochila), refinar artesanalmente cabeça/óculos em `96×96`, criar poses reais com lanterna/pistola e cobrir no teste `check_protagonist_v22_craft` (`ERR-018`). |

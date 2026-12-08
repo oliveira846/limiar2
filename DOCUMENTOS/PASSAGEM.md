@@ -2,7 +2,7 @@
 
 > Atualize no fim de cada entrega. É a primeira coisa que qualquer agente (Claude, Antigravity/Gemini, Codex/ChatGPT, Cursor) lê ao abrir o repositório.
 
-Regras vão até a **12**. Lições vão até a **17**.
+Regras vão até a **12**. Lições vão até a **18**.
 
 ## O que é o jogo
 - **Nome:** Limiar 2 (título de trabalho — abordagem *art-first & mechanics-first*, sem história fechada ainda)
@@ -16,15 +16,15 @@ Regras vão até a **12**. Lições vão até a **17**.
 - **Vídeos brutos da protagonista organizados em `raw_videos/`:**
   - `raw_videos/Woman_walking_in_place_56a602ec_1080p.mp4` (caminhada frente 3/4 SE, Chroma Blue `#0044FF`)
   - `raw_videos/Redheaded_survivor_walking_in_place_6c207c36_1080p.mp4` (caminhada costas 3/4 NE, Chroma Blue `#0044FF`)
-- **Fase 0 — Bíblia de Arte V2.1 Hi-Bit Nítido (`preview/`):**
-  - Protagonista ruiva Hi-Bit **`96×96`** (`86 px` útil, `23/24` cores Aseprite com olhos/óculos de latão nítidos, `< 0.65%` órfãos, pivô `(48, 91)`, passos `[1, 5]`, Normal Map 2.5D unitário) em `preview/assets/sprites/player_iso.*`.
-  - Cenário Depósito Industrial Abandonado em **enquadramento próximo *full-bleed*** (`50` PNGs: `23` pares Difuso+Normal Map `*_n.png` em tiles **`96×48`** e paredes **`96×144`** + `4` camadas emissivas: luar frio na janela NW, LED vermelho no disjuntor, trava âmbar da porta NE e luminária de bancada) em `preview/assets/tiles/` e `preview/assets/props/`.
-  - Estúdio interativo autocontido `640×360` (`preview/art_bible_preview.html`, `658 KB`) com lanterna 2.5D nítida ao vivo + especificação em `preview/art_bible_spec.md` (**aprovado no `PG-V2-02`: `9.8/10`**).
-- **Kit de Workflow multi-IA instalado e preenchido:** `AGENTS.md`, `CLAUDE.md`, `.agents/skills/workflow-jogo/SKILL.md`, `.claude/agents/{arte,programacao,balanceamento,revisao}.md`, `.claude/skills/designer/SKILL.md`, `DOCUMENTOS/*` e `testes/rodar_testes.py` (`16/16` passando).
+- **Fase 0 — Bíblia de Arte V2.2 Artesanal Hi-Bit Nítido (`preview/`):**
+  - Protagonista ruiva Hi-Bit **`96×96`** (`86 px` útil, **`24/24` cores** Aseprite, **`0.40%` órfãos**, pivô `(48, 91)`, passos `[1, 5]`, Normal Map 2.5D unitário): óculos vintage de latão dourados com lentes azul-gelo, rosto/olhos 3/4 expressivos (zero verde no rosto), botas marrons de combate, jaqueta/mochila/sacos de dormir limpos sem manchas azuis, `idle_front` segurando lanterna tática acesa e `aim_front`/`aim_back` em postura real de mira com pistola+lanterna (`preview/assets/sprites/player_iso.*`).
+  - Cenário Depósito Industrial Abandonado em **enquadramento próximo *full-bleed*** (`50` PNGs: `23` pares Difuso+Normal Map `*_n.png` em tiles **`96×48`** e paredes **`96×144`** + `4` camadas emissivas: luar frio na janela NW, LED vermelho no disjuntor, trava âmbar da porta NE e luminária de bancada) com origem do feixe da lanterna 2.5D alinhada diretamente à lente na mão da protagonista em `preview/assets/tiles/` e `preview/assets/props/`.
+  - Estúdio interativo autocontido `640×360` (`preview/art_bible_preview.html`, `649 KB`) com lanterna 2.5D nítida ao vivo + especificação em `preview/art_bible_spec.md` (**aprovado no `PG-V2-03`: `9.8/10`**).
+- **Kit de Workflow multi-IA instalado e preenchido:** `AGENTS.md`, `CLAUDE.md`, `.agents/skills/workflow-jogo/SKILL.md`, `.claude/agents/{arte,programacao,balanceamento,revisao}.md`, `.claude/skills/designer/SKILL.md`, `DOCUMENTOS/*` e `testes/rodar_testes.py` (**`17/17` passando**, incluindo teste anti-regressão `ERR-018`).
 - **CI Web (`deploy-web.yml`):** ajustado para disparar apenas quando `src/` mudar (evita falha enquanto `src/` não existe na Fase 0).
 
 ## Em andamento
-- **Aguardando avaliação visual do criador sobre a Fase 0 V2.1 (Hi-Bit Nítido)** no artefato `art_bible_v2.md` e no estúdio `preview/art_bible_preview.html` antes de abrir a Fase 1 (`src/`).
+- **Aguardando avaliação visual do criador sobre a Protagonista V2.2 Artesanal** no comparativo Antes × Depois e no estúdio `preview/art_bible_preview.html` para fechar 100% a Fase 0 e liberar a criação de `src/` (Fase 1).
 
 ## Próximos passos (ordem combinada com o usuário)
 1. **Fechar 100% a arte (Fase 0):** aplicar quaisquer ajustes visuais que o criador pedir em `preview/` até aprovação total.

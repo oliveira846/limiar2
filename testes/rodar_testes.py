@@ -261,6 +261,63 @@ def check_readme_sync(tr: TestRunner) -> None:
     )
 
 
+def check_protagonist_v22_craft(tr: TestRunner) -> None:
+    """Garante zero regressão dos detalhes artesanais V2.2 (ERR-018): óculos, rosto, botas marrons e aim real."""
+    sheet = np.array(Image.open(REPO_ROOT / "preview/assets/sprites/player_iso.png").convert("RGBA"))
+    idle_f = sheet[2 * 96:3 * 96, 0:96]
+    aim_f = sheet[2 * 96:3 * 96, 4 * 96:5 * 96]
+    idle_b = sheet[3 * 96:4 * 96, 0:96]
+    aim_b = sheet[3 * 96:4 * 96, 4 * 96:5 * 96]
+
+    def count_rgb(img: np.ndarray, rgb: Tuple[int, int, int]) -> int:
+        return int(np.sum((img[:, :, 3] == 255) & (img[:, :, 0] == rgb[0]) & (img[:, :, 1] == rgb[1]) & (img[:, :, 2] == rgb[2])))
+
+    # 1. Oculos de latao + lente azul-gelo na faixa da testa (y=12..24) em idle_front
+    head_band = idle_f[12:24, 46:64]
+    goggle_lens_px = count_rgb(head_band, (124, 156, 172))
+    goggle_brass_px = count_rgb(head_band, (248, 208, 84)) + count_rgb(head_band, (216, 154, 50))
+
+    # 2. Zero verde-oliva (JACKET_*) dentro da face (y=22..30, x=51..60) em idle_front
+    face_band = idle_f[22:30, 51:60]
+    green_in_face = (
+        count_rgb(face_band, (140, 154, 100))
+        + count_rgb(face_band, (92, 108, 76))
+        + count_rgb(face_band, (52, 66, 58))
+    )
+
+    # 3. Botas marrons de combate (PACK_MID/PACK_SHAD) abaixo de y=78 em idle_front e idle_back
+    boots_f = count_rgb(idle_f[78:92, :], (124, 84, 56)) + count_rgb(idle_f[78:92, :], (74, 48, 38))
+    boots_b = count_rgb(idle_b[78:92, :], (124, 84, 56)) + count_rgb(idle_b[78:92, :], (74, 48, 38))
+
+    # 4. Poses aim_front e aim_back realmente distintas de idle (braco erguido + pistola/lanterna)
+    aim_f_diff = int(np.sum(np.any(idle_f != aim_f, axis=2)))
+    aim_b_diff = int(np.sum(np.any(idle_b != aim_b, axis=2)))
+
+    # 5. Mochila nas costas (y=36..54, x=36..52) sem manchas azuis-calca e mao/pistola NE em aim_back
+    pack_zone = idle_b[36:54, 36:52]
+    blue_in_pack = count_rgb(pack_zone, (86, 98, 120)) + count_rgb(pack_zone, (52, 62, 84)) + count_rgb(pack_zone, (30, 38, 56))
+    ne_arm_zone = aim_b[28:39, 64:76]
+    aim_b_gun_px = count_rgb(ne_arm_zone, (86, 98, 120)) + count_rgb(ne_arm_zone, (52, 62, 84))
+
+    ok = (
+        goggle_lens_px >= 6
+        and goggle_brass_px >= 12
+        and green_in_face == 0
+        and boots_f >= 30
+        and boots_b >= 30
+        and aim_f_diff >= 120
+        and aim_b_diff >= 120
+        and blue_in_pack == 0
+        and aim_b_gun_px >= 6
+    )
+    tr.check(
+        "Acabamento artesanal V2.2 da protagonista (ERR-018)",
+        ok,
+        f"lente={goggle_lens_px}px, latão={goggle_brass_px}px, verde_rosto={green_in_face}, "
+        f"botas(F/C)={boots_f}/{boots_b}px, azul_mochila={blue_in_pack}, aim_NE={aim_b_gun_px}px, diff_aim(F/C)={aim_f_diff}/{aim_b_diff}px",
+    )
+
+
 def main() -> None:
     tr = TestRunner()
     check_workflow_files(tr)
@@ -268,6 +325,7 @@ def main() -> None:
     check_readme_sync(tr)
     check_python_syntax(tr)
     check_protagonist_assets(tr)
+    check_protagonist_v22_craft(tr)
     check_all_preview_pngs(tr)
     check_full_bleed_diorama(tr)
     check_top_edge_no_door_clip(tr)

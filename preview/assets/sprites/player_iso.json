@@ -340,7 +340,7 @@
       "footstep_frames": [],
       "facing": "SE",
       "flip_h_facing": "SW",
-      "source_video": "Woman_walking_in_place_56a602ec_1080p.mp4#f000_breathing"
+      "source_video": "Woman_walking_in_place_56a602ec_1080p.mp4#f000_flashlight_idle"
     },
     "aim_front": {
       "row": 2,
@@ -351,7 +351,7 @@
       "footstep_frames": [],
       "facing": "SE",
       "flip_h_facing": "SW",
-      "source_video": "Woman_walking_in_place_56a602ec_1080p.mp4#f000_aim_stance"
+      "source_video": "Woman_walking_in_place_56a602ec_1080p.mp4#f000_aim_pistol"
     },
     "idle_back": {
       "row": 3,
@@ -373,7 +373,7 @@
       "footstep_frames": [],
       "facing": "NE",
       "flip_h_facing": "NW",
-      "source_video": "Redheaded_survivor_walking_in_place_6c207c36_1080p.mp4#f000_aim_stance"
+      "source_video": "Redheaded_survivor_walking_in_place_6c207c36_1080p.mp4#f000_aim_ne"
     }
   },
   "future_dedicated_slots": [

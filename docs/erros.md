@@ -193,6 +193,18 @@ Todo novo erro adicionado a este arquivo deve seguir exatamente os campos abaixo
   3. Adicionar checagem automática em `testes/rodar_testes.py` (`check_full_bleed_diorama`) garantindo `0` pixels vazios `#070b14` em `preview/assets/diorama_fullbright.png`.
 - **Prevenção:** Sempre projetar os 4 cantos do viewport `640×360` de volta para `(gx, gy)` antes de escolher o tamanho do mapa e validar pixel a pixel via teste automatizado.
 
+### `ERR-018` — Contaminação de materiais no downscale 1080p→`96×96` da protagonista (óculos/olho verdes, manchas azuis na jaqueta/mochila e botas azuis)
+- **Data:** `2026-12-08`
+- **Categoria:** `Render/PixelArt`
+- **Sintoma:** Na inspeção em close-up `10×` da protagonista `96×96` (V2.1), os óculos vintage de latão na testa e o olho esquerdo caíram na rampa `JACKET_*` (verde-oliva), a jaqueta e a mochila apresentavam manchas azuis (`PANTS_*`) e granulação entre frames, as botas marrons ficaram azul-grafite iguais à calça, a orelha/mão de costas perderam o tom de pele e `aim_front`/`aim_back` eram cópias do `idle` sem arma nem lanterna.
+- **Causa Raiz:** O `BOX` downscale 10× misturava o lineart preto interno do vídeo 1080p com o preenchimento, criando pixels escuros dessaturados que `cool_shift` empurrava para `PANTS_MID` azul; `is_brown` estava limitado a `y_norm < 0.72` (excluindo as botas em `y >= 0.78`), `is_back` bloqueava `SKIN` totalmente, e não havia refino facial/óculos ancorado nem desenho de braço/lanterna/pistola para `idle`/`aim`.
+- **Solução:**
+  1. Em `tools/extract_flow_walk.py` (V2.2 Artesanal), adicionar despill azul estendido + `inpaint_internal_lineart_1080p()` em 1080p antes do downscale para que costuras/dobras herdem a cromaticidade do próprio material.
+  2. Travar quantização por material (botas marrons em `y_norm >= 0.78`, zero `PANTS_*` na mochila/sacos de dormir, pele liberada nas mãos e perfil das costas) e aplicar `cleanup_material_clusters()`.
+  3. Refinar artesanalmente cabeça, óculos de latão dourados + lentes `GOGGLE_LENS` e olhos expressivos ancorados por frame (`refine_head_front` / `refine_head_back`), e criar poses dedicadas `idle_front` (lanterna tática acesa alinhada ao cone 2.5D do diorama) e `aim_front`/`aim_back` (pistola tática + lanterna).
+  4. Adicionar `check_protagonist_v22_craft()` em `testes/rodar_testes.py` garantindo óculos de latão+lente, zero verde no rosto, botas marrons, zero azul na mochila e poses `aim` distintas.
+- **Prevenção:** Sempre inspecionar close-ups `8×–10×` de cabeça, tronco, costas e botas antes de aprovar sprites extraídos de vídeo e manter `check_protagonist_v22_craft()` ativo no CI/testes.
+
 ---
 
 ## Registro de Rodadas de Build, Testes e CI
@@ -213,5 +225,6 @@ Todo novo erro adicionado a este arquivo deve seguir exatamente os campos abaixo
 | `R10 — 2026-12-08` | Versão de teste isolada `preview/warehouse_test/` (`PG-04: 9.3/10`) + renderização real OpenGL3 | **PASSOU (`33/33` headless + frame real OpenGL3 validado)** | `ERR-016` (corrida assíncrona no PowerShell sem `Start-Process -Wait` + `default_clear_color` ajustado para `#06090f` + toast/luz solar polidos). |
 | `V2-R01 — 2026-12-08` | **Recomeço Limpo do Zero (`archive/legacy-v1`) — Fase 0: Bíblia de Arte (`preview/`)** | `54` PNGs depósito + `player_iso*` auditados (`0` semi-alfa, `0` `#000000`, `0.77%` órfãos) + `art_bible_preview.html` (`node --check` OK); `PG-V2-01` (`9.2 / 10`) | Zero erros. `src/` removido intencionalmente na `main` até aprovação da arte (`PG-V2-01 >= 9.0` + OK do criador); CI Web restrito a `paths: ['src/**']`. |
 | `V2-R02 — 2026-12-08` | **Upgrade Hi-Bit V2.1 (`96×48` full-bleed + protagonista `96×96`)** | R1 `7.7` → R2 `8.9` → **R3 `PG-V2-02` APROVADO (`9.8 / 10`)**; `16/16` em `testes/rodar_testes.py` | `ERR-017` resolvido (`0` px vazio `#070b14`, zero corte superior na porta NE, `README.md` sincronizado e protegido por testes). |
+| `V2-R03 — 2026-12-08` | **Refino Artesanal V2.2 da Protagonista (`96×96`, óculos/rosto/botas/lanterna/mira)** | **`PG-V2-03` APROVADO (`9.8 / 10`)**; `17/17` em `testes/rodar_testes.py` (`24/24` cores, `0.40%` órfãos) | `ERR-018` resolvido e travado por teste anti-regressão (`check_protagonist_v22_craft`); origem da lanterna 2.5D alinhada à lente na mão. |
 
-*(Adicione novos blocos `ERR-018`... acima desta tabela sempre que surgir um defeito real durante o desenvolvimento ou CI.)*
+*(Adicione novos blocos `ERR-019`... acima desta tabela sempre que surgir um defeito real durante o desenvolvimento ou CI.)*

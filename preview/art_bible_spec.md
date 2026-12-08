@@ -16,9 +16,9 @@ Todos os assets passam por validação automática em `python3 testes/rodar_test
 | Alfa binário (`0` ou `255`) em Difuso e Normal Map | `0` pixels semitransparentes | **`0`** (`62` PNGs totais) |
 | Preto puro `#000000` (proibido — usar *sel-out* colorido) | `0` pixels `#000000` | **`0`** |
 | Correspondência de máscara Difuso ↔ Normal Map (`*_n.png`) | `100%` exata (`0` divergências) | **`100%`** (`23` pares cenário + `1` protagonista) |
-| Protagonista `96×96` — paleta curada Aseprite | `<= 24` cores, `0` chroma-blue | **`23/24` cores**, `0` fora da paleta, `0` chroma-blue |
-| Protagonista — taxa de pixels órfãos (*zero pixel soup*) | `< 1.5%` | **`< 0.65%`** |
-| Protagonista — estabilidade de pivô `(48, 91)` | `foot_y` sem jitter | **`90..90` px**, `torso_cx = 48.0..49.0` |
+| Protagonista `96×96` — paleta curada Aseprite | `<= 24` cores, `0` chroma-blue | **`24/24` cores**, `0` fora da paleta, `0` chroma-blue |
+| Protagonista — taxa de pixels órfãos (*zero pixel soup*) | `< 1.5%` | **`0.40%`** (`119/30060`) |
+| Protagonista — estabilidade de pivô `(48, 91)` | `foot_y` sem jitter | **`90..90` px**, `torso_cx = 47.0..49.0` |
 | Normal Maps 2.5D — norma unitária e `nz_min` | `norma ≈ 1.0`, `nz >= 0.45` | **`norma = 1.000`**, `nz_min >= 0.72` (protagonista) / `>= 0.48` (cenário) |
 
 ---
@@ -37,9 +37,9 @@ Todos os assets passam por validação automática em `python3 testes/rodar_test
 | **Poça & Tambores** | `WATER_0 #0e1624` → `WATER_2 #4e6c8a` • `DRUM_0 #1a2e36` → `DRUM_2 #4a7076` | Poças úmidas com reflexo especular nítido e tambores cilíndricos com faixa limpa. |
 | **Emissivos Raros** | Luar `#80a6ca`/`#c6e4fa`, LED `#a81c26`/`#ff4c56`, Luminária `#ca802c`/`#ffdc80` | Únicos pontos fixos de luz da sala (`*_emit.png` unshaded). |
 
-### 2.2. Protagonista Ruiva Hi-Bit (`96×96`, 24 Cores)
-- **Âncoras Quentes & Rosto Nítido:** Cabelo ruivo (`#f6763a` / `#cc4628` / `#8a2824`), óculos vintage de latão na testa & cachecol mostarda (`#f8d054` / `#d89a32` + lente `#7c9cac`), rosto expressivo com olhos definidos (`#fadabc`, `#e0aa8a`, `#f6f0e4`, `#22161e`).
-- **Corpo Harmonizado:** Jaqueta militar verde-oliva (`#8c9a64` / `#5c6c4c` / `#34423a`), mochila de lona marrom (`#b07e52` / `#7c5438` / `#4a3026`), calça cargo grafite com sombras frias (`#566278` / `#343e54` / `#1e2638`) e *sel-out* completo (`#2e1a20` / `#141a2a`).
+### 2.2. Protagonista Ruiva Hi-Bit (`96×96`, 24 Cores — V2.2 Artesanal)
+- **Âncoras Quentes & Rosto Nítido:** Cabelo ruivo (`#f6763a` / `#cc4628` / `#8a2824`), óculos vintage de latão dourado na testa com 2 lentes azul-gelo (`#f8d054` / `#d89a32` + `#7c9cac` + brilho `#f6f0e4`), cachecol mostarda, rosto 3/4 expressivo com olhos definidos (`#fadabc`, `#e0aa8a`, `#f6f0e4`, `#22161e`) e orelha/perfil visíveis nas costas.
+- **Corpo Harmonizado & Poses Reais:** Jaqueta militar verde-oliva e sacos de dormir sem contaminação azul (`#8c9a64` / `#5c6c4c` / `#34423a`), mochila de lona marrom e **botas de combate marrons** (`#b07e52` / `#7c5438` / `#4a3026`), calça cargo grafite com sombras frias (`#566278` / `#343e54` / `#1e2638`), *sel-out* completo (`#2e1a20` / `#141a2a`), `idle_front` segurando lanterna tática acesa e `aim_front`/`aim_back` com pistola tática + lanterna erguidas.
 
 ---
 
