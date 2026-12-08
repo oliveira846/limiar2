@@ -340,6 +340,7 @@ def check_ps1_3d_preview(tr: TestRunner) -> None:
     root = REPO_ROOT / "preview/ps1_3d_preview"
     proj = root / "project.godot"
     glb = root / "assets/models/protagonist.glb"
+    z_glb = root / "assets/models/zombie.glb"
     tex_dir = root / "assets/textures"
     shots_dir = root / "screenshots"
 
@@ -350,13 +351,16 @@ def check_ps1_3d_preview(tr: TestRunner) -> None:
     proj_txt = proj.read_text(encoding="utf-8")
     ok_renderer = ('renderer/rendering_method="gl_compatibility"' in proj_txt) and ("gl_compatibility" in proj_txt)
     glb_size = glb.stat().st_size if glb.is_file() else 0
+    z_size = z_glb.stat().st_size if z_glb.is_file() else 0
     ok_glb = glb.is_file() and (100_000 <= glb_size <= 2_097_152)
+    ok_zglb = z_glb.is_file() and (100_000 <= z_size <= 3_145_728)
     tex_pngs = sorted(tex_dir.glob("*.png")) if tex_dir.is_dir() else []
     req_shots = [
         "shot_1_signalis_640x360.png",
         "shot_2_closeup_aim.png",
         "shot_3_ps1_480x270.png",
         "shot_4_crouch_shoot.png",
+        "shot_5_zombie_limp.png",
     ]
     missing_shots = [s for s in req_shots if not (shots_dir / s).is_file()]
     sfx_wavs = sorted((root / "assets/sfx").glob("*.wav")) if (root / "assets/sfx").is_dir() else []
@@ -364,9 +368,9 @@ def check_ps1_3d_preview(tr: TestRunner) -> None:
     bad_audio = [f.name for f in gd_files if "AudioStreamGenerator" in f.read_text(encoding="utf-8")]
 
     tr.check(
-        "Preview 3D PS1 — estrutura, gl_compatibility, GLB <2MB, texturas e SFX",
-        ok_renderer and ok_glb and len(tex_pngs) >= 17 and len(sfx_wavs) >= 4 and len(missing_shots) == 0 and len(bad_audio) == 0,
-        f"gl_compat={ok_renderer}, glb={glb_size // 1024}KB, tex={len(tex_pngs)}, sfx={len(sfx_wavs)}, shots_ok={len(req_shots) - len(missing_shots)}/{len(req_shots)}, bad_audio={len(bad_audio)}",
+        "Preview 3D PS1 — estrutura, gl_compatibility, GLBs (protag + zumbi), texturas e SFX",
+        ok_renderer and ok_glb and ok_zglb and len(tex_pngs) >= 17 and len(sfx_wavs) >= 4 and len(missing_shots) == 0 and len(bad_audio) == 0,
+        f"gl_compat={ok_renderer}, protag={glb_size // 1024}KB, zumbi={z_size // 1024}KB, tex={len(tex_pngs)}, sfx={len(sfx_wavs)}, shots={len(req_shots) - len(missing_shots)}/{len(req_shots)}",
     )
 
     godot_bin = _find_godot_binary()
@@ -384,8 +388,13 @@ def check_ps1_3d_preview(tr: TestRunner) -> None:
         pistol_off = float(diag.get("pistol_grip_offset_m", 99.0))
         fl_off = float(diag.get("flashlight_grip_offset_m", 99.0))
         crouch_drop = float(diag.get("crouch_hip_drop_m", 0.0))
+        walk_fsep = float(diag.get("walk_min_foot_sep_m", 0.0))
+        run_fsep = float(diag.get("run_min_foot_sep_m", 0.0))
         bs_count = int(diag.get("blend_shape_count", 0))
         shot_ok = bool(diag.get("shot_ok", False))
+        reload_ok = bool(diag.get("reload_ok", False))
+        zdiag = diag.get("zombie", {}) if isinstance(diag.get("zombie"), dict) else {}
+        z_ok = bool(zdiag.get("has_model", False)) and int(zdiag.get("bone_count", 0)) >= 20 and bool(zdiag.get("arms_forward", False)) and bool(diag.get("zombie_hit_ok", False))
         ok_run = (
             proc.returncode == 0
             and ("RESULTADO:PASSOU" in out)
@@ -396,13 +405,17 @@ def check_ps1_3d_preview(tr: TestRunner) -> None:
             and arm_sep >= 0.25
             and pistol_off <= 0.10
             and fl_off <= 0.10
+            and walk_fsep >= 0.08
+            and run_fsep >= 0.05
             and crouch_drop >= 0.25
             and shot_ok
+            and reload_ok
+            and z_ok
         )
         tr.check(
             "Preview 3D PS1 — Godot 4.4.1 --headless --self-check",
             ok_run,
-            f"exit 0, 24 ossos, BS={bs_count} (GripR/L), crouch=-{crouch_drop:.2f}m, shot={shot_ok}, sep={arm_sep:.2f}m"
+            f"exit 0, BS={bs_count}, pés(W/R)={walk_fsep:.2f}/{run_fsep:.2f}m, crouch=-{crouch_drop:.2f}m, shot/reload OK, zumbi(braços={zdiag.get('lhand_fwd_z',0)}m/hit) OK"
             if ok_run
             else out.strip()[:240],
         )

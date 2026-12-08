@@ -278,7 +278,13 @@ def sculpt_hands_and_blendshapes(gltf: dict, old_bin: bytes) -> Tuple[Dict[int, 
     return overrides, morph_specs
 
 
-def optimize_glb(src_path: Path, dst_path: Path, albedo_size: int = 512, normal_size: int = 256) -> None:
+def optimize_glb(
+    src_path: Path,
+    dst_path: Path,
+    albedo_size: int = 512,
+    normal_size: int = 256,
+    sculpt_hands: bool = True,
+) -> None:
     data = src_path.read_bytes()
     magic, version, _total_len = struct.unpack("<4sII", data[:12])
     if magic != b"glTF":
@@ -295,8 +301,11 @@ def optimize_glb(src_path: Path, dst_path: Path, albedo_size: int = 512, normal_
         raise ValueError("Chunk BIN nao encontrado no GLB.")
     old_bin = data[b_hdr + 8:b_hdr + 8 + b_len]
 
-    # Esculpe maos relaxadas + gera Morph Targets (GripRight / GripLeft)
-    bv_overrides, morph_specs = sculpt_hands_and_blendshapes(gltf, old_bin)
+    # Esculpe maos apenas se solicitado (quando o modelo ainda nao tem maos esculpidas pelo Blender!)
+    bv_overrides: Dict[int, bytes] = {}
+    morph_specs: List[Tuple[str, np.ndarray, np.ndarray]] = []
+    if sculpt_hands:
+        bv_overrides, morph_specs = sculpt_hands_and_blendshapes(gltf, old_bin)
 
     # Descobre quais imagens sao usadas como normalTexture
     normal_img_indices: Set[int] = set()
@@ -436,12 +445,13 @@ def main() -> None:
     parser.add_argument("dst", nargs="?", default="preview/ps1_3d_preview/assets/models/protagonist.glb")
     parser.add_argument("--albedo-size", type=int, default=512)
     parser.add_argument("--normal-size", type=int, default=256)
+    parser.add_argument("--no-sculpt-hands", action="store_true", help="Nao altera geometria das maos (usa malha/morphs ja prontos)")
     args = parser.parse_args()
 
     repo_root = Path(__file__).resolve().parent.parent
     src = Path(args.src) if Path(args.src).is_absolute() else repo_root / args.src
     dst = Path(args.dst) if Path(args.dst).is_absolute() else repo_root / args.dst
-    optimize_glb(src, dst, albedo_size=args.albedo_size, normal_size=args.normal_size)
+    optimize_glb(src, dst, albedo_size=args.albedo_size, normal_size=args.normal_size, sculpt_hands=not args.no_sculpt_hands)
 
 
 if __name__ == "__main__":

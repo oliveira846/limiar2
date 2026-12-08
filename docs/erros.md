@@ -246,6 +246,16 @@ Todo novo erro adicionado a este arquivo deve seguir exatamente os campos abaixo
   3. Salvar `base_db` em metadata no `_make_audio_player()` e sempre aplicar `base_db + vol_offset` em `_play_sfx()`.
 - **Prevenção:** Cobrir `blend_shape_count >= 2`, `has_grip_right_bs`, `has_grip_left_bs`, `shot_ok`, `reload_ok` e `crouch_hip_drop_m >= 0.25` no `--self-check` e em `testes/rodar_testes.py`.
 
+### `ERR-023` — Cruzamento de pernas em `Walking`/`Running`, dedos tortos na malha IA e troca de índices de Shape Keys no Blender `bmesh` (`PG-PS1-03`)
+- **Data:** `2026-12-08`
+- **Categoria:** `Render/PixelArt`
+- **Sintoma:** No teste jogado pelo criador (vídeo + screenshot): (1) as pernas da protagonista cruzavam em X ao andar/correr; (2) dobrar os triângulos irregulares das mãos do Meshy AI gerou dedos tortos/serrilhados e deixou a lanterna flutuando acima da mão esquerda; (3) na 1ª exportação de Shape Keys no Blender 5.3 após `bmesh.ops.delete()`, os índices de `r_verts`/`l_verts` ficaram deslocados (`delta = 1.45 m`), jogando a mão para trás do ombro.
+- **Causa Raiz:** (1) `Walking`/`Running` do Mixamo já possuem folga estreita (`11 cm` / `5 cm`), e somar adução interna `±0.072 rad` reduziu a separação abaixo de `0 cm`, além de deslocamento cumulativo em `Hips.x`; (2) malha triangulada irregular sem *edge loops* rasga ao dobrar 200°; (3) `bm.to_mesh(mesh)` após `delete()` compacta vértices em ordem diferente de `n_body_verts + i`.
+- **Solução:**
+  1. Remover toda adução interna nas coxas, usar `_hips_rest_pos.x + hip_shift_x` absoluto sincronizado à fase real do pé de apoio e validar `walk_min_foot_sep_m >= 0.08` e `run_min_foot_sep_m >= 0.05` em 12 frames no `--self-check` e em `testes/rodar_testes.py`.
+  2. Reconstruir as duas mãos com topologia **quad limpa** no Blender 5.3 (`tools/rebuild_hands_blender.py`), capturando `bm.verts.index_update()` + `[v.index]` exatos antes de `bm.to_mesh()` com assert `max_delta <= 0.14 m`, e posicionar pistola/lanterna nos `GRIP_CENTER` medidos no Blender.
+- **Prevenção:** Sempre validar `min_foot_sep` em 12 frames no `--self-check` e nunca confiar em índices implícitos após `bmesh.ops.delete()`.
+
 ---
 
 ## Registro de Rodadas de Build, Testes e CI
@@ -270,5 +280,6 @@ Todo novo erro adicionado a este arquivo deve seguir exatamente os campos abaixo
 | `V3-R01 — 2026-12-08` | **Upgrade V3 Hi-Bit HD (`960×540`, `144×72`, protagonista `160×160` / `64` cores fixas)** | **`PG-V3-01` APROVADO (`9.8 / 10`)**; `18/18` em `testes/rodar_testes.py` (`62/64` cores, `0.03%` órfãos, `0` halo azul) | `ERR-019` resolvido e travado por `check_protagonist_v3_hibit_hd`; `DOM IDs` do preview HTML auditados automaticamente. |
 | `PS1-R01 — 2026-12-08` | **Preview 3D PS1 / Signalis Jogável (`preview/ps1_3d_preview/`, `.glb` Mixamo otimizado + depósito 3D)** | R1 `8.1` → **R2 `PG-PS1-01` APROVADO (`9.5 / 10`)**; `20/20` em `testes/rodar_testes.py` (0 erros/warnings Godot `4.4.1`) | `ERR-020` (`SubViewport` independente + `TextureRect NEAREST`) e `ERR-021` (ossos `mixamorig_*`, `inv_scale`, zero *candy-wrapper* + laser colinear + asserções de rig no `--self-check`). |
 | `PS1-R02 — 2026-12-08` | **Mãos Esculpidas + BlendShapes (`GripRight`/`GripLeft`) + Caminhada Feminina + Agachar/Mirar/Atirar/Recarregar + Foley WAV** | **`PG-PS1-02` APROVADO (`9.6 / 10`)**; `20/20` em `testes/rodar_testes.py` (0 erros/warnings/leaks Godot `4.4.1`) | `ERR-022` resolvido (dedos curvados + 2 Morph Targets glTF 2.0, limpeza de FX/áudio no `_exit_tree()`, reset `base_db` em `_play_sfx()`, recarga validada no `--self-check` e atalho 2 cliques `JOGAR_PREVIEW_3D.bat`). |
+| `PS1-R03 — 2026-12-08` | **Mãos Quad no Blender 5.3 + Correção Pernas Cruzadas + Zumbi Mancando com Braços à Frente (`zombie.glb` + `zombie_ps1.gd`)** | **`PG-PS1-03` APROVADO (`9.7 / 10`)**; `20/20` em `testes/rodar_testes.py` (0 erros/warnings/leaks Godot `4.4.1`) | `ERR-023` resolvido (mãos quad limpas `1207 KB`, lanterna/pistola centradas no punho, `walk/run_min_foot_sep = 0.10/0.07 m`, zumbi `2369 KB` mancando com braços `+0.50 m` e combate completo). |
 
-*(Adicione novos blocos `ERR-023`... acima desta tabela sempre que surgir um defeito real durante o desenvolvimento ou CI.)*
+*(Adicione novos blocos `ERR-024`... acima desta tabela sempre que surgir um defeito real durante o desenvolvimento ou CI.)*

@@ -23,6 +23,7 @@ var post_mat: ShaderMaterial
 var camera: Camera3D
 var warehouse: WarehouseBuilder3D
 var player: PlayerPS1
+var zombie: ZombiePS1
 
 var lbl_status: Label
 var lbl_mode: Label
@@ -94,12 +95,19 @@ func _setup_viewport_and_world() -> void:
 	warehouse.name = "Warehouse3D"
 	sub_viewport.add_child(warehouse)
 
-	# Protagonista 3D (.glb Mixamo com maos esculpidas + animacoes completas)
+	# Protagonista 3D (.glb Mixamo com maos quad limpas no Blender 5.3 + animacoes completas)
 	player = PlayerPS1.new()
 	player.name = "PlayerPS1"
 	player.position = Vector3(-0.9, 0.0, -0.3)
 	player.shot_fired.connect(_on_player_shot_fired)
 	sub_viewport.add_child(player)
+
+	# Zumbi 3D (.glb Mixamo otimizado com animacao classica mancando e bracos estendidos para frente!)
+	zombie = ZombiePS1.new()
+	zombie.name = "ZombiePS1"
+	zombie.position = Vector3(1.95, 0.0, -1.55)
+	zombie.target_node = player
+	sub_viewport.add_child(zombie)
 
 	# Camera 3/4 Isometrica estilo Signalis / Crow Country
 	camera = Camera3D.new()
@@ -159,7 +167,7 @@ func _setup_hud() -> void:
 	lbl_status.add_theme_color_override("font_color", Color(0.46, 0.84, 0.74))
 	vb.add_child(lbl_status)
 
-	# Barra discreta e responsiva de controles no rodape (adapta a janela grande e pequena)
+	# Barra discreta e responsiva de controles no rodape
 	var bot_panel := PanelContainer.new()
 	bot_panel.set_anchors_preset(Control.PRESET_BOTTOM_WIDE)
 	bot_panel.offset_left = 12
@@ -172,7 +180,7 @@ func _setup_hud() -> void:
 	hud.add_child(bot_panel)
 
 	var help := Label.new()
-	help.text = "WASD: Andar  |  Shift: Correr  |  Ctrl/C: Agachar  |  Botão Dir./Q: Mirar  |  Botão Esq.: Atirar  |  R: Recarregar  |  F: Lanterna  |  V: Câmera  |  1/2/3: Res. PS1  |  G: Dither"
+	help.text = "WASD: Andar | Shift: Correr | Ctrl/C: Agachar | Botão Dir./Q: Mirar | Botão Esq.: Atirar | R: Recarregar | F: Lanterna | V: Câmera | T: Reset Zumbi | 1/2/3: Res. | G: Dither"
 	help.add_theme_font_size_override("font_size", 11)
 	help.add_theme_color_override("font_color", Color(0.84, 0.89, 0.96))
 	help.clip_text = true
@@ -200,12 +208,13 @@ func _refresh_hud_text(force: bool = false) -> void:
 	var fl_str := "Acesa" if (player and player.flashlight_on) else "Apagada"
 	var an_str := player.current_anim_label if player else "—"
 	var ammo_n := player.ammo if player else 12
-	var key := "%s|%s|%s|%s|%s|%d" % [preset_name, dith_str, cam_str, an_str, fl_str, ammo_n]
+	var z_str := "Abatido" if (zombie and zombie.is_dead) else ("HP %d/%d" % [zombie.hp, zombie.max_hp] if zombie else "—")
+	var key := "%s|%s|%s|%s|%s|%d|%s" % [preset_name, dith_str, cam_str, an_str, fl_str, ammo_n, z_str]
 	if (not force) and key == _last_hud_key:
 		return
 	_last_hud_key = key
 	lbl_mode.text = "Resolução: %s  •  %s  •  Câmera: %s" % [preset_name, dith_str, cam_str]
-	lbl_status.text = "Pose: %s  •  9mm: %d/12  •  Lanterna: %s" % [an_str, ammo_n, fl_str]
+	lbl_status.text = "Pose: %s  •  9mm: %d/12  •  Lanterna: %s  •  Zumbi: %s" % [an_str, ammo_n, fl_str, z_str]
 
 
 func _unhandled_input(event: InputEvent) -> void:
@@ -234,6 +243,9 @@ func _unhandled_input(event: InputEvent) -> void:
 			KEY_R:
 				if player:
 					player.start_reload()
+			KEY_T:
+				if zombie:
+					zombie.reset_zombie()
 			KEY_ESCAPE:
 				get_tree().quit(0)
 	elif event is InputEventMouseButton:
@@ -288,6 +300,8 @@ func _physics_process(delta: float) -> void:
 	var aim_pt := _compute_mouse_aim_world()
 	player.set_aim_target(aim_pt)
 	player.step_movement(delta, camera.global_basis)
+	if zombie:
+		zombie.step_zombie(delta)
 
 	var look_offset := (aim_pt - player.global_position)
 	look_offset.y = 0.0
@@ -312,13 +326,13 @@ func _physics_process(delta: float) -> void:
 
 
 func _process_capture_sequence(_delta: float) -> void:
-	# Captura 4 screenshots reais renderizados pelo OpenGL3 (gl_compatibility) para auditoria visual!
+	# Captura 5 screenshots reais renderizados pelo OpenGL3 (gl_compatibility) para auditoria visual!
 	_capture_frame += 1
 	var shots_dir := ProjectSettings.globalize_path("res://screenshots")
 	DirAccess.make_dir_recursive_absolute(shots_dir)
 
 	if _capture_stage == 0:
-		# Cena 1: Visao 3/4 Signalis (640x360 + Idle Feminino Contrapposto + maos curvadas naturais)
+		# Cena 1: Visao 3/4 Signalis (protagonista + zumbi mancando no deposito iluminado pela lanterna!)
 		if _capture_frame == 1:
 			_closeup_cam = false
 			_dither_on = true
@@ -327,10 +341,18 @@ func _process_capture_sequence(_delta: float) -> void:
 			player.set_crouching(false)
 			player.set_aiming(false)
 			player.current_anim_label = "Parada (Feminina)"
-			player.set_aim_target(Vector3(2.2, 0.85, 1.4))
-			player.model_root.rotation.y = atan2(3.1, 1.7)
+			player.set_aim_target(Vector3(1.85, 0.85, -1.2))
+			player.model_root.rotation.y = atan2(2.75, -0.9)
 			player._apply_procedural_idle_pose()
 			player._update_blend_shapes(1.0)
+			if zombie:
+				zombie.position = Vector3(1.75, 0.0, -1.25)
+				var to_p := player.position - zombie.position
+				zombie.model_root.rotation.y = atan2(to_p.x, to_p.z)
+				if zombie.anim_player and zombie._walk_anim_name != "":
+					zombie.anim_player.play(zombie._walk_anim_name)
+					zombie.anim_player.seek(0.28, true)
+					zombie.apply_zombie_shamble_pose(0.28 * TAU)
 			_snap_camera_immediately()
 			_refresh_hud_text(true)
 		if _capture_frame == 3:
@@ -341,7 +363,7 @@ func _process_capture_sequence(_delta: float) -> void:
 			_capture_stage = 1
 			_capture_frame = 0
 	elif _capture_stage == 1:
-		# Cena 2: Close-up da mira tatica (dedos fechados GripRight na pistola + GripLeft na lanterna + laser colinear)
+		# Cena 2: Close-up EXATO das maos quad Blender 5.3 fechadas na pistola e na lanterna!
 		if _capture_frame == 1:
 			_closeup_cam = true
 			_dither_on = true
@@ -366,7 +388,7 @@ func _process_capture_sequence(_delta: float) -> void:
 			_capture_stage = 2
 			_capture_frame = 0
 	elif _capture_stage == 2:
-		# Cena 3: PS1 Classico (480x270 + Caminhada Feminina com passo estreito e balanco de quadril)
+		# Cena 3: Caminhada Feminina LIMPA (sem cruzamento de pernas) em 480x270 PS1 Classico!
 		if _capture_frame == 1:
 			_closeup_cam = false
 			_dither_on = true
@@ -394,7 +416,7 @@ func _process_capture_sequence(_delta: float) -> void:
 			_capture_stage = 3
 			_capture_frame = 0
 	elif _capture_stage == 3:
-		# Cena 4: Close-up Agachada Mirando & Atirando (clarao real Muzzle Flash + recuo + pes no chao!)
+		# Cena 4: Close-up Agachada Mirando & Atirando!
 		if _capture_frame == 1:
 			_closeup_cam = true
 			_dither_on = true
@@ -424,11 +446,44 @@ func _process_capture_sequence(_delta: float) -> void:
 		if _capture_frame >= 14:
 			get_viewport().get_texture().get_image().save_png(shots_dir.path_join("shot_4_crouch_shoot.png"))
 			print("[capture] Saved shot_4_crouch_shoot.png")
+			_capture_stage = 4
+			_capture_frame = 0
+	elif _capture_stage == 4:
+		# Cena 5: Close-up do ZUMBI mancando com bracos estendidos para frente iluminado pela lanterna!
+		if _capture_frame == 1:
+			_closeup_cam = true
+			_dither_on = true
+			_apply_resolution_preset(1)
+			player.set_crouching(false)
+			player.set_aiming(false)
+			player.position = Vector3(-0.8, 0.0, 0.4)
+			player.set_aim_target(Vector3(1.4, 1.15, -1.1))
+			player.model_root.rotation.y = atan2(2.2, -1.5)
+			player._apply_procedural_idle_pose()
+			if zombie:
+				zombie.reset_zombie()
+				zombie.position = Vector3(1.25, 0.0, -0.95)
+				var to_p := player.position - zombie.position
+				zombie.model_root.rotation.y = atan2(to_p.x, to_p.z)
+				if zombie.anim_player and zombie._walk_anim_name != "":
+					zombie.anim_player.play(zombie._walk_anim_name)
+					zombie.anim_player.seek(0.28, true)
+					zombie.apply_zombie_shamble_pose(0.28 * TAU)
+				camera.position = zombie.global_position + Vector3(-1.85, 1.78, 2.35)
+				camera.look_at(zombie.global_position + Vector3(0.0, 1.05, 0.0), Vector3.UP)
+			player.current_anim_label = "Zumbi Mancando (Inspeção)"
+			_refresh_hud_text(true)
+		if _capture_frame == 3:
+			player.sync_equipment_rigs(1.0, true)
+		if _capture_frame >= 10:
+			get_viewport().get_texture().get_image().save_png(shots_dir.path_join("shot_5_zombie_limp.png"))
+			print("[capture] Saved shot_5_zombie_limp.png")
 			get_tree().quit(0)
 
 
 func _run_headless_self_check() -> void:
-	# Valida BlendShapes (maos curvadas/empunhadura), pose de mira, agachamento (pes no chao) e disparo!
+	# Valida maos Blender (GripR/L), zero cruzamento de pernas em 12 frames (Walk & Run),
+	# agachamento, disparo, recarga E o Zumbi mancando com bracos a frente!
 	player.set_crouching(false)
 	player.set_aiming(true)
 	player._apply_procedural_idle_pose()
@@ -440,6 +495,8 @@ func _run_headless_self_check() -> void:
 	var fl_dist := 99.0
 	var crouch_drop_m := 0.0
 	var shot_ok := false
+	var walk_min_fsep := 99.0
+	var run_min_fsep := 99.0
 
 	if player.skeleton:
 		var sk := player.skeleton
@@ -447,6 +504,8 @@ func _run_headless_self_check() -> void:
 		var r_hand := sk.find_bone("mixamorig_RightHand")
 		var r_fore := sk.find_bone("mixamorig_RightForeArm")
 		var hips := sk.find_bone("mixamorig_Hips")
+		var l_foot := sk.find_bone("mixamorig_LeftFoot")
+		var r_foot := sk.find_bone("mixamorig_RightFoot")
 		var stand_hips_y := sk.to_global(sk.get_bone_global_pose(hips).origin).y if hips >= 0 else 0.97
 
 		if l_hand >= 0 and r_fore >= 0:
@@ -462,14 +521,36 @@ func _run_headless_self_check() -> void:
 			var inv_s2 := player._compute_skeleton_inv_scale()
 			fl_dist = (player.hand_flashlight_node.position / maxf(inv_s2, 0.001)).length()
 
-		# Testa disparo real (municao diminui 12 -> 11 e recuo ativa) + recarga (restaura 12/12)
+		# Testa disparo real + recarga
 		var ammo_before := player.ammo
 		shot_ok = player.try_shoot() and (player.ammo == ammo_before - 1) and (player._recoil_kick > 0.5)
 		player.start_reload()
 		var reload_started := player._reload_timer > 0.0
 		player.step_movement(PlayerPS1.RELOAD_DURATION + 0.05, Basis.IDENTITY)
-		var reload_ok := reload_started and (player.ammo == PlayerPS1.MAG_SIZE)
-		diag["reload_ok"] = reload_ok
+		diag["reload_ok"] = reload_started and (player.ammo == PlayerPS1.MAG_SIZE)
+
+		# Testa separacao minima dos pes em 12 frames de Walking e Running (garante ZERO pernas cruzadas!)
+		player.set_aiming(false)
+		player.set_crouching(false)
+		if player.anim_player and l_foot >= 0 and r_foot >= 0:
+			for mode_info in [[player._walk_anim_name, false], [player._run_anim_name, true]]:
+				var aname: String = mode_info[0]
+				var is_run: bool = mode_info[1]
+				player.anim_player.play(aname)
+				var alen := maxf(player.anim_player.get_animation(aname).length, 0.1)
+				var msep := 99.0
+				for i in range(12):
+					var t := alen * float(i) / 12.0
+					player.anim_player.seek(t, true)
+					var ph := (t / alen) * TAU
+					player._apply_feminine_locomotion_layer(ph, is_run)
+					var lfx := sk.get_bone_global_pose(l_foot).origin.x * 0.01
+					var rfx := sk.get_bone_global_pose(r_foot).origin.x * 0.01
+					msep = minf(msep, lfx - rfx)
+				if is_run:
+					run_min_fsep = msep
+				else:
+					walk_min_fsep = msep
 
 		# Testa agachamento (quadril cai ~0.32m)
 		player.set_crouching(true)
@@ -477,11 +558,28 @@ func _run_headless_self_check() -> void:
 		var crouch_hips_y := sk.to_global(sk.get_bone_global_pose(hips).origin).y if hips >= 0 else 0.97
 		crouch_drop_m = stand_hips_y - crouch_hips_y
 
+	# Testa Zumbi (24 ossos, bracos estendidos para frente, hit-react, abate em 4 tiros e reset!)
+	var zdiag := zombie.get_diagnostics() if zombie else {}
+	var z_hit_ok := false
+	if zombie:
+		var zhp_before := zombie.hp
+		zombie.take_hit(Vector3(1, 0, 0))
+		var first_hit_ok := (zombie.hp == zhp_before - 1) and (zombie._hit_stagger > 0.5)
+		for _k in range(zombie.max_hp):
+			zombie.take_hit(Vector3(1, 0, 0))
+		var death_ok := zombie.is_dead and zombie.hp <= 0
+		zombie.reset_zombie()
+		z_hit_ok = first_hit_ok and death_ok and (not zombie.is_dead) and (zombie.hp == zombie.max_hp)
+
 	diag["aim_arm_separation_m"] = snappedf(arm_sep, 0.01)
 	diag["pistol_grip_offset_m"] = snappedf(pistol_dist, 0.01)
 	diag["flashlight_grip_offset_m"] = snappedf(fl_dist, 0.01)
+	diag["walk_min_foot_sep_m"] = snappedf(walk_min_fsep, 0.01)
+	diag["run_min_foot_sep_m"] = snappedf(run_min_fsep, 0.01)
 	diag["crouch_hip_drop_m"] = snappedf(crouch_drop_m, 0.02)
 	diag["shot_ok"] = shot_ok
+	diag["zombie"] = zdiag
+	diag["zombie_hit_ok"] = z_hit_ok
 
 	print("=== PREVIEW 3D PS1 — SELF CHECK HEADLESS ===")
 	print("  Diag:", JSON.stringify(diag))
@@ -501,9 +599,15 @@ func _run_headless_self_check() -> void:
 		and arm_sep >= 0.25
 		and pistol_dist <= 0.10
 		and fl_dist <= 0.10
+		and walk_min_fsep >= 0.08
+		and run_min_fsep >= 0.05
 		and crouch_drop_m >= 0.25
 		and shot_ok
 		and bool(diag.get("reload_ok", false))
+		and bool(zdiag.get("has_model", false))
+		and int(zdiag.get("bone_count", 0)) >= 20
+		and bool(zdiag.get("arms_forward", false))
+		and z_hit_ok
 	)
 	print("  RESULTADO:", "PASSOU" if ok else "FALHOU")
 	get_tree().quit(0 if ok else 1)

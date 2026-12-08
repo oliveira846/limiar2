@@ -262,7 +262,7 @@ func _attach_hand_equipment() -> void:
 	body_mat.roughness = 0.65
 	body_mat.metallic = 0.35
 
-	# Mao Esquerda: Lanterna tatica low-poly aninhada dentro dos dedos fechados (GripLeft=1.0)
+	# Mao Esquerda: Lanterna tatica assentada NO CENTRO EXATO da cavidade do punho fechado (medido no Blender!)
 	if _l_hand_idx >= 0:
 		var l_attach := BoneAttachment3D.new()
 		l_attach.name = "LeftHandAttachment"
@@ -272,7 +272,8 @@ func _attach_hand_equipment() -> void:
 		hand_flashlight_node = Node3D.new()
 		hand_flashlight_node.name = "HandFlashlight"
 		hand_flashlight_node.scale = Vector3.ONE * inv_s
-		hand_flashlight_node.position = Vector3(-0.012 * inv_s, 0.056 * inv_s, 0.032 * inv_s)
+		# Centro exato medido em Blender para GripLeft: (+0.014, +0.070, +0.008) -> tubo 100% dentro dos dedos!
+		hand_flashlight_node.position = Vector3(0.014 * inv_s, 0.070 * inv_s, 0.008 * inv_s)
 		l_attach.add_child(hand_flashlight_node)
 
 		var fl_body_mat := StandardMaterial3D.new()
@@ -332,8 +333,10 @@ func _attach_hand_equipment() -> void:
 		pistol_node = Node3D.new()
 		pistol_node.name = "HandPistol"
 		pistol_node.scale = Vector3.ONE * inv_s
-		# Nivelamento vertical local (+34 deg em Y) sem torcer o pulso; cabo assentado na cavidade da mao fechada!
-		pistol_node.position = Vector3(0.010 * inv_s, 0.060 * inv_s, 0.020 * inv_s)
+		# Centro exato da empunhadura GripRight medido no Blender: (-0.0222, +0.0803, +0.0134)
+		# Como o cabo (grip) fica em (-0.036, +0.016, 0) local de pistol_node, posicionar em (+0.012, +0.064, +0.013)
+		# coloca o cabo 100% envolvido no meio do punho fechado!
+		pistol_node.position = Vector3(0.012 * inv_s, 0.072 * inv_s, 0.013 * inv_s)
 		pistol_node.rotation_degrees = Vector3(0.0, 34.0, 0.0)
 		pistol_node.visible = false
 		r_attach.add_child(pistol_node)
@@ -594,7 +597,7 @@ func try_shoot() -> bool:
 
 	_play_sfx(_sfx_shot, 0.94, 1.06)
 
-	# Raycast 3D real da boca da pistola para detectar impacto em caixotes/paredes/barris!
+	# Raycast 3D real da boca da pistola para detectar impacto em zumbi (camada 4) ou cenario (camada 1)!
 	var muzzle_pos := pistol_muzzle.global_position if (pistol_muzzle and pistol_muzzle.is_inside_tree()) else (global_position + Vector3(0.0, 1.25, 0.0))
 	var shoot_dir := pistol_node.global_basis.y.normalized() if (pistol_node and pistol_node.is_inside_tree()) else (model_root.global_basis * Vector3(0.0, 0.0, 1.0)).normalized()
 	shoot_dir.y = clampf(shoot_dir.y, -0.05, 0.05)
@@ -602,27 +605,37 @@ func try_shoot() -> bool:
 
 	var hit_pos := muzzle_pos + shoot_dir * 12.0
 	if get_world_3d() and get_world_3d().direct_space_state:
-		var q := PhysicsRayQueryParameters3D.create(muzzle_pos, muzzle_pos + shoot_dir * 18.0, 1)
+		var q := PhysicsRayQueryParameters3D.create(muzzle_pos, muzzle_pos + shoot_dir * 18.0, 1 | 4)
 		q.exclude = [get_rid()]
 		var res := get_world_3d().direct_space_state.intersect_ray(q)
 		if res and res.has("position"):
 			hit_pos = res["position"]
-			_spawn_impact_sparks(hit_pos, res.get("normal", -shoot_dir))
+			var hit_col: Object = res.get("collider")
+			var is_enemy := hit_col != null and hit_col.has_method("take_hit")
+			if is_enemy:
+				hit_col.call("take_hit", shoot_dir)
+			_spawn_impact_sparks(hit_pos, res.get("normal", -shoot_dir), is_enemy)
 
 	_spawn_shell_casing(muzzle_pos)
 	shot_fired.emit(hit_pos, 0.075)
 	return true
 
 
-func _spawn_impact_sparks(pos: Vector3, normal: Vector3) -> void:
+func _spawn_impact_sparks(pos: Vector3, normal: Vector3, is_blood: bool = false) -> void:
 	var parent_world := get_parent()
 	if not parent_world:
 		return
 	var spark_mat := StandardMaterial3D.new()
-	spark_mat.albedo_color = Color(1.0, 0.85, 0.42)
-	spark_mat.emission_enabled = true
-	spark_mat.emission = Color(1.0, 0.62, 0.18)
-	spark_mat.emission_energy_multiplier = 5.5
+	if is_blood:
+		spark_mat.albedo_color = Color(0.68, 0.06, 0.08)
+		spark_mat.emission_enabled = true
+		spark_mat.emission = Color(0.48, 0.04, 0.06)
+		spark_mat.emission_energy_multiplier = 2.2
+	else:
+		spark_mat.albedo_color = Color(1.0, 0.85, 0.42)
+		spark_mat.emission_enabled = true
+		spark_mat.emission = Color(1.0, 0.62, 0.18)
+		spark_mat.emission_energy_multiplier = 5.5
 	spark_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
 
 	for i in range(5):
@@ -730,48 +743,47 @@ func _apply_arm_poses(horiz_speed: float = 0.0, sprinting: bool = false, walk_ph
 			_rotate_bone_skeleton_space(_spine2_idx, Quaternion(Vector3.RIGHT, -_recoil_kick * 0.06), true)
 	else:
 		# Braco esquerdo: carrega lanterna suavemente a frente, acompanhando o ritmo da caminhada/corrida
-		var l_bob := sin(walk_phase) * (0.14 if sprinting else (0.07 if horiz_speed > 0.2 else 0.015))
-		_rotate_bone_skeleton_space(_l_shoulder_idx, Quaternion(Vector3.BACK, -0.06))
-		_rotate_bone_skeleton_space(_l_arm_idx, Quaternion(Vector3.UP, -0.24) * Quaternion(Vector3.BACK, -1.22) * Quaternion(Vector3.RIGHT, l_bob))
-		_rotate_bone_skeleton_space(_l_forearm_idx, Quaternion(Vector3.RIGHT, -0.78 - absf(l_bob) * 0.4) * Quaternion(Vector3.UP, -0.10))
+		var l_bob := sin(walk_phase) * (0.10 if sprinting else (0.05 if horiz_speed > 0.2 else 0.015))
+		_rotate_bone_skeleton_space(_l_shoulder_idx, Quaternion(Vector3.BACK, -0.05))
+		_rotate_bone_skeleton_space(_l_arm_idx, Quaternion(Vector3.UP, -0.22) * Quaternion(Vector3.BACK, -1.24) * Quaternion(Vector3.RIGHT, l_bob))
+		_rotate_bone_skeleton_space(_l_forearm_idx, Quaternion(Vector3.RIGHT, -0.82 - absf(l_bob) * 0.3) * Quaternion(Vector3.UP, -0.08))
 
-		# Braco direito feminino: balanco gracioso e fluido sincronizado com o passo (ou relaxado em idle)
-		var r_swing := sin(walk_phase + PI) * (0.42 if sprinting else (0.24 if horiz_speed > 0.2 else 0.0))
-		var r_elbow := -0.58 if sprinting else (-0.28 if horiz_speed > 0.2 else -0.22)
-		_rotate_bone_skeleton_space(_r_shoulder_idx, Quaternion(Vector3.BACK, 0.07))
-		_rotate_bone_skeleton_space(_r_arm_idx, Quaternion(Vector3.RIGHT, r_swing) * Quaternion(Vector3.UP, 0.08) * Quaternion(Vector3.BACK, 1.26))
-		_rotate_bone_skeleton_space(_r_forearm_idx, Quaternion(Vector3.RIGHT, r_elbow - maxf(0.0, -r_swing) * 0.25))
-		_rotate_bone_skeleton_space(_r_hand_idx, Quaternion(Vector3.BACK, -0.06))
+		# Braco direito: quando parado usa pose feminina relaxada; quando andando/correndo deixa o ciclo natural
+		# do Mixamo balancar suavemente sem rigidez mecanica!
+		if horiz_speed <= 0.22:
+			_rotate_bone_skeleton_space(_r_shoulder_idx, Quaternion(Vector3.BACK, 0.06))
+			_rotate_bone_skeleton_space(_r_arm_idx, Quaternion(Vector3.UP, 0.06) * Quaternion(Vector3.BACK, 1.28))
+			_rotate_bone_skeleton_space(_r_forearm_idx, Quaternion(Vector3.RIGHT, -0.20))
+			_rotate_bone_skeleton_space(_r_hand_idx, Quaternion(Vector3.BACK, -0.05))
 
 
 func _apply_feminine_locomotion_layer(phase: float, sprinting: bool) -> void:
-	# Camada biomecanica feminina sobre o ciclo base Mixamo:
-	# 1) Passo mais estreito/alinhado (aducao leve das coxas + compensacao nos tornozelos)
-	# 2) Balanco natural de quadril (hip sway + pelvic roll/yaw) contrabalanceado na coluna!
-	var sway := sin(phase)
-	var yaw_wave := cos(phase)
-	var hip_shift_x := sway * (1.8 if sprinting else 2.8)
-	var hip_roll := sway * (0.055 if sprinting else 0.095)
-	var hip_yaw := yaw_wave * (0.075 if sprinting else 0.115)
+	# Camada biomecanica feminina LIMPA sobre o ciclo base Mixamo:
+	# NUNCA adiciona aducao interna nas coxas (evita 100% o cruzamento de pernas — ERR-023!).
+	# Em fase exata com o apoio de cada pe (walk[3..4]=esquerdo, walk[7..0]=direito):
+	# balanco sutil e elegante de quadril contrarrotacionado pela coluna!
+	var stance := sin(phase - 0.15 * TAU)  # +1 no apoio esquerdo, -1 no apoio direito
+	var yaw_wave := cos(phase - 0.15 * TAU)
+	var hip_shift_x := stance * (0.9 if sprinting else 1.5)
+	var hip_roll := -stance * (0.025 if sprinting else 0.048)
+	var hip_yaw := yaw_wave * (0.040 if sprinting else 0.068)
 
 	if _hips_idx >= 0:
 		var hpos := skeleton.get_bone_pose_position(_hips_idx)
-		skeleton.set_bone_pose_position(_hips_idx, hpos + Vector3(hip_shift_x, -0.5, 0.0))
+		# Usa _hips_rest_pos.x + hip_shift_x (absoluto) para NUNCA acumular deslocamento lateral entre frames!
+		skeleton.set_bone_pose_position(_hips_idx, Vector3(_hips_rest_pos.x + hip_shift_x, hpos.y, hpos.z))
 		_rotate_bone_skeleton_space(_hips_idx, Quaternion(Vector3.UP, hip_yaw) * Quaternion(Vector3.BACK, hip_roll), true)
 
-	# Contrarrotacao graciosa da coluna (mantem ombros e olhar estaveis enquanto o quadril balanca)
-	var fwd_lean := 0.15 if sprinting else 0.03
-	_rotate_bone_skeleton_space(_spine_idx, Quaternion(Vector3.RIGHT, fwd_lean * 0.45) * Quaternion(Vector3.UP, -hip_yaw * 0.35) * Quaternion(Vector3.BACK, -hip_roll * 0.45), true)
-	_rotate_bone_skeleton_space(_spine1_idx, Quaternion(Vector3.RIGHT, fwd_lean * 0.55) * Quaternion(Vector3.UP, -hip_yaw * 0.45) * Quaternion(Vector3.BACK, -hip_roll * 0.40), true)
-	_rotate_bone_skeleton_space(_spine2_idx, Quaternion(Vector3.BACK, -hip_roll * 0.10), true)
-	_rotate_bone_skeleton_space(_head_idx, Quaternion(Vector3.RIGHT, -fwd_lean * 0.65), true)
+	# Contrarrotacao suave na coluna para manter ombros, peito e cabeca elegantes e estaveis
+	var fwd_lean := 0.10 if sprinting else 0.02
+	_rotate_bone_skeleton_space(_spine_idx, Quaternion(Vector3.RIGHT, fwd_lean * 0.5) * Quaternion(Vector3.UP, -hip_yaw * 0.40) * Quaternion(Vector3.BACK, -hip_roll * 0.50), true)
+	_rotate_bone_skeleton_space(_spine1_idx, Quaternion(Vector3.RIGHT, fwd_lean * 0.5) * Quaternion(Vector3.UP, -hip_yaw * 0.45) * Quaternion(Vector3.BACK, -hip_roll * 0.45), true)
+	_rotate_bone_skeleton_space(_head_idx, Quaternion(Vector3.RIGHT, -fwd_lean * 0.7), true)
 
-	# Aducao feminina das coxas (pes pousam mais alinhados no eixo central — estilo Claire/Jill/Signalis!)
-	var add_ang := 0.052 if sprinting else 0.072
-	_rotate_bone_skeleton_space(_l_upleg_idx, Quaternion(Vector3.BACK, -add_ang), true)
-	_rotate_bone_skeleton_space(_r_upleg_idx, Quaternion(Vector3.BACK, add_ang), true)
-	_rotate_bone_skeleton_space(_l_foot_idx, Quaternion(Vector3.BACK, add_ang * 0.75), true)
-	_rotate_bone_skeleton_space(_r_foot_idx, Quaternion(Vector3.BACK, -add_ang * 0.75), true)
+	# Na corrida, da uma leve folga externa (+0.02 rad) para os pes nunca encostarem!
+	if sprinting:
+		_rotate_bone_skeleton_space(_l_upleg_idx, Quaternion(Vector3.BACK, 0.022), true)
+		_rotate_bone_skeleton_space(_r_upleg_idx, Quaternion(Vector3.BACK, -0.022), true)
 
 
 func _apply_crouch_pose(walk_speed_ratio: float) -> void:
@@ -835,11 +847,11 @@ func _apply_procedural_idle_pose() -> void:
 	_rotate_bone_skeleton_space(_spine1_idx, Quaternion(Vector3.RIGHT, breath) * Quaternion(Vector3.BACK, -0.022) * Quaternion(Vector3.UP, 0.030))
 	_rotate_bone_skeleton_space(_head_idx, Quaternion(Vector3.UP, head_sway))
 
-	# Perna esquerda suavemente relaxada (contrapposto), perna direita sustentando o peso
-	_rotate_bone_skeleton_space(_l_upleg_idx, Quaternion(Vector3.RIGHT, -0.10) * Quaternion(Vector3.BACK, -0.045))
-	_rotate_bone_skeleton_space(_l_leg_idx, Quaternion(Vector3.RIGHT, 0.18))
-	_rotate_bone_skeleton_space(_l_foot_idx, Quaternion(Vector3.RIGHT, -0.08))
-	_rotate_bone_skeleton_space(_r_upleg_idx, Quaternion(Vector3.BACK, 0.045))
+	# Perna esquerda suavemente relaxada (contrapposto limpo, sem fechar/cruzar os joelhos)
+	_rotate_bone_skeleton_space(_l_upleg_idx, Quaternion(Vector3.RIGHT, -0.09) * Quaternion(Vector3.BACK, 0.02))
+	_rotate_bone_skeleton_space(_l_leg_idx, Quaternion(Vector3.RIGHT, 0.16))
+	_rotate_bone_skeleton_space(_l_foot_idx, Quaternion(Vector3.RIGHT, -0.07))
+	_rotate_bone_skeleton_space(_r_upleg_idx, Quaternion(Vector3.BACK, -0.02))
 
 	_apply_arm_poses(0.0, false, 0.0)
 
@@ -862,8 +874,10 @@ func sync_equipment_rigs(delta: float = 1.0, instant: bool = false) -> void:
 		var fl_target := Vector3(aim_world_point.x, target_y, aim_world_point.z)
 		var to_fl := fl_target - fl_origin
 		if to_fl.length() > 0.15:
-			var desired_fl := Transform3D().looking_at(to_fl.normalized(), Vector3.UP).basis
-			flashlight_rig.global_basis = desired_fl if instant else flashlight_rig.global_basis.slerp(desired_fl, blend)
+			var fl_n := to_fl.normalized()
+			if absf(fl_n.dot(Vector3.UP)) < 0.99:
+				var desired_fl := Transform3D().looking_at(fl_n, Vector3.UP).basis
+				flashlight_rig.global_basis = desired_fl if instant else flashlight_rig.global_basis.slerp(desired_fl, blend)
 
 	if laser_rig:
 		var muzzle_pos := global_position + (model_root.basis * Vector3(-0.18, 0.96 if is_crouching else 1.30, 0.62))
@@ -874,7 +888,7 @@ func sync_equipment_rigs(delta: float = 1.0, instant: bool = false) -> void:
 			barrel_dir.y = clampf(barrel_dir.y, -0.40, 0.40)
 			barrel_dir = barrel_dir.normalized()
 		laser_rig.global_position = muzzle_pos
-		if barrel_dir.length() > 0.15:
+		if barrel_dir.length() > 0.15 and absf(barrel_dir.dot(Vector3.UP)) < 0.99:
 			var desired_lz := Transform3D().looking_at(barrel_dir, Vector3.UP).basis
 			laser_rig.global_basis = desired_lz if instant else laser_rig.global_basis.slerp(desired_lz, blend)
 

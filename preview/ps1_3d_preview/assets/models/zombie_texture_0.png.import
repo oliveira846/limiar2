@@ -1,0 +1,37 @@
+[remap]
+
+importer="texture"
+type="CompressedTexture2D"
+uid="uid://cx0nwqiq6u34"
+path="res://.godot/imported/zombie_texture_0.png-f4c036948f8ea674b37f63975ac876cd.ctex"
+metadata={
+"vram_texture": false
+}
+generator_parameters={
+"md5": "267a00009215b3de60247482c2e36c79"
+}
+
+[deps]
+
+source_file="res://assets/models/zombie_texture_0.png"
+dest_files=["res://.godot/imported/zombie_texture_0.png-f4c036948f8ea674b37f63975ac876cd.ctex"]
+
+[params]
+
+compress/mode=0
+compress/high_quality=false
+compress/lossy_quality=0.7
+compress/hdr_compression=1
+compress/normal_map=0
+compress/channel_pack=0
+mipmaps/generate=true
+mipmaps/limit=-1
+roughness/mode=0
+roughness/src_normal=""
+process/fix_alpha_border=true
+process/premult_alpha=false
+process/normal_map_invert_y=false
+process/hdr_as_srgb=false
+process/hdr_clamp_exposure=false
+process/size_limit=0
+detect_3d/compress_to=1
