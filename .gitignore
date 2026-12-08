@@ -9,6 +9,9 @@ build/
 *.log
 .DS_Store
 Thumbs.db
+__pycache__/
+**/__pycache__/
+*.pyc
 
 # Manter export_presets.cfg versionado para o CI Web single-threaded
 !src/export_presets.cfg

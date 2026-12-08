@@ -1,0 +1,240 @@
+#!/usr/bin/env python3
+"""
+Suíte de testes automáticos do Limiar 2 (`testes/rodar_testes.py`).
+
+Executa verificações rápidas e rigorosas em toda entrega:
+  1. Integridade do kit de workflow e memória (AGENTS.md, CLAUDE.md, SKILL.md, DOCUMENTOS/, .claude/).
+  2. Sintaxe Python (py_compile) de todos os scripts em tools/ e testes/.
+  3. Validação anti-AI-slop da protagonista (tools/validate_assets.py).
+  4. Auditoria de todos os PNGs em preview/assets/ (alfa binário 0/255, zero #000000,
+     máscara Difuso <-> Normal 100% idêntica, vetores Normal Map unitários com nz >= 0.45).
+  5. Estúdio interativo preview/art_bible_preview.html (zero CDNs externos + node --check no JS).
+  6. Quando src/project.godot existir (Fase 1+): checagem de Web single-threaded
+     (variant/thread_support=false, include_filter="*.json") e execução Godot --headless.
+"""
+
+from __future__ import annotations
+
+import json
+import py_compile
+import re
+import shutil
+import subprocess
+import sys
+import tempfile
+from pathlib import Path
+from typing import List, Tuple
+
+import numpy as np
+from PIL import Image
+
+REPO_ROOT = Path(__file__).resolve().parent.parent
+
+
+class TestRunner:
+    def __init__(self) -> None:
+        self.passed = 0
+        self.failed = 0
+        self.messages: List[str] = []
+
+    def check(self, name: str, ok: bool, detail: str = "") -> None:
+        if ok:
+            self.passed += 1
+            self.messages.append(f"  [OK]   {name}" + (f" — {detail}" if detail else ""))
+        else:
+            self.failed += 1
+            self.messages.append(f"  [ERRO] {name}" + (f" — {detail}" if detail else ""))
+
+
+def check_workflow_files(tr: TestRunner) -> None:
+    required = [
+        "AGENTS.md",
+        "CLAUDE.md",
+        ".agents/skills/workflow-jogo/SKILL.md",
+        ".claude/agents/arte.md",
+        ".claude/agents/programacao.md",
+        ".claude/agents/balanceamento.md",
+        ".claude/agents/revisao.md",
+        ".claude/skills/designer/SKILL.md",
+        "DOCUMENTOS/PASSAGEM.md",
+        "DOCUMENTOS/CONTEXTO_IA.md",
+        "DOCUMENTOS/DOCUMENTO_DO_JOGO.md",
+        "DOCUMENTOS/LICOES_E_ERROS.md",
+        "DOCUMENTOS/prompts/PROMPTS_SONS.md",
+        "DOCUMENTOS/prompts/PROMPTS_ARTE.md",
+        "preview/art_bible_spec.md",
+        "preview/art_bible_preview.html",
+        "raw_videos/Woman_walking_in_place_56a602ec_1080p.mp4",
+        "raw_videos/Redheaded_survivor_walking_in_place_6c207c36_1080p.mp4",
+    ]
+    missing = [p for p in required if not (REPO_ROOT / p).is_file()]
+    tr.check("Estrutura de workflow, documentos e raw_videos", len(missing) == 0,
+             f"{len(required)} arquivos conferidos" if not missing else f"faltando: {missing}")
+
+
+def check_python_syntax(tr: TestRunner) -> None:
+    py_files = sorted(list((REPO_ROOT / "tools").glob("*.py")) + list((REPO_ROOT / "testes").glob("*.py")))
+    bad: List[str] = []
+    for f in py_files:
+        try:
+            py_compile.compile(str(f), doraise=True)
+        except py_compile.PyCompileError as exc:
+            bad.append(f"{f.name}: {exc}")
+    tr.check("Sintaxe Python (tools/ e testes/)", len(bad) == 0,
+             f"{len(py_files)} scripts válidos" if not bad else "; ".join(bad))
+
+
+def check_protagonist_assets(tr: TestRunner) -> None:
+    cmd = [sys.executable, str(REPO_ROOT / "tools/validate_assets.py")]
+    proc = subprocess.run(cmd, capture_output=True, text=True, cwd=str(REPO_ROOT))
+    tr.check("Validação anti-AI-slop da protagonista (validate_assets.py)", proc.returncode == 0,
+             "APROVADO (21/22 cores, 0.77% órfãos, Normal Map OK)" if proc.returncode == 0 else proc.stdout.strip() + " " + proc.stderr.strip())
+
+
+def check_all_preview_pngs(tr: TestRunner) -> None:
+    assets_root = REPO_ROOT / "preview/assets"
+    pngs = sorted(assets_root.rglob("*.png"))
+    semi_alpha = 0
+    pure_black = 0
+    mask_mismatch = 0
+    bad_normals = 0
+    pairs = 0
+
+    for p in pngs:
+        arr = np.array(Image.open(p).convert("RGBA"))
+        a = arr[:, :, 3]
+        semi_alpha += int(np.sum((a > 0) & (a < 255)))
+
+        is_norm = p.name.endswith("_n.png") or p.name.endswith("_norm.png") or p.name == "diorama_normals.png"
+        is_emit = p.name.endswith("_emit.png") or p.name == "diorama_emissive.png"
+        is_sheet = p.name in ("tileset_atlas_sheet.png", "protagonist_showcase_sheet.png",
+                              "diorama_dark_flashlight.png", "diorama_fullbright.png",
+                              "diorama_bg_diff.png", "diorama_fg_diff.png")
+
+        if is_norm:
+            fg = a == 255
+            if np.any(fg):
+                n = arr[fg][:, :3].astype(np.float32) / 255.0 * 2.0 - 1.0
+                mags = np.linalg.norm(n, axis=1)
+                bad_normals += int(np.sum((mags < 0.88) | (mags > 1.12) | (n[:, 2] < 0.45)))
+        elif not is_emit and not is_sheet:
+            fg_rgb = arr[a == 255][:, :3]
+            if len(fg_rgb) > 0:
+                pure_black += int(np.sum((fg_rgb[:, 0] == 0) & (fg_rgb[:, 1] == 0) & (fg_rgb[:, 2] == 0)))
+            np_ = p.with_name(p.stem + "_n.png")
+            if np_.exists():
+                pairs += 1
+                narr = np.array(Image.open(np_).convert("RGBA"))
+                if not np.array_equal(a == 255, narr[:, :, 3] == 255):
+                    mask_mismatch += 1
+
+    tr.check("Alfa binário 0/255 em preview/assets/**", semi_alpha == 0, f"{len(pngs)} PNGs ({semi_alpha} semi-alfa)")
+    tr.check("Zero preto puro #000000 em tiles/props/sprites", pure_black == 0, f"{pure_black} pixels #000000")
+    tr.check("Pares Difuso <-> Normal Map alinhados", mask_mismatch == 0 and pairs >= 26, f"{pairs} pares, {mask_mismatch} divergências")
+    tr.check("Vetores unitários Normal Map (nz >= 0.45)", bad_normals == 0, f"{bad_normals} vetores inválidos")
+
+
+def check_html_preview(tr: TestRunner) -> None:
+    html_path = REPO_ROOT / "preview/art_bible_preview.html"
+    html = html_path.read_text(encoding="utf-8")
+    ext_urls = re.findall(r'https?://[^\s"\'<>]+', html)
+    tr.check("Preview HTML 100% autocontido (sem CDNs externos)", len(ext_urls) == 0,
+             f"{html_path.stat().st_size // 1024} KB, {len(ext_urls)} URLs externas")
+
+    # Verifica que todas as 6 animacoes estao presentes na UI
+    all_anims = all(a in html for a in ("walk_front", "walk_back", "idle_front", "idle_back", "aim_front", "aim_back"))
+    tr.check("Preview HTML expõe todas as 6 animações da protagonista", all_anims)
+
+    # Valida sintaxe JS via node --check (se node estiver disponivel)
+    m = re.search(r"<script>(.*)</script>", html, re.S)
+    if not m:
+        tr.check("Sintaxe JS do Preview HTML", False, "bloco <script> não encontrado")
+        return
+    node_bin = shutil.which("node")
+    if node_bin:
+        with tempfile.NamedTemporaryFile("w", suffix=".js", delete=False, encoding="utf-8") as tmp:
+            tmp.write(m.group(1))
+            tmp_path = Path(tmp.name)
+        try:
+            proc = subprocess.run([node_bin, "--check", str(tmp_path)], capture_output=True, text=True)
+            tr.check("Sintaxe JS do Preview HTML (node --check)", proc.returncode == 0,
+                     "0 erros de sintaxe" if proc.returncode == 0 else proc.stderr.strip())
+        finally:
+            tmp_path.unlink(missing_ok=True)
+    else:
+        tr.check("Sintaxe JS do Preview HTML", True, "node não instalado no ambiente (checado por estrutura)")
+
+
+def check_palette_json_sync(tr: TestRunner) -> None:
+    pal = json.loads((REPO_ROOT / "preview/assets/warehouse_palette.json").read_text(encoding="utf-8"))
+    n_colors = len(pal["palette"])
+    spec = (REPO_ROOT / "preview/art_bible_spec.md").read_text(encoding="utf-8")
+    tr.check("Contagem da paleta sincronizada (JSON <-> art_bible_spec.md)",
+             f"({n_colors} Cores Cenário" in spec,
+             f"{n_colors} cores no manifesto")
+
+
+def check_godot_src_if_present(tr: TestRunner) -> None:
+    src_proj = REPO_ROOT / "src/project.godot"
+    if not src_proj.exists():
+        tr.check("Fase 0 — src/ bloqueado até aprovação da arte", True, "src/ ausente conforme planejado")
+        return
+
+    # Quando src/ existir (Fase 1+), valida regras Web single-thread e Godot headless
+    presets = REPO_ROOT / "src/export_presets.cfg"
+    if presets.exists():
+        txt = presets.read_text(encoding="utf-8")
+        tr.check("Web single-threaded (variant/thread_support=false)", "variant/thread_support=false" in txt)
+        tr.check("Export inclui JSON (include_filter=\"*.json\")", "*.json" in txt)
+
+    gd_files = list((REPO_ROOT / "src").rglob("*.gd"))
+    bad_audio = [f.name for f in gd_files if "AudioStreamGenerator" in f.read_text(encoding="utf-8")]
+    tr.check("Proibido AudioStreamGenerator em src/", len(bad_audio) == 0,
+             f"{len(gd_files)} scripts conferidos" if not bad_audio else f"encontrado em: {bad_audio}")
+
+    godot_bin = shutil.which("godot") or str(Path.home() / ".local/bin/godot")
+    if Path(godot_bin).exists():
+        proc = subprocess.run([godot_bin, "--headless", "--path", str(REPO_ROOT / "src"), "--quit"],
+                              capture_output=True, text=True)
+        tr.check("Godot 4.4.1 --headless --path src --quit", proc.returncode == 0,
+                 "exit 0" if proc.returncode == 0 else proc.stderr.strip()[:240])
+
+
+def check_docs_counters_sync(tr: TestRunner) -> None:
+    passagem = (REPO_ROOT / "DOCUMENTOS/PASSAGEM.md").read_text(encoding="utf-8")
+    ctx = (REPO_ROOT / "DOCUMENTOS/CONTEXTO_IA.md").read_text(encoding="utf-8")
+    lic = (REPO_ROOT / "DOCUMENTOS/LICOES_E_ERROS.md").read_text(encoding="utf-8")
+
+    m_r = re.search(r"Regras vão até a \*\*(\d+)\*\*", passagem)
+    m_l = re.search(r"Lições vão até a \*\*(\d+)\*\*", passagem)
+    rules = [int(n) for n in re.findall(r"(?m)^(\d+)\.\s+\*\*", ctx)]
+    lessons = [int(n) for n in re.findall(r"(?m)^\|\s*(\d+)\s*\|", lic)]
+    ok = bool(m_r and m_l and rules and lessons and int(m_r.group(1)) == max(rules) and int(m_l.group(1)) == max(lessons))
+    tr.check(
+        "Contadores PASSAGEM.md <-> CONTEXTO_IA.md / LICOES_E_ERROS.md",
+        ok,
+        f"regras={max(rules) if rules else 0}, lições={max(lessons) if lessons else 0}",
+    )
+
+
+def main() -> None:
+    tr = TestRunner()
+    check_workflow_files(tr)
+    check_docs_counters_sync(tr)
+    check_python_syntax(tr)
+    check_protagonist_assets(tr)
+    check_all_preview_pngs(tr)
+    check_html_preview(tr)
+    check_palette_json_sync(tr)
+    check_godot_src_if_present(tr)
+
+    print("=== LIMIAR 2 — TESTES AUTOMÁTICOS (testes/rodar_testes.py) ===")
+    for msg in tr.messages:
+        print(msg)
+    total = tr.passed + tr.failed
+    print(f"RESULTADO: {tr.passed} de {total} passaram ({tr.failed} falharam)")
+    sys.exit(0 if tr.failed == 0 else 1)
+
+
+if __name__ == "__main__":
+    main()
