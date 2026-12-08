@@ -71,8 +71,8 @@ def validate_spritesheet_dir(target_dir: Path) -> Tuple[bool, List[str], List[st
     extra_colors = unique_rgb - allowed_colors
     if extra_colors:
         errors.append(f"{len(extra_colors)} cores fora da paleta curada: {list(extra_colors)[:5]}")
-    if len(unique_rgb) > 24:
-        errors.append(f"Paleta excede 24 cores ({len(unique_rgb)} cores encontradas)")
+    if len(unique_rgb) > 64:
+        errors.append(f"Paleta excede 64 cores Hi-Bit HD ({len(unique_rgb)} cores encontradas)")
     if (0, 0, 0) in unique_rgb:
         errors.append("Detectado preto puro #000000 (proibido — usar sel-out colorido)")
 
@@ -96,7 +96,7 @@ def validate_spritesheet_dir(target_dir: Path) -> Tuple[bool, List[str], List[st
         errors.append(f"Normal Map possui {bad_z} pixels com nz < 0.45")
     notes.append(f"Normal Map: norma media={float(mags.mean()):.3f}, nz_min={float(n_fg[:,2].min()):.3f}")
 
-    # 5. Por celula ativa: checa pivo (32, 60), altura visual e taxa de pixels orfaos
+    # 5. Por celula ativa: checa pivo (ex.: (80, 155) em 160x160), altura visual e taxa de pixels orfaos
     cw = int(meta["cell_width"])
     ch = int(meta["cell_height"])
     piv_x = int(meta["pivot"]["x"])
@@ -130,9 +130,9 @@ def validate_spritesheet_dir(target_dir: Path) -> Tuple[bool, List[str], List[st
             cx = float(np.median(txs)) if len(txs) else float(xs.mean())
             torso_cxs.append(cx)
 
-            if not (piv_y - 2 <= foot_y <= piv_y):
-                errors.append(f"{anim_name}[{k}]: pe em y={foot_y} fora da faixa do pivo [{piv_y-2}..{piv_y}]")
-            if not (piv_x - 3 <= cx <= piv_x + 3):
+            if not (piv_y - 3 <= foot_y <= piv_y):
+                errors.append(f"{anim_name}[{k}]: pe em y={foot_y} fora da faixa do pivo [{piv_y-3}..{piv_y}]")
+            if not (piv_x - 4 <= cx <= piv_x + 4):
                 errors.append(f"{anim_name}[{k}]: centro horizontal cx={cx:.1f} desalinhado do pivo x={piv_x}")
 
             # Mede pixels orfaos no corpo (abaixo dos olhos, y_norm > 0.28)
@@ -163,7 +163,7 @@ def validate_spritesheet_dir(target_dir: Path) -> Tuple[bool, List[str], List[st
                     if same8 == 0:
                         orphan_total += 1
 
-        if torso_cxs and (max(torso_cxs) - min(torso_cxs)) > 2.5:
+        if torso_cxs and (max(torso_cxs) - min(torso_cxs)) > 3.5:
             errors.append(f"{anim_name}: jitter horizontal excessivo ({max(torso_cxs)-min(torso_cxs):.2f}px)")
         notes.append(
             f"{anim_name} ({count}f): foot_y={min(foot_ys)}..{max(foot_ys)}, torso_cx={min(torso_cxs):.1f}..{max(torso_cxs):.1f}"

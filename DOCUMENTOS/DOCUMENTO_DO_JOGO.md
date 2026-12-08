@@ -5,7 +5,7 @@
 ---
 
 ## Visão geral
-- **Aprovado:** *Survival horror* isométrico 2D em **Hi-Bit Pixel Art** (`640×360` *full-bleed* próximo, tiles `96×48`, protagonista `96×96`), construído com abordagem **Arte Primeiro → Mecânicas Depois** (fechar 100% o visual e depois construir gameplay passo a passo em Godot `4.4.1-stable` para Web, PC e Mobile).
+- **Aprovado:** *Survival horror* isométrico 2D em **Hi-Bit HD Pixel Art** (`960×540` *full-bleed* próximo, tiles `144×72`, paredes `144×216`, protagonista `160×160` com `142 px` úteis e paleta fixa `64` cores), construído com abordagem **Arte Primeiro → Mecânicas Depois** (fechar 100% o visual e depois construir gameplay passo a passo em Godot `4.4.1-stable` para Web, PC e Mobile).
 - **Aprovado — 5 Pilares de Referência:**
   - **Eastward:** qualidade artesanal da pixel art, expressividade da protagonista, peso de movimentação e contraste quente × frio.
   - **Enigma do Medo:** escuridão densa, exploração tática guiada pelo cone da lanterna e investigação.
@@ -19,7 +19,7 @@
 ## Personagens jogáveis
 - **Aprovado — Protagonista (sem nome definitivo ainda):**
   - Jovem sobrevivente ruiva com cabelo preso em rabo de cavalo alto, óculos/goggles vintage amarelos de latão na testa, cachecol mostarda de tricô, jaqueta militar verde-oliva, mochila grande de lona marrom com saco de dormir verde enrolado, calça cargo grafite escura e botas marrons de combate.
-  - **Pipeline aprovado:** vídeos 1080p gerados no Google Flow com fundo **Chroma Blue (`#0044FF`)** e câmera travada 30° isométrico (guardados em `raw_videos/`), convertidos por `tools/extract_flow_walk.py` em spritesheet Hi-Bit **`96×96`** (`86 px` útil, 24 cores Aseprite + Normal Map 2.5D, pivô fixo `(48, 91)` — rosto, olhos, óculos de latão e roupa cristalinos).
+  - **Pipeline aprovado:** vídeos 1080p gerados no Google Flow com fundo **Chroma Blue (`#0044FF`)** e câmera travada 30° isométrico (guardados em `raw_videos/`), convertidos por `tools/extract_flow_walk.py` em spritesheet Hi-Bit HD **`160×160`** (`142 px` úteis, paleta híbrida global fixa de `64` cores + Normal Map 2.5D, pivô fixo `(80, 155)`, `0` halo azul — preservando 100% do rosto, óculos, mechas, mochila e botas do original).
 - **Em discussão:** vídeos dedicados futuros no Google Flow para `idle`, `aim`, `run`, `crouch` e `melee` (faca).
 
 ## Inimigos e chefes
@@ -52,4 +52,5 @@
 | `2026-12-08` | 1º cenário = **Depósito / Galpão Industrial Abandonado**. |
 | `2026-12-08` | Clima de iluminação = **Escuridão densa + cone de lanterna quente + pontos de luz raros** (*Enigma do Medo × Resident Evil*). |
 | `2026-12-08` | Adotar integralmente o **`kit-workflow-jogo`** (`AGENTS.md`, `CLAUDE.md`, `.agents/`, `.claude/`, `DOCUMENTOS/`, `testes/`) como fluxo oficial multi-IA do repositório. |
-| `2026-12-08` | **Padrão Hi-Bit Nítido (V2.1):** câmera próxima *full-bleed* sem vazio preto, tiles **`96×48`** e protagonista **`96×96` (`86 px` útil)** para rosto, óculos, cabelo e cenário super definidos (igual ao Conceito-Alvo). |
+| `2026-12-08` | **Padrão Hi-Bit Nítido (V2.1):** câmera próxima *full-bleed* sem vazio preto, tiles `96×48` e protagonista `96×96` (`86 px` útil). |
+| `2026-12-08` | **Padrão Hi-Bit HD (V3 — Caminho 2):** subir para `960×540` nativo (`144×72` piso, `144×216` paredes, protagonista `160×160` / `142 px` úteis com paleta global fixa de `64` cores) preservando o rosto, o traço fino e os detalhes reais dos vídeos 1080p sem pixelão de 24 cores. |

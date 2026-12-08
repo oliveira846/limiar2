@@ -1,285 +1,725 @@
 {
-  "schema_version": 2,
-  "character": "Miriam (Sobrevivente Ruiva — Limiar 2)",
-  "cell_width": 96,
-  "cell_height": 96,
-  "sheet_width": 768,
-  "sheet_height": 384,
+  "schema_version": 3,
+  "character": "Miriam (Sobrevivente Ruiva — Limiar 2 Hi-Bit HD)",
+  "cell_width": 160,
+  "cell_height": 160,
+  "sheet_width": 1280,
+  "sheet_height": 640,
   "columns": 8,
   "rows": 4,
   "pivot": {
-    "x": 48,
-    "y": 91
+    "x": 80,
+    "y": 155
   },
-  "target_visual_height_px": 86,
-  "eastward_width_boost": 1.05,
+  "target_visual_height_px": 150,
+  "eastward_width_boost": 1.0,
   "alpha_mode": "binary_0_255",
   "texture_filter": "nearest",
-  "palette_count": 24,
+  "palette_count": 64,
   "palette": [
     {
       "index": 0,
-      "name": "HAIR_HI",
-      "hex": "#f6763a",
+      "name": "SKIN_HI",
+      "hex": "#f8d6be",
       "rgb": [
-        246,
-        118,
-        58
+        248,
+        214,
+        190
       ],
-      "group": "hair"
+      "group": "skin"
     },
     {
       "index": 1,
-      "name": "HAIR_MID",
-      "hex": "#cc4628",
+      "name": "SKIN_MID_HI",
+      "hex": "#eaba9e",
       "rgb": [
-        204,
-        70,
-        40
+        234,
+        186,
+        158
       ],
-      "group": "hair"
+      "group": "skin"
     },
     {
       "index": 2,
-      "name": "HAIR_SHAD",
-      "hex": "#8a2824",
+      "name": "SKIN_MID",
+      "hex": "#d49c82",
       "rgb": [
-        138,
-        40,
-        36
+        212,
+        156,
+        130
       ],
-      "group": "hair"
+      "group": "skin"
     },
     {
       "index": 3,
-      "name": "HAIR_DARK",
-      "hex": "#4e1a22",
+      "name": "SKIN_SHAD_1",
+      "hex": "#b87e6c",
       "rgb": [
-        78,
-        26,
-        34
+        184,
+        126,
+        108
       ],
-      "group": "hair"
+      "group": "skin"
     },
     {
       "index": 4,
-      "name": "SCARF_HI",
-      "hex": "#f8d054",
+      "name": "SKIN_SHAD_2",
+      "hex": "#946056",
       "rgb": [
-        248,
-        208,
-        84
+        148,
+        96,
+        86
       ],
-      "group": "scarf"
+      "group": "skin"
     },
     {
       "index": 5,
-      "name": "SCARF_MID",
-      "hex": "#d89a32",
+      "name": "SKIN_DARK",
+      "hex": "#6c4442",
       "rgb": [
-        216,
-        154,
-        50
+        108,
+        68,
+        66
       ],
-      "group": "scarf"
+      "group": "skin"
     },
     {
       "index": 6,
-      "name": "SCARF_SHAD",
-      "hex": "#905c24",
+      "name": "SCARF_HI",
+      "hex": "#e8be56",
       "rgb": [
-        144,
-        92,
-        36
+        232,
+        190,
+        86
       ],
       "group": "scarf"
     },
     {
       "index": 7,
-      "name": "SKIN_HI",
-      "hex": "#fadabc",
+      "name": "SCARF_MID_HI",
+      "hex": "#d0a240",
       "rgb": [
-        250,
-        218,
-        188
+        208,
+        162,
+        64
       ],
-      "group": "skin"
+      "group": "scarf"
     },
     {
       "index": 8,
-      "name": "SKIN_MID",
-      "hex": "#e0aa8a",
+      "name": "SCARF_MID",
+      "hex": "#b68834",
       "rgb": [
-        224,
-        170,
-        138
+        182,
+        136,
+        52
       ],
-      "group": "skin"
+      "group": "scarf"
     },
     {
       "index": 9,
-      "name": "SKIN_SHAD",
-      "hex": "#a26c5e",
+      "name": "SCARF_SHAD_1",
+      "hex": "#966c2a",
       "rgb": [
-        162,
+        150,
         108,
-        94
+        42
       ],
-      "group": "skin"
+      "group": "scarf"
     },
     {
       "index": 10,
-      "name": "JACKET_HI",
-      "hex": "#8c9a64",
+      "name": "SCARF_SHAD_2",
+      "hex": "#745222",
       "rgb": [
-        140,
-        154,
-        100
+        116,
+        82,
+        34
       ],
-      "group": "jacket"
+      "group": "scarf"
     },
     {
       "index": 11,
-      "name": "JACKET_MID",
-      "hex": "#5c6c4c",
+      "name": "GOGGLE_BRASS",
+      "hex": "#a6ae76",
       "rgb": [
-        92,
-        108,
-        76
+        166,
+        174,
+        118
       ],
-      "group": "jacket"
+      "group": "goggle"
     },
     {
       "index": 12,
-      "name": "JACKET_SHAD",
-      "hex": "#34423a",
+      "name": "EYE_LIGHT",
+      "hex": "#f4f0ea",
       "rgb": [
-        52,
-        66,
-        58
+        244,
+        240,
+        234
       ],
-      "group": "jacket"
+      "group": "eye"
     },
     {
       "index": 13,
-      "name": "PACK_HI",
-      "hex": "#b07e52",
+      "name": "EYE_IRIS",
+      "hex": "#3a4834",
       "rgb": [
-        176,
-        126,
-        82
+        58,
+        72,
+        52
       ],
-      "group": "pack"
+      "group": "eye"
     },
     {
       "index": 14,
-      "name": "PACK_MID",
-      "hex": "#7c5438",
+      "name": "OUTLINE_WARM",
+      "hex": "#24181c",
       "rgb": [
-        124,
-        84,
-        56
+        36,
+        24,
+        28
       ],
-      "group": "pack"
+      "group": "outline"
     },
     {
       "index": 15,
-      "name": "PACK_SHAD",
-      "hex": "#4a3026",
+      "name": "OUTLINE_COOL",
+      "hex": "#141620",
       "rgb": [
-        74,
-        48,
-        38
-      ],
-      "group": "pack"
-    },
-    {
-      "index": 16,
-      "name": "PANTS_HI",
-      "hex": "#566278",
-      "rgb": [
-        86,
-        98,
-        120
-      ],
-      "group": "pants"
-    },
-    {
-      "index": 17,
-      "name": "PANTS_MID",
-      "hex": "#343e54",
-      "rgb": [
-        52,
-        62,
-        84
-      ],
-      "group": "pants"
-    },
-    {
-      "index": 18,
-      "name": "PANTS_SHAD",
-      "hex": "#1e2638",
-      "rgb": [
-        30,
-        38,
-        56
-      ],
-      "group": "pants"
-    },
-    {
-      "index": 19,
-      "name": "OUTLINE_WARM",
-      "hex": "#2e1a20",
-      "rgb": [
-        46,
-        26,
+        20,
+        22,
         32
       ],
       "group": "outline"
     },
     {
-      "index": 20,
-      "name": "OUTLINE_COOL",
-      "hex": "#141a2a",
+      "index": 16,
+      "name": "HIBIT_00",
+      "hex": "#d9a782",
       "rgb": [
-        20,
+        217,
+        167,
+        130
+      ],
+      "group": "skin"
+    },
+    {
+      "index": 17,
+      "name": "HIBIT_01",
+      "hex": "#a28451",
+      "rgb": [
+        162,
+        132,
+        81
+      ],
+      "group": "scarf"
+    },
+    {
+      "index": 18,
+      "name": "HIBIT_02",
+      "hex": "#747755",
+      "rgb": [
+        116,
+        119,
+        85
+      ],
+      "group": "jacket"
+    },
+    {
+      "index": 19,
+      "name": "HIBIT_03",
+      "hex": "#806c4a",
+      "rgb": [
+        128,
+        108,
+        74
+      ],
+      "group": "scarf"
+    },
+    {
+      "index": 20,
+      "name": "HIBIT_04",
+      "hex": "#636d53",
+      "rgb": [
+        99,
+        109,
+        83
+      ],
+      "group": "jacket"
+    },
+    {
+      "index": 21,
+      "name": "HIBIT_05",
+      "hex": "#5b6750",
+      "rgb": [
+        91,
+        103,
+        80
+      ],
+      "group": "jacket"
+    },
+    {
+      "index": 22,
+      "name": "HIBIT_06",
+      "hex": "#87583c",
+      "rgb": [
+        135,
+        88,
+        60
+      ],
+      "group": "hair"
+    },
+    {
+      "index": 23,
+      "name": "HIBIT_07",
+      "hex": "#6b5340",
+      "rgb": [
+        107,
+        83,
+        64
+      ],
+      "group": "pack"
+    },
+    {
+      "index": 24,
+      "name": "HIBIT_08",
+      "hex": "#575e4a",
+      "rgb": [
+        87,
+        94,
+        74
+      ],
+      "group": "jacket"
+    },
+    {
+      "index": 25,
+      "name": "HIBIT_09",
+      "hex": "#615040",
+      "rgb": [
+        97,
+        80,
+        64
+      ],
+      "group": "pack"
+    },
+    {
+      "index": 26,
+      "name": "HIBIT_10",
+      "hex": "#4e5949",
+      "rgb": [
+        78,
+        89,
+        73
+      ],
+      "group": "jacket"
+    },
+    {
+      "index": 27,
+      "name": "HIBIT_11",
+      "hex": "#474f43",
+      "rgb": [
+        71,
+        79,
+        67
+      ],
+      "group": "jacket"
+    },
+    {
+      "index": 28,
+      "name": "HIBIT_12",
+      "hex": "#a8402d",
+      "rgb": [
+        168,
+        64,
+        45
+      ],
+      "group": "hair"
+    },
+    {
+      "index": 29,
+      "name": "HIBIT_13",
+      "hex": "#684538",
+      "rgb": [
+        104,
+        69,
+        56
+      ],
+      "group": "hair"
+    },
+    {
+      "index": 30,
+      "name": "HIBIT_14",
+      "hex": "#59463b",
+      "rgb": [
+        89,
+        70,
+        59
+      ],
+      "group": "pack"
+    },
+    {
+      "index": 31,
+      "name": "HIBIT_15",
+      "hex": "#553f35",
+      "rgb": [
+        85,
+        63,
+        53
+      ],
+      "group": "hair"
+    },
+    {
+      "index": 32,
+      "name": "HIBIT_16",
+      "hex": "#444742",
+      "rgb": [
+        68,
+        71,
+        66
+      ],
+      "group": "pants"
+    },
+    {
+      "index": 33,
+      "name": "HIBIT_17",
+      "hex": "#434637",
+      "rgb": [
+        67,
+        70,
+        55
+      ],
+      "group": "jacket"
+    },
+    {
+      "index": 34,
+      "name": "HIBIT_18",
+      "hex": "#483b36",
+      "rgb": [
+        72,
+        59,
+        54
+      ],
+      "group": "pack"
+    },
+    {
+      "index": 35,
+      "name": "HIBIT_19",
+      "hex": "#3a463f",
+      "rgb": [
+        58,
+        70,
+        63
+      ],
+      "group": "jacket"
+    },
+    {
+      "index": 36,
+      "name": "HIBIT_20",
+      "hex": "#37423e",
+      "rgb": [
+        55,
+        66,
+        62
+      ],
+      "group": "pants"
+    },
+    {
+      "index": 37,
+      "name": "HIBIT_21",
+      "hex": "#353f3f",
+      "rgb": [
+        53,
+        63,
+        63
+      ],
+      "group": "pants"
+    },
+    {
+      "index": 38,
+      "name": "HIBIT_22",
+      "hex": "#353b38",
+      "rgb": [
+        53,
+        59,
+        56
+      ],
+      "group": "pants"
+    },
+    {
+      "index": 39,
+      "name": "HIBIT_23",
+      "hex": "#2f393a",
+      "rgb": [
+        47,
+        57,
+        58
+      ],
+      "group": "pants"
+    },
+    {
+      "index": 40,
+      "name": "HIBIT_24",
+      "hex": "#8b2f25",
+      "rgb": [
+        139,
+        47,
+        37
+      ],
+      "group": "hair"
+    },
+    {
+      "index": 41,
+      "name": "HIBIT_25",
+      "hex": "#722624",
+      "rgb": [
+        114,
+        38,
+        36
+      ],
+      "group": "hair"
+    },
+    {
+      "index": 42,
+      "name": "HIBIT_26",
+      "hex": "#5b2529",
+      "rgb": [
+        91,
+        37,
+        41
+      ],
+      "group": "hair"
+    },
+    {
+      "index": 43,
+      "name": "HIBIT_27",
+      "hex": "#571a1e",
+      "rgb": [
+        87,
         26,
+        30
+      ],
+      "group": "hair"
+    },
+    {
+      "index": 44,
+      "name": "HIBIT_28",
+      "hex": "#44332f",
+      "rgb": [
+        68,
+        51,
+        47
+      ],
+      "group": "pants"
+    },
+    {
+      "index": 45,
+      "name": "HIBIT_29",
+      "hex": "#3c3131",
+      "rgb": [
+        60,
+        49,
+        49
+      ],
+      "group": "pants"
+    },
+    {
+      "index": 46,
+      "name": "HIBIT_30",
+      "hex": "#402023",
+      "rgb": [
+        64,
+        32,
+        35
+      ],
+      "group": "hair"
+    },
+    {
+      "index": 47,
+      "name": "HIBIT_31",
+      "hex": "#2d3538",
+      "rgb": [
+        45,
+        53,
+        56
+      ],
+      "group": "pants"
+    },
+    {
+      "index": 48,
+      "name": "HIBIT_32",
+      "hex": "#2e3035",
+      "rgb": [
+        46,
+        48,
+        53
+      ],
+      "group": "pants"
+    },
+    {
+      "index": 49,
+      "name": "HIBIT_33",
+      "hex": "#2e332b",
+      "rgb": [
+        46,
+        51,
+        43
+      ],
+      "group": "jacket"
+    },
+    {
+      "index": 50,
+      "name": "HIBIT_34",
+      "hex": "#2f2d2a",
+      "rgb": [
+        47,
+        45,
         42
+      ],
+      "group": "pants"
+    },
+    {
+      "index": 51,
+      "name": "HIBIT_35",
+      "hex": "#2f282c",
+      "rgb": [
+        47,
+        40,
+        44
+      ],
+      "group": "pants"
+    },
+    {
+      "index": 52,
+      "name": "HIBIT_36",
+      "hex": "#302724",
+      "rgb": [
+        48,
+        39,
+        36
+      ],
+      "group": "pack"
+    },
+    {
+      "index": 53,
+      "name": "HIBIT_37",
+      "hex": "#2e1e21",
+      "rgb": [
+        46,
+        30,
+        33
+      ],
+      "group": "pants"
+    },
+    {
+      "index": 54,
+      "name": "HIBIT_38",
+      "hex": "#252e31",
+      "rgb": [
+        37,
+        46,
+        49
+      ],
+      "group": "pants"
+    },
+    {
+      "index": 55,
+      "name": "HIBIT_39",
+      "hex": "#212a2e",
+      "rgb": [
+        33,
+        42,
+        46
+      ],
+      "group": "pants"
+    },
+    {
+      "index": 56,
+      "name": "HIBIT_40",
+      "hex": "#1f272d",
+      "rgb": [
+        31,
+        39,
+        45
+      ],
+      "group": "pants"
+    },
+    {
+      "index": 57,
+      "name": "HIBIT_41",
+      "hex": "#222325",
+      "rgb": [
+        34,
+        35,
+        37
       ],
       "group": "outline"
     },
     {
-      "index": 21,
-      "name": "EYE_LIGHT",
-      "hex": "#f6f0e4",
+      "index": 58,
+      "name": "HIBIT_42",
+      "hex": "#1a2229",
       "rgb": [
-        246,
-        240,
-        228
+        26,
+        34,
+        41
       ],
-      "group": "eye"
+      "group": "pants"
     },
     {
-      "index": 22,
-      "name": "EYE_DARK",
-      "hex": "#22161e",
+      "index": 59,
+      "name": "HIBIT_43",
+      "hex": "#201c1e",
       "rgb": [
-        34,
-        22,
+        32,
+        28,
         30
       ],
-      "group": "eye"
+      "group": "outline"
     },
     {
-      "index": 23,
-      "name": "GOGGLE_LENS",
-      "hex": "#7c9cac",
+      "index": 60,
+      "name": "HIBIT_44",
+      "hex": "#151c1f",
       "rgb": [
-        124,
-        156,
-        172
+        21,
+        28,
+        31
       ],
-      "group": "goggle"
+      "group": "outline"
+    },
+    {
+      "index": 61,
+      "name": "HIBIT_45",
+      "hex": "#18171c",
+      "rgb": [
+        24,
+        23,
+        28
+      ],
+      "group": "outline"
+    },
+    {
+      "index": 62,
+      "name": "HIBIT_46",
+      "hex": "#191213",
+      "rgb": [
+        25,
+        18,
+        19
+      ],
+      "group": "outline"
+    },
+    {
+      "index": 63,
+      "name": "HIBIT_47",
+      "hex": "#0e1414",
+      "rgb": [
+        14,
+        20,
+        20
+      ],
+      "group": "outline"
     }
   ],
   "animations": {
@@ -340,7 +780,7 @@
       "footstep_frames": [],
       "facing": "SE",
       "flip_h_facing": "SW",
-      "source_video": "Woman_walking_in_place_56a602ec_1080p.mp4#f000_flashlight_idle"
+      "source_video": "Woman_walking_in_place_56a602ec_1080p.mp4#f000_hibit_idle"
     },
     "aim_front": {
       "row": 2,
@@ -351,7 +791,7 @@
       "footstep_frames": [],
       "facing": "SE",
       "flip_h_facing": "SW",
-      "source_video": "Woman_walking_in_place_56a602ec_1080p.mp4#f000_aim_pistol"
+      "source_video": "Woman_walking_in_place_56a602ec_1080p.mp4#f000_alert_stance"
     },
     "idle_back": {
       "row": 3,
@@ -362,7 +802,7 @@
       "footstep_frames": [],
       "facing": "NE",
       "flip_h_facing": "NW",
-      "source_video": "Redheaded_survivor_walking_in_place_6c207c36_1080p.mp4#f000_breathing"
+      "source_video": "Redheaded_survivor_walking_in_place_6c207c36_1080p.mp4#f000_hibit_idle"
     },
     "aim_back": {
       "row": 3,
@@ -373,17 +813,17 @@
       "footstep_frames": [],
       "facing": "NE",
       "flip_h_facing": "NW",
-      "source_video": "Redheaded_survivor_walking_in_place_6c207c36_1080p.mp4#f000_aim_ne"
+      "source_video": "Redheaded_survivor_walking_in_place_6c207c36_1080p.mp4#f000_alert_stance"
     }
   },
   "future_dedicated_slots": [
-    "videos_flow/idle_front.mp4",
-    "videos_flow/idle_back.mp4",
-    "videos_flow/aim_front.mp4",
-    "videos_flow/aim_back.mp4",
-    "videos_flow/run_front.mp4",
-    "videos_flow/run_back.mp4",
-    "videos_flow/crouch_front.mp4",
-    "videos_flow/melee_front.mp4"
+    "raw_videos/idle_front.mp4",
+    "raw_videos/idle_back.mp4",
+    "raw_videos/aim_front.mp4",
+    "raw_videos/aim_back.mp4",
+    "raw_videos/run_front.mp4",
+    "raw_videos/run_back.mp4",
+    "raw_videos/crouch_front.mp4",
+    "raw_videos/melee_front.mp4"
   ]
 }

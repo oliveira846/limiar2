@@ -205,6 +205,17 @@ Todo novo erro adicionado a este arquivo deve seguir exatamente os campos abaixo
   4. Adicionar `check_protagonist_v22_craft()` em `testes/rodar_testes.py` garantindo óculos de latão+lente, zero verde no rosto, botas marrons, zero azul na mochila e poses `aim` distintas.
 - **Prevenção:** Sempre inspecionar close-ups `8×–10×` de cabeça, tronco, costas e botas antes de aprovar sprites extraídos de vídeo e manter `check_protagonist_v22_craft()` ativo no CI/testes.
 
+### `ERR-019` — Esmagamento de sprite 1080p para `86 px` / `24` cores + rosto desenhado em código gera "pixelão blocadão" distante da referência-alvo
+- **Data:** `2026-12-08`
+- **Categoria:** `Render/PixelArt`
+- **Sintoma:** Apesar da limpeza V2.2 (`96×96`, `24` cores), a protagonista comparada lado a lado com a referência-alvo (`~151 px` de altura) ainda parecia muito blocada e simplificada, perdendo expressão facial real, mechas finas, fivelas da mochila e textura do desenho 1080p.
+- **Causa Raiz:** Em `86 px` de altura útil (`640×360`), a cabeça tem apenas ~`9×9 px` e uma paleta de 24 cores força blocos grossos; substituir o rosto por template desenhado por código também altera a identidade facial original dos vídeos 1080p.
+- **Solução:**
+  1. Subir o padrão do jogo para **V3 Hi-Bit HD (`960×540` nativo, tiles `144×72`, paredes `144×216`, protagonista `160×160` com `142 px` úteis)**.
+  2. Em `tools/extract_flow_walk.py` (V3), preservar integralmente o rosto e o traço fino do vídeo 1080p usando dilatação `fg` de 3 px antes do `LANCZOS` (zero halo azul) + paleta híbrida global fixa de `64` cores (`16` âncoras curadas de pele rosada/cachecol mostarda/olhos/contorno + `48` adaptativas `MEDIANCUT`) + 2 passadas anti-órfãos (`0.03%`).
+  3. Validar automaticamente via `check_protagonist_v3_hibit_hd()` em `testes/rodar_testes.py`.
+- **Prevenção:** Nunca reduzir personagens principais abaixo da densidade necessária para preservar a identidade facial da arte original, nem sobrepor templates manuais de pixelão sobre arte 1080p de alta fidelidade.
+
 ---
 
 ## Registro de Rodadas de Build, Testes e CI
@@ -225,6 +236,7 @@ Todo novo erro adicionado a este arquivo deve seguir exatamente os campos abaixo
 | `R10 — 2026-12-08` | Versão de teste isolada `preview/warehouse_test/` (`PG-04: 9.3/10`) + renderização real OpenGL3 | **PASSOU (`33/33` headless + frame real OpenGL3 validado)** | `ERR-016` (corrida assíncrona no PowerShell sem `Start-Process -Wait` + `default_clear_color` ajustado para `#06090f` + toast/luz solar polidos). |
 | `V2-R01 — 2026-12-08` | **Recomeço Limpo do Zero (`archive/legacy-v1`) — Fase 0: Bíblia de Arte (`preview/`)** | `54` PNGs depósito + `player_iso*` auditados (`0` semi-alfa, `0` `#000000`, `0.77%` órfãos) + `art_bible_preview.html` (`node --check` OK); `PG-V2-01` (`9.2 / 10`) | Zero erros. `src/` removido intencionalmente na `main` até aprovação da arte (`PG-V2-01 >= 9.0` + OK do criador); CI Web restrito a `paths: ['src/**']`. |
 | `V2-R02 — 2026-12-08` | **Upgrade Hi-Bit V2.1 (`96×48` full-bleed + protagonista `96×96`)** | R1 `7.7` → R2 `8.9` → **R3 `PG-V2-02` APROVADO (`9.8 / 10`)**; `16/16` em `testes/rodar_testes.py` | `ERR-017` resolvido (`0` px vazio `#070b14`, zero corte superior na porta NE, `README.md` sincronizado e protegido por testes). |
-| `V2-R03 — 2026-12-08` | **Refino Artesanal V2.2 da Protagonista (`96×96`, óculos/rosto/botas/lanterna/mira)** | **`PG-V2-03` APROVADO (`9.8 / 10`)**; `17/17` em `testes/rodar_testes.py` (`24/24` cores, `0.40%` órfãos) | `ERR-018` resolvido e travado por teste anti-regressão (`check_protagonist_v22_craft`); origem da lanterna 2.5D alinhada à lente na mão. |
+| `V2-R03 — 2026-12-08` | **Refino Artesanal V2.2 da Protagonista (`96×96`, óculos/rosto/botas/lanterna/mira)** | **`PG-V2-03` APROVADO (`9.8 / 10`)**; `17/17` em `testes/rodar_testes.py` (`24/24` cores, `0.40%` órfãos) | `ERR-018` resolvido; criador decidiu subir resolução/paleta para Caminho 2 (V3 Hi-Bit HD). |
+| `V3-R01 — 2026-12-08` | **Upgrade V3 Hi-Bit HD (`960×540`, `144×72`, protagonista `160×160` / `64` cores fixas)** | **`PG-V3-01` APROVADO (`9.8 / 10`)**; `18/18` em `testes/rodar_testes.py` (`62/64` cores, `0.03%` órfãos, `0` halo azul) | `ERR-019` resolvido e travado por `check_protagonist_v3_hibit_hd`; `DOM IDs` do preview HTML auditados automaticamente. |
 
-*(Adicione novos blocos `ERR-019`... acima desta tabela sempre que surgir um defeito real durante o desenvolvimento ou CI.)*
+*(Adicione novos blocos `ERR-020`... acima desta tabela sempre que surgir um defeito real durante o desenvolvimento ou CI.)*

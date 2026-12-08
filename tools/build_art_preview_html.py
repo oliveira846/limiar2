@@ -65,7 +65,7 @@ def main() -> None:
 <head>
 <meta charset="UTF-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-<title>Limiar 2 (V2) — Estúdio Interativo de Direção de Arte 640×360</title>
+<title>Limiar 2 (V3 Hi-Bit HD) — Estúdio Interativo de Direção de Arte 960×540</title>
 <style>
   :root {{
     --bg: #080c14;
@@ -313,8 +313,8 @@ def main() -> None:
   }}
   .mini-frame canvas {{
     image-rendering: pixelated;
-    width: 192px;
-    height: 192px;
+    width: 240px;
+    height: 240px;
     background: #080d17;
     border: 1px solid #1f2b42;
   }}
@@ -342,12 +342,12 @@ def main() -> None:
 <body>
 <header>
   <div class="brand">
-    <h1>LIMIAR 2 — Bíblia de Arte V2 (Fase 0: Arte Primeiro)</h1>
-    <p>Depósito Industrial Abandonado • Escuridão Densa + Lanterna 2.5D + Pontos de Luz Raros (Eastward × Enigma do Medo × Resident Evil)</p>
+    <h1>LIMIAR 2 — Bíblia de Arte V3 Hi-Bit HD (Fase 0: Arte Primeiro)</h1>
+    <p>Depósito Industrial Abandonado • Escuridão Densa + Lanterna 2.5D + Pontos de Luz Raros (Hi-Bit HD 960×540)</p>
   </div>
   <div class="badges">
-    <span class="badge">640×360 Full-Bleed 1:1</span>
-    <span class="badge">Hi-Bit 96×48 • Protag 96×96</span>
+    <span class="badge">960×540 Full-Bleed 1:1</span>
+    <span class="badge">Hi-Bit HD 144×72 • Protag 160×160 (64c)</span>
     <span class="badge">Alfa 0/255 • 0 Preto Puro</span>
     <span class="badge warn">Fase 0 — Arte Primeiro</span>
   </div>
@@ -355,8 +355,8 @@ def main() -> None:
 
 <nav class="tabs" role="tablist">
   <button class="active" data-tab="diorama">1. Diorama Interativo 2.5D (Lanterna)</button>
-  <button data-tab="protagonist">2. Protagonista Ruiva (96×96 • 3×)</button>
-  <button data-tab="tileset">3. Tileset 96×48, Props &amp; Paleta Mestre</button>
+  <button data-tab="protagonist">2. Protagonista Ruiva (160×160 • 64c)</button>
+  <button data-tab="tileset">3. Tileset 144×72, Props &amp; Paleta Mestre</button>
   <button data-tab="compare">4. Conceito-Alvo × Pixels Reais 1:1</button>
 </nav>
 
@@ -364,7 +364,7 @@ def main() -> None:
   <!-- TAB 1: DIORAMA INTERATIVO -->
   <section id="tab-diorama" class="tab-panel active">
     <div class="stage-wrap">
-      <canvas id="dioramaCanvas" class="pixel" width="640" height="360"></canvas>
+      <canvas id="dioramaCanvas" class="pixel" width="960" height="540"></canvas>
       <div class="controls-bar">
         <div class="ctrl-group">
           <span>Modo:</span>
@@ -398,7 +398,7 @@ def main() -> None:
       </div>
       <div class="hint">
         Mova o mouse (ou toque) sobre o depósito para varrer o <strong>cone nítido da lanterna quente sobre o Normal Map 2.5D real</strong>.
-        Enquadramento próximo <em>full-bleed</em> (sem vazio preto) com protagonista Hi-Bit 96×96 em Y-Sort real.
+        Enquadramento próximo <em>full-bleed</em> 960×540 com protagonista Hi-Bit HD 160×160 (150 px úteis, 64 cores fixas) em Y-Sort real.
       </div>
     </div>
   </section>
@@ -406,8 +406,8 @@ def main() -> None:
   <!-- TAB 2: PROTAGONISTA -->
   <section id="tab-protagonist" class="tab-panel">
     <div class="card">
-      <h2>Protagonista Ruiva — Google Flow → Hi-Bit Pixel Art 96×96 (24/24 Cores Curadas — V2.2 Artesanal)</h2>
-      <p>Altura útil 86 px (escala 1:1 para tiles 96×48), óculos vintage de latão dourado com lentes azul-gelo, rosto/olhos expressivos, botas marrons de combate, jaqueta/mochila sem manchas azuis, poses reais com lanterna tática e mira, pivô fixo (48, 91), passos [1, 5], taxa de órfãos ~0.40% e Normal Map 2.5D unitário.</p>
+      <h2>Protagonista Ruiva — Google Flow → Hi-Bit HD 160×160 (Paleta Global Fixa de 64 Cores — V3)</h2>
+      <p>Altura útil 142 px (célula 160×160 com fidelidade total ao rosto, óculos, mechas, mochila e botas do vídeo 1080p), zero halo azul, pivô fixo (80, 155), passos [1, 5], taxa de órfãos ~0.03% e Normal Map 2.5D unitário.</p>
       <div class="controls-bar" style="max-width:none; margin-bottom:10px;">
         <div class="ctrl-group">
           <button class="ctrl-btn on" data-panim="walk_front">walk_front (8f)</button>
@@ -425,20 +425,20 @@ def main() -> None:
       </div>
       <div class="inspector-canvas-row">
         <div class="mini-frame">
-          <canvas id="cProtagLit" width="96" height="96"></canvas>
-          <span>No Escuro + Lanterna 2.5D (2×)</span>
+          <canvas id="cProtagLit" width="160" height="160"></canvas>
+          <span>No Escuro + Lanterna 2.5D (1.5×)</span>
         </div>
         <div class="mini-frame">
-          <canvas id="cProtagDiff" width="96" height="96"></canvas>
-          <span>Difuso Aseprite Hi-Bit (2×)</span>
+          <canvas id="cProtagDiff" width="160" height="160"></canvas>
+          <span>Difuso Hi-Bit HD 64c (1.5×)</span>
         </div>
         <div class="mini-frame">
-          <canvas id="cProtagNorm" width="96" height="96"></canvas>
-          <span>Normal Map 2.5D (2×)</span>
+          <canvas id="cProtagNorm" width="160" height="160"></canvas>
+          <span>Normal Map 2.5D (1.5×)</span>
         </div>
       </div>
       <img id="imgProtagSheet" class="pixel-img" alt="Folha de inspeção da protagonista" style="margin-top:12px;" />
-      <h2 style="margin-top:14px;">Paleta da Protagonista (24 Cores — Clique para copiar Hex)</h2>
+      <h2 style="margin-top:14px;">Paleta Global Fixa da Protagonista (64 Cores — Clique para copiar Hex)</h2>
       <div id="protagSwatches" class="swatches"></div>
     </div>
   </section>
@@ -446,7 +446,7 @@ def main() -> None:
   <!-- TAB 3: TILESET & PALETA -->
   <section id="tab-tileset" class="tab-panel">
     <div class="card">
-      <h2>Atlas Hi-Bit de Tiles (96×48), Paredes (96×144) e Props 3D Isométricos</h2>
+      <h2>Atlas Hi-Bit HD de Tiles (144×72), Paredes (144×216) e Props 3D Isométricos</h2>
       <p>23 pares Diffuse + Normal Map (*_n.png) + 4 camadas emissivas (luar na janela, LED do disjuntor, trava da porta e luminária de bancada). Auditoria: 0 pixels semitransparentes, 0 preto puro #000000.</p>
       <img id="imgAtlas" class="pixel-img" alt="Atlas completo do depósito" />
     </div>
@@ -462,13 +462,13 @@ def main() -> None:
     <div class="grid-2">
       <div class="card">
         <h2>Conceito-Alvo de Direção de Arte (Mood Benchmark)</h2>
-        <p>Referência estética travada: enquadramento próximo, escuridão densa índigo-ardósia, luar frio pela janela gradeada, LED vermelho no disjuntor, cone nítido de lanterna e acabamento Eastward.</p>
+        <p>Referência estética travada: enquadramento próximo, escuridão densa índigo-ardósia, luar frio pela janela gradeada, LED vermelho no disjuntor, cone nítido de lanterna e acabamento Hi-Bit HD.</p>
         <img id="imgConcept" class="concept-img" alt="Conceito visual do depósito" />
       </div>
       <div class="card">
-        <h2>Pixels Reais 1:1 Hi-Bit (640×360 • Tiles 96×48 + Protag 96×96)</h2>
-        <p>Render real montado exclusivamente com os tiles 96×48, paredes 96×144, props 3D Hi-Bit e protagonista 96×96 extraída de raw_videos/.</p>
-        <img id="imgReal11" class="pixel-img" alt="Render real 640x360" />
+        <h2>Pixels Reais 1:1 Hi-Bit HD (960×540 • Tiles 144×72 + Protag 160×160)</h2>
+        <p>Render real montado exclusivamente com os tiles 144×72, paredes 144×216, props 3D Hi-Bit HD e protagonista 160×160 (64 cores fixas) extraída de raw_videos/.</p>
+        <img id="imgReal11" class="pixel-img" alt="Render real 960x540" />
       </div>
     </div>
   </section>
@@ -479,12 +479,12 @@ def main() -> None:
 <script>
 const ART = {json.dumps(payload, ensure_ascii=False)};
 
-const W = 640, H = 360;
+const W = 960, H = 540;
 let renderMode = "dark";
 let lightFlags = {{ flashlight: true, moon: true, led: true, lamp: true }};
 let ambientPct = 15;
 let currentAnim = "idle_front";
-let mouseX = 455, mouseY = 298;
+let mouseX = 682, mouseY = 447;
 let timeSec = 0;
 
 // Inspector state
@@ -536,11 +536,11 @@ function extractData(im) {{
   return ctx.getImageData(0, 0, im.width, im.height);
 }}
 
-// Poeira flutuante deterministica
-const DUST = Array.from({{ length: 42 }}, (_, i) => ({{
-  x: 60 + ((i * 73) % 520),
-  y: 45 + ((i * 47) % 270),
-  sp: 4 + (i % 5) * 2.2,
+// Poeira flutuante deterministica em 960x540
+const DUST = Array.from({{ length: 50 }}, (_, i) => ({{
+  x: 90 + ((i * 109) % 780),
+  y: 68 + ((i * 71) % 405),
+  sp: 5 + (i % 5) * 2.8,
   ph: i * 1.37
 }}));
 
@@ -605,10 +605,10 @@ async function boot() {{
     compD.set(bgD);
     compN.set(bgN);
 
-    // Sombra eliptica sob as botas da protagonista
-    for (let dy = -7; dy <= 7; dy++) {{
-      for (let dx = -15; dx <= 15; dx++) {{
-        if ((dx * dx) / 225 + (dy * dy) / 49 <= 1.0) {{
+    // Sombra eliptica sob as botas da protagonista 160x160
+    for (let dy = -11; dy <= 11; dy++) {{
+      for (let dx = -24; dx <= 24; dx++) {{
+        if ((dx * dx) / 576 + (dy * dy) / 121 <= 1.0) {{
           const sx = feet[0] + dx, sy = feet[1] + dy;
           if (sx >= 0 && sx < W && sy >= 0 && sy < H) {{
             const idx = (sy * W + sx) * 4;
@@ -620,7 +620,7 @@ async function boot() {{
       }}
     }}
 
-    // Blit protagonista Hi-Bit 96x96 animada (flip_h automatico conforme lado da mira!)
+    // Blit protagonista Hi-Bit HD 160x160 animada (flip_h automatico conforme lado da mira!)
     const cfg = ART.playerAnims[animName] || ART.playerAnims.idle_front;
     const col = cfg.start_col + (frameIdx % cfg.frames);
     const row = cfg.row;
@@ -688,13 +688,9 @@ async function boot() {{
     const ambG = ambScale * 1.30;
     const ambB = ambScale * 1.96;
 
-    // Origem do cone alinhada exatamente a lente da lanterna / modulo sob o cano da pose atual!
-    let flOffX = 26, flOffY = -39;
-    if (currentAnim === "aim_front") {{ flOffX = 26; flOffY = -50; }}
-    else if (currentAnim === "aim_back") {{ flOffX = 25; flOffY = -58; }}
-    else if (currentAnim === "walk_front" || currentAnim === "walk_back" || currentAnim === "idle_back") {{ flOffX = 14; flOffY = -40; }}
-    const flX = feet[0] + (flipH ? -flOffX : flOffX);
-    const flY = feet[1] + flOffY;
+    // Origem do cone na mao dianteira da protagonista 160x160 (960x540)
+    const flX = feet[0] + (flipH ? -22 : 22);
+    const flY = feet[1] - 66;
     const adx = mouseX - flX;
     const ady = mouseY - flY;
     const alen = Math.hypot(adx, ady) || 1;
@@ -704,21 +700,20 @@ async function boot() {{
     const lampFlicker = 0.90 + 0.10 * Math.sin(t * 9.5) * Math.cos(t * 23.0);
     const ledPulse = 0.74 + 0.26 * Math.sin(t * 2.8);
 
-    const wx = winPos[0] + 36, wy = winPos[1] + 40;
-    const bx = brkPos[0] + 2, by = brkPos[1] + 2;
-    const lx = lampPos[0], ly = lampPos[1] + 10;
-    const dxD = doorPos[0] - 16, dyD = doorPos[1] + 8;
+    const wx = winPos[0] + 54, wy = winPos[1] + 60;
+    const bx = brkPos[0] + 3, by = brkPos[1] + 3;
+    const lx = lampPos[0], ly = lampPos[1] + 15;
+    const dxD = doorPos[0] - 24, dyD = doorPos[1] + 12;
 
     for (let y = 0; y < H; y++) {{
       const vny = (y - H * 0.5) / (H * 0.60);
       for (let x = 0; x < W; x++) {{
         const i = (y * W + x) * 4;
-        // Emissivos puros unshaded com deteccao por ancora real
         if (emD[i + 3] === 255) {{
-          const isWin = Math.abs(x - winPos[0]) < 36 && Math.abs(y - winPos[1]) < 38;
-          const isLed = Math.abs(x - brkPos[0]) < 24 && Math.abs(y - brkPos[1]) < 24;
-          const isLamp = (Math.abs(x - lampPos[0]) < 28 && Math.abs(y - lampPos[1]) < 28)
-                      || (Math.abs(x - doorPos[0]) < 36 && Math.abs(y - doorPos[1]) < 36);
+          const isWin = Math.abs(x - winPos[0]) < 54 && Math.abs(y - winPos[1]) < 57;
+          const isLed = Math.abs(x - brkPos[0]) < 36 && Math.abs(y - brkPos[1]) < 36;
+          const isLamp = (Math.abs(x - lampPos[0]) < 42 && Math.abs(y - lampPos[1]) < 42)
+                      || (Math.abs(x - doorPos[0]) < 54 && Math.abs(y - doorPos[1]) < 54);
           let keep = true;
           if (isWin && !lightFlags.moon) keep = false;
           if (isLed && !lightFlags.led) keep = false;
@@ -740,30 +735,29 @@ async function boot() {{
         let lr = ambR, lg = ambG, lb = ambB;
         let volR = 0, volG = 0, volB = 0;
 
-        // 1. Cone NITIDO da Lanterna Quente
+        // 1. Cone NITIDO da Lanterna Quente (960x540)
         if (lightFlags.flashlight) {{
           const vx = x - flX, vy = y - flY;
           const d2 = vx * vx + vy * vy;
-          if (d2 < 310 * 310) {{
+          if (d2 < 465 * 465) {{
             const dist = Math.sqrt(d2) + 0.001;
             const cosA = (vx * ax + vy * ay) / dist;
             let cone = (cosA - 0.85) / 0.08;
             if (cone > 0) {{
               if (cone > 1) cone = 1;
-              const att = Math.max(0, 1 - dist / 310);
+              const att = Math.max(0, 1 - dist / 465);
               const cAtt = att * Math.pow(att, 0.15) * cone * 1.52;
-              const d3 = Math.sqrt(d2 + 58 * 58);
-              let ndl = (-nx * vx - ny * vy + nz * 58) / d3;
+              const d3 = Math.sqrt(d2 + 87 * 87);
+              let ndl = (-nx * vx - ny * vy + nz * 87) / d3;
               if (ndl < 0.22) ndl = 0.22;
               const f = cAtt * (0.36 + 0.64 * ndl);
               lr += f * 1.08; lg += f * 0.80; lb += f * 0.44;
-              const vol = Math.max(0, 1 - dist / 260) * cone * cone * 0.15;
+              const vol = Math.max(0, 1 - dist / 390) * cone * cone * 0.15;
               volR += vol * 255; volG += vol * 184; volB += vol * 88;
             }}
-            // Spill proximo para rosto/oculos/roupa nitidos no escuro
-            if (dist < 88) {{
-              const sp = (1 - dist / 88);
-              const sp2 = sp * sp * 0.72;
+            if (dist < 145) {{
+              const sp = (1 - dist / 145);
+              const sp2 = sp * sp * 0.78;
               lr += sp2 * 1.06; lg += sp2 * 0.80; lb += sp2 * 0.46;
             }}
           }}
@@ -773,23 +767,23 @@ async function boot() {{
         if (lightFlags.moon) {{
           const dx = wx - x, dy = wy - y;
           const d2 = dx * dx + dy * dy;
-          if (d2 < 195 * 195) {{
+          if (d2 < 292 * 292) {{
             const dist = Math.sqrt(d2);
-            const att = (1 - dist / 195);
+            const att = (1 - dist / 292);
             const a2 = att * Math.sqrt(att) * 0.68;
-            const d3 = Math.sqrt(d2 + 62 * 62);
-            let ndl = (nx * dx + ny * dy + nz * 62) / d3;
+            const d3 = Math.sqrt(d2 + 93 * 93);
+            let ndl = (nx * dx + ny * dy + nz * 93) / d3;
             if (ndl < 0.18) ndl = 0.18;
             const c = a2 * (0.34 + 0.66 * ndl);
             lr += c * 0.50; lg += c * 0.74; lb += c * 1.00;
           }}
           const mvx = x - winPos[0], mvy = y - winPos[1];
           const md2 = mvx * mvx + mvy * mvy;
-          if (md2 < 170 * 170) {{
+          if (md2 < 255 * 255) {{
             const md = Math.sqrt(md2) + 0.001;
             const mc = (mvx * 0.72 + mvy * 0.69) / md;
             if (mc > 0.88) {{
-              const mb = Math.min(1, (mc - 0.88) / 0.10) * (1 - md / 170) * 0.12;
+              const mb = Math.min(1, (mc - 0.88) / 0.10) * (1 - md / 255) * 0.12;
               volR += mb * 158; volG += mb * 208; volB += mb * 255;
             }}
           }}
@@ -799,9 +793,9 @@ async function boot() {{
         if (lightFlags.led) {{
           const dx = bx - x, dy = by - y;
           const d2 = dx * dx + dy * dy;
-          if (d2 < 68 * 68) {{
+          if (d2 < 102 * 102) {{
             const dist = Math.sqrt(d2);
-            const att = (1 - dist / 68);
+            const att = (1 - dist / 102);
             const c = att * att * 0.78 * ledPulse;
             lr += c * 1.00; lg += c * 0.18; lb += c * 0.22;
           }}
@@ -811,19 +805,19 @@ async function boot() {{
         if (lightFlags.lamp) {{
           const dx = lx - x, dy = ly - y;
           const d2 = dx * dx + dy * dy;
-          if (d2 < 132 * 132) {{
+          if (d2 < 198 * 198) {{
             const dist = Math.sqrt(d2);
-            const att = (1 - dist / 132);
-            const d3 = Math.sqrt(d2 + 36 * 36);
-            let ndl = (nx * dx + ny * dy + nz * 36) / d3;
+            const att = (1 - dist / 198);
+            const d3 = Math.sqrt(d2 + 54 * 54);
+            let ndl = (nx * dx + ny * dy + nz * 54) / d3;
             if (ndl < 0.18) ndl = 0.18;
             const c = att * Math.sqrt(att) * (0.34 + 0.66 * ndl) * 0.82 * lampFlicker;
             lr += c * 1.00; lg += c * 0.68; lb += c * 0.30;
           }}
           const ddx = dxD - x, ddy = dyD - y;
           const dd2 = ddx * ddx + ddy * ddy;
-          if (dd2 < 46 * 46) {{
-            const att = (1 - Math.sqrt(dd2) / 46);
+          if (dd2 < 69 * 69) {{
+            const att = (1 - Math.sqrt(dd2) / 69);
             const c = att * att * 0.38;
             lr += c * 0.98; lg += c * 0.66; lb += c * 0.26;
           }}
@@ -852,12 +846,12 @@ async function boot() {{
       if (lightFlags.flashlight) {{
         const vx = px - flX, vy = py - flY;
         const dist = Math.hypot(vx, vy) + 0.001;
-        if (dist < 250 && (vx * ax + vy * ay) / dist > 0.88) litDust = true;
+        if (dist < 375 && (vx * ax + vy * ay) / dist > 0.88) litDust = true;
       }}
       if (lightFlags.moon) {{
         const mvx = px - winPos[0], mvy = py - winPos[1];
         const md = Math.hypot(mvx, mvy) + 0.001;
-        if (md < 160 && (mvx * 0.72 + mvy * 0.69) / md > 0.90) litDust = true;
+        if (md < 240 && (mvx * 0.72 + mvy * 0.69) / md > 0.90) litDust = true;
       }}
       if (litDust) {{
         const i = (py * W + px) * 4;

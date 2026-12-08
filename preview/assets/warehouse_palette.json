@@ -1,44 +1,44 @@
 {
-  "version": "2.1.0-hibit-sharp",
-  "style": "Hi-Bit Pixel Art Nitido (Eastward x Enigma do Medo x Resident Evil)",
+  "version": "3.0.0-hibit-hd",
+  "style": "Hi-Bit HD Pixel Art (960x540 — Eastward x Enigma do Medo x Resident Evil)",
   "resolution": [
-    640,
-    360
+    960,
+    540
   ],
   "tile_iso_size": [
-    96,
-    48
+    144,
+    72
   ],
   "protagonist_cell_size": [
-    96,
-    96
+    160,
+    160
   ],
   "camera_framing": "full-bleed close-up (zero vazio preto ao redor do deposito)",
   "lighting_mood": "Escuridao densa nitida + cone marcado de lanterna quente + pontos de luz raros",
   "anchors": {
     "breaker": [
-      254,
-      44
+      381,
+      66
     ],
     "window": [
-      204,
-      62
+      306,
+      93
     ],
     "door": [
-      469,
-      60
+      704,
+      90
     ],
     "player_feet": [
-      309,
-      200
+      463,
+      300
     ],
     "player": [
-      309,
-      156
+      463,
+      228
     ],
     "lamp": [
-      485,
-      157
+      728,
+      235
     ]
   },
   "audit": {

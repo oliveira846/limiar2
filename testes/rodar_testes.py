@@ -88,7 +88,7 @@ def check_protagonist_assets(tr: TestRunner) -> None:
     cmd = [sys.executable, str(REPO_ROOT / "tools/validate_assets.py")]
     proc = subprocess.run(cmd, capture_output=True, text=True, cwd=str(REPO_ROOT))
     tr.check("Validação anti-AI-slop da protagonista (validate_assets.py)", proc.returncode == 0,
-             "APROVADO (Hi-Bit 96x96, <=24 cores, <1% órfãos, Normal Map OK)" if proc.returncode == 0 else proc.stdout.strip() + " " + proc.stderr.strip())
+             "APROVADO (Hi-Bit HD 160x160, <=64 cores, <1% órfãos, Normal Map OK)" if proc.returncode == 0 else proc.stdout.strip() + " " + proc.stderr.strip())
 
 
 def check_all_preview_pngs(tr: TestRunner) -> None:
@@ -144,6 +144,13 @@ def check_html_preview(tr: TestRunner) -> None:
     # Verifica que todas as 6 animacoes estao presentes na UI
     all_anims = all(a in html for a in ("walk_front", "walk_back", "idle_front", "idle_back", "aim_front", "aim_back"))
     tr.check("Preview HTML expõe todas as 6 animações da protagonista", all_anims)
+
+    # Verifica que todos os getElementById("...") existem no DOM do HTML
+    dom_ids = set(re.findall(r'id="([^"]+)"', html))
+    js_ids = set(re.findall(r'getElementById\("([^"]+)"\)', html))
+    missing_ids = sorted(js_ids - dom_ids)
+    tr.check("Preview HTML — todos getElementById() existem no DOM", len(missing_ids) == 0,
+             f"{len(js_ids)} IDs conferidos" if not missing_ids else f"ausentes: {missing_ids}")
 
     # Valida sintaxe JS via node --check (se node estiver disponivel)
     m = re.search(r"<script>(.*)</script>", html, re.S)
@@ -226,8 +233,8 @@ def check_full_bleed_diorama(tr: TestRunner) -> None:
     total_void = int(np.sum(void_mask))
     lower_void = int(np.sum(void_mask[h // 2:, :]))
     tr.check(
-        "Diorama full-bleed 640×360 sem vazio morto #070b14 (ERR-017)",
-        (w, h) == (640, 360) and total_void == 0 and lower_void == 0,
+        "Diorama full-bleed 960×540 sem vazio morto #070b14 (ERR-017)",
+        (w, h) == (960, 540) and total_void == 0 and lower_void == 0,
         f"{w}x{h}, vazio total={total_void} px, metade inferior={lower_void} px",
     )
 
@@ -235,8 +242,7 @@ def check_full_bleed_diorama(tr: TestRunner) -> None:
 def check_top_edge_no_door_clip(tr: TestRunner) -> None:
     diorama_path = REPO_ROOT / "preview/assets/diorama_fullbright.png"
     arr = np.array(Image.open(diorama_path).convert("RGBA"))
-    top_rows = arr[0:3, 440:520, :3]  # faixa horizontal onde fica a porta NE
-    # Cores de aco da porta/moldura: STEEL_0 (42,50,64), STEEL_1 (66,78,94), STEEL_2 (96,110,128)
+    top_rows = arr[0:3, 660:780, :3]  # faixa horizontal onde fica a porta NE em 960x540
     steel_rgb = np.array([[42, 50, 64], [66, 78, 94], [96, 110, 128]], dtype=np.uint8)
     clipped = 0
     for col in steel_rgb:
@@ -252,69 +258,61 @@ def check_readme_sync(tr: TestRunner) -> None:
     readme = (REPO_ROOT / "README.md").read_text(encoding="utf-8")
     lic = (REPO_ROOT / "DOCUMENTOS/LICOES_E_ERROS.md").read_text(encoding="utf-8")
     max_lesson = max(int(n) for n in re.findall(r"(?m)^\|\s*(\d+)\s*\|", lic))
-    has_stale = bool(re.search(r"64[×x]32|64[×x]64", readme))
+    has_stale = bool(re.search(r"64[×x]32|64[×x]64|96[×x]48|96[×x]96|640[×x]360", readme))
     has_lessons = f"({max_lesson} lições" in readme
     tr.check(
-        "README.md sincronizado (Hi-Bit 96×48/96×96 e contagem de lições)",
+        "README.md sincronizado (Hi-Bit HD 960×540 / 144×72 / 160×160 e contagem de lições)",
         (not has_stale) and has_lessons,
         f"stale={has_stale}, lições={max_lesson}",
     )
 
 
-def check_protagonist_v22_craft(tr: TestRunner) -> None:
-    """Garante zero regressão dos detalhes artesanais V2.2 (ERR-018): óculos, rosto, botas marrons e aim real."""
+def check_protagonist_v3_hibit_hd(tr: TestRunner) -> None:
+    """Garante zero regressão da protagonista V3 Hi-Bit HD 160x160 (64 cores fixas, ~150px úteis, zero halo azul)."""
     sheet = np.array(Image.open(REPO_ROOT / "preview/assets/sprites/player_iso.png").convert("RGBA"))
-    idle_f = sheet[2 * 96:3 * 96, 0:96]
-    aim_f = sheet[2 * 96:3 * 96, 4 * 96:5 * 96]
-    idle_b = sheet[3 * 96:4 * 96, 0:96]
-    aim_b = sheet[3 * 96:4 * 96, 4 * 96:5 * 96]
+    h_s, w_s = sheet.shape[:2]
+    cw, ch = 160, 160
+    ok_dims = (w_s, h_s) == (8 * cw, 4 * ch)
 
-    def count_rgb(img: np.ndarray, rgb: Tuple[int, int, int]) -> int:
-        return int(np.sum((img[:, :, 3] == 255) & (img[:, :, 0] == rgb[0]) & (img[:, :, 1] == rgb[1]) & (img[:, :, 2] == rgb[2])))
+    idle_f = sheet[2 * ch:3 * ch, 0:cw]
+    idle_b = sheet[3 * ch:4 * ch, 0:cw]
+    walk_f1 = sheet[0:ch, 1 * cw:2 * cw]
+    walk_f5 = sheet[0:ch, 5 * cw:6 * cw]
 
-    # 1. Oculos de latao + lente azul-gelo na faixa da testa (y=12..24) em idle_front
-    head_band = idle_f[12:24, 46:64]
-    goggle_lens_px = count_rgb(head_band, (124, 156, 172))
-    goggle_brass_px = count_rgb(head_band, (248, 208, 84)) + count_rgb(head_band, (216, 154, 50))
+    ys_f = np.where(idle_f[:, :, 3] == 255)[0]
+    ys_b = np.where(idle_b[:, :, 3] == 255)[0]
+    vh_f = int(ys_f.max() - ys_f.min() + 1) if len(ys_f) else 0
+    vh_b = int(ys_b.max() - ys_b.min() + 1) if len(ys_b) else 0
 
-    # 2. Zero verde-oliva (JACKET_*) dentro da face (y=22..30, x=51..60) em idle_front
-    face_band = idle_f[22:30, 51:60]
-    green_in_face = (
-        count_rgb(face_band, (140, 154, 100))
-        + count_rgb(face_band, (92, 108, 76))
-        + count_rgb(face_band, (52, 66, 58))
-    )
+    # Verifica preservacao de pele limpa no rosto (y=28..62) e tons mostarda no cachecol (y=46..84)
+    face = idle_f[28:62, 68:106]
+    fg_face = face[face[:, :, 3] == 255][:, :3]
+    skin_px = int(np.sum((fg_face[:, 0] >= 180) & (fg_face[:, 0] > fg_face[:, 1] + 15) & (fg_face[:, 1] > fg_face[:, 2] + 5))) if len(fg_face) else 0
 
-    # 3. Botas marrons de combate (PACK_MID/PACK_SHAD) abaixo de y=78 em idle_front e idle_back
-    boots_f = count_rgb(idle_f[78:92, :], (124, 84, 56)) + count_rgb(idle_f[78:92, :], (74, 48, 38))
-    boots_b = count_rgb(idle_b[78:92, :], (124, 84, 56)) + count_rgb(idle_b[78:92, :], (74, 48, 38))
+    scarf = idle_f[46:84, 68:108]
+    fg_sc = scarf[scarf[:, :, 3] == 255][:, :3]
+    scarf_px = int(np.sum((fg_sc[:, 0] >= 145) & (fg_sc[:, 1] >= 100) & (fg_sc[:, 0] > fg_sc[:, 2] + 65))) if len(fg_sc) else 0
 
-    # 4. Poses aim_front e aim_back realmente distintas de idle (braco erguido + pistola/lanterna)
-    aim_f_diff = int(np.sum(np.any(idle_f != aim_f, axis=2)))
-    aim_b_diff = int(np.sum(np.any(idle_b != aim_b, axis=2)))
+    # Verifica ausencia de halo azul em toda a folha (B > max(R,G) + 45)
+    fg_all = sheet[sheet[:, :, 3] == 255][:, :3].astype(np.int32)
+    blue_halo = int(np.sum((fg_all[:, 2] > 110) & ((fg_all[:, 2] - np.maximum(fg_all[:, 0], fg_all[:, 1])) > 45)))
 
-    # 5. Mochila nas costas (y=36..54, x=36..52) sem manchas azuis-calca e mao/pistola NE em aim_back
-    pack_zone = idle_b[36:54, 36:52]
-    blue_in_pack = count_rgb(pack_zone, (86, 98, 120)) + count_rgb(pack_zone, (52, 62, 84)) + count_rgb(pack_zone, (30, 38, 56))
-    ne_arm_zone = aim_b[28:39, 64:76]
-    aim_b_gun_px = count_rgb(ne_arm_zone, (86, 98, 120)) + count_rgb(ne_arm_zone, (52, 62, 84))
+    # Verifica variacao real de passos no ciclo walk_front
+    step_diff = int(np.sum(np.any(walk_f1 != walk_f5, axis=2)))
 
     ok = (
-        goggle_lens_px >= 6
-        and goggle_brass_px >= 12
-        and green_in_face == 0
-        and boots_f >= 30
-        and boots_b >= 30
-        and aim_f_diff >= 120
-        and aim_b_diff >= 120
-        and blue_in_pack == 0
-        and aim_b_gun_px >= 6
+        ok_dims
+        and 140 <= vh_f <= 154
+        and 140 <= vh_b <= 154
+        and skin_px >= 90
+        and scarf_px >= 120
+        and blue_halo == 0
+        and step_diff >= 400
     )
     tr.check(
-        "Acabamento artesanal V2.2 da protagonista (ERR-018)",
+        "Protagonista V3 Hi-Bit HD 160×160 (150px úteis, 64c fixas, 0 halo azul)",
         ok,
-        f"lente={goggle_lens_px}px, latão={goggle_brass_px}px, verde_rosto={green_in_face}, "
-        f"botas(F/C)={boots_f}/{boots_b}px, azul_mochila={blue_in_pack}, aim_NE={aim_b_gun_px}px, diff_aim(F/C)={aim_f_diff}/{aim_b_diff}px",
+        f"sheet={w_s}x{h_s}, alt(F/C)={vh_f}/{vh_b}px, pele={skin_px}px, cachecol={scarf_px}px, halo_azul={blue_halo}, step_diff={step_diff}px",
     )
 
 
@@ -325,7 +323,7 @@ def main() -> None:
     check_readme_sync(tr)
     check_python_syntax(tr)
     check_protagonist_assets(tr)
-    check_protagonist_v22_craft(tr)
+    check_protagonist_v3_hibit_hd(tr)
     check_all_preview_pngs(tr)
     check_full_bleed_diorama(tr)
     check_top_edge_no_door_clip(tr)

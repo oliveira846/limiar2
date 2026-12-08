@@ -4,7 +4,7 @@
 > **Código em `src/`:** Intencionalmente ausente até a aprovação visual da Bíblia de Arte pelo criador + **Preview Gate `>= 9.0`**.  
 > **Backup Histórico:** Versão anterior preservada integralmente na tag Git `archive/legacy-v1`.  
 > **Engine Alvo:** Godot `4.4.1-stable` (`GL Compatibility`, Web Single-Threaded).  
-> **Resolução Nativa:** `640×360` (16:9 pixel-perfect *full-bleed* próximo, filtro `Nearest`, tiles isométricos Hi-Bit `96×48`, protagonista `96×96`).  
+> **Resolução Nativa:** `960×540` (16:9 pixel-perfect *full-bleed* próximo, divisor `2×` de 1080p, filtro `Nearest`, tiles isométricos Hi-Bit HD `144×72`, paredes `144×216`, protagonista `160×160` / `64` cores fixas).  
 > **Repositório:** `https://github.com/oliveira846/limiar2`
 
 ---
@@ -35,8 +35,8 @@
 ## 3. Especificações Técnicas Travadas (Godot 4.4.1 & Multiplataforma)
 
 ### 3.1. Display e Pixel Art (`project.godot` futuro em `src/`)
-- **Viewport Base:** `640 × 360`, `stretch/mode = "viewport"`, `stretch/aspect = "keep"`.
-- **Projeção Isométrica `2:1`:** Tiles Hi-Bit `96 × 48 px` (`iso_x = (gx - gy) * 48.0`, `iso_y = (gx + gy) * 24.0`), `Y-sort` estrito com pivôs alinhados à base de contato com o piso.
+- **Viewport Base:** `960 × 540`, `stretch/mode = "viewport"`, `stretch/aspect = "keep"`.
+- **Projeção Isométrica `2:1`:** Tiles Hi-Bit HD `144 × 72 px` (`iso_x = (gx - gy) * 72.0`, `iso_y = (gx + gy) * 36.0`), `Y-sort` estrito com pivôs alinhados à base de contato com o piso.
 - **Filtro Global:** `Nearest` (`default_texture_filter = 0`), `snap_2d_transforms_to_pixel = true`, `snap_2d_vertices_to_pixel = true`.
 - **Fundo de Viewport:** `#070b14` (`Color(0.0275, 0.0431, 0.0784, 1)`).
 - **Alfa dos Sprites/Tiles:** Estritamente binário (`0` ou `255`). Normal Maps (`*_n.png`) com `CanvasTexture` e `PointLight2D.height > 0`.
