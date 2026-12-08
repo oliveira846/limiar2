@@ -200,5 +200,6 @@ Todo novo erro adicionado a este arquivo deve seguir exatamente os campos abaixo
 | `R08 — 2026-12-08` | CI GitHub Pages (`deploy-web.yml`) | **VERDE (`run 48034698451`)** — publicado em `oliveira846.github.io/limiar2/` | `ERR-014` (`Found 0 artifact(s)` resolvido separando jobs `build` e `deploy`). |
 | `R09 — 2026-12-08` | Execução local Windows após clone limpo | Diagnosticado e reproduzido | `ERR-015` (necessidade de `--headless --import --quit` 1× após `git clone`). |
 | `R10 — 2026-12-08` | Versão de teste isolada `preview/warehouse_test/` (`PG-04: 9.3/10`) + renderização real OpenGL3 | **PASSOU (`33/33` headless + frame real OpenGL3 validado)** | `ERR-016` (corrida assíncrona no PowerShell sem `Start-Process -Wait` + `default_clear_color` ajustado para `#06090f` + toast/luz solar polidos). |
+| `V2-R01 — 2026-12-08` | **Recomeço Limpo do Zero (`archive/legacy-v1`) — Fase 0: Bíblia de Arte (`preview/`)** | `54` PNGs depósito + `player_iso*` auditados (`0` semi-alfa, `0` `#000000`, `0.77%` órfãos) + `art_bible_preview.html` (`node --check` OK) | Zero erros. `src/` removido intencionalmente na `main` até aprovação da arte (`PG-V2-01 >= 9.0` + OK do criador); CI Web restrito a `paths: ['src/**']`. |
 
 *(Adicione novos blocos `ERR-017`... acima desta tabela sempre que surgir um defeito real durante o desenvolvimento ou CI.)*

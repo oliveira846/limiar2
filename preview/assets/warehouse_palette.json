@@ -1,0 +1,471 @@
+{
+  "version": "2.0.0-art-first",
+  "style": "Hi-Bit Pixel Art (Eastward x Enigma do Medo x Resident Evil)",
+  "resolution": [
+    640,
+    360
+  ],
+  "tile_iso_size": [
+    64,
+    32
+  ],
+  "lighting_mood": "Escuridao densa indigo-ardosia + cone de lanterna quente + pontos de luz raros (luar frio, LED vermelho, luminaria ambar)",
+  "anchors": {
+    "breaker": [
+      276,
+      100
+    ],
+    "window": [
+      244,
+      110
+    ],
+    "door": [
+      452,
+      156
+    ],
+    "player_feet": [
+      318,
+      190
+    ],
+    "player": [
+      318,
+      164
+    ],
+    "lamp": [
+      473,
+      195
+    ]
+  },
+  "audit": {
+    "total_pngs": 54,
+    "diffuse_normal_pairs": 25,
+    "semi_alpha": 0,
+    "pure_black": 0,
+    "mask_mismatch": 0
+  },
+  "palette": [
+    {
+      "name": "OUT_INDIGO",
+      "rgb": [
+        15,
+        20,
+        32
+      ],
+      "hex": "#0f1420"
+    },
+    {
+      "name": "OUT_SAGE",
+      "rgb": [
+        21,
+        30,
+        34
+      ],
+      "hex": "#151e22"
+    },
+    {
+      "name": "OUT_WARM",
+      "rgb": [
+        36,
+        23,
+        22
+      ],
+      "hex": "#241716"
+    },
+    {
+      "name": "CONC_0",
+      "rgb": [
+        26,
+        33,
+        46
+      ],
+      "hex": "#1a212e"
+    },
+    {
+      "name": "CONC_1",
+      "rgb": [
+        43,
+        52,
+        66
+      ],
+      "hex": "#2b3442"
+    },
+    {
+      "name": "CONC_2",
+      "rgb": [
+        62,
+        73,
+        88
+      ],
+      "hex": "#3e4958"
+    },
+    {
+      "name": "CONC_3",
+      "rgb": [
+        86,
+        98,
+        112
+      ],
+      "hex": "#566270"
+    },
+    {
+      "name": "CONC_4",
+      "rgb": [
+        112,
+        124,
+        136
+      ],
+      "hex": "#707c88"
+    },
+    {
+      "name": "WALL_0",
+      "rgb": [
+        28,
+        38,
+        41
+      ],
+      "hex": "#1c2629"
+    },
+    {
+      "name": "WALL_1",
+      "rgb": [
+        46,
+        60,
+        60
+      ],
+      "hex": "#2e3c3c"
+    },
+    {
+      "name": "WALL_2",
+      "rgb": [
+        68,
+        84,
+        80
+      ],
+      "hex": "#445450"
+    },
+    {
+      "name": "WALL_3",
+      "rgb": [
+        94,
+        110,
+        102
+      ],
+      "hex": "#5e6e66"
+    },
+    {
+      "name": "WALL_4",
+      "rgb": [
+        118,
+        132,
+        122
+      ],
+      "hex": "#76847a"
+    },
+    {
+      "name": "MORTAR",
+      "rgb": [
+        40,
+        43,
+        48
+      ],
+      "hex": "#282b30"
+    },
+    {
+      "name": "BRICK_0",
+      "rgb": [
+        70,
+        42,
+        38
+      ],
+      "hex": "#462a26"
+    },
+    {
+      "name": "BRICK_1",
+      "rgb": [
+        106,
+        60,
+        46
+      ],
+      "hex": "#6a3c2e"
+    },
+    {
+      "name": "BRICK_2",
+      "rgb": [
+        138,
+        80,
+        56
+      ],
+      "hex": "#8a5038"
+    },
+    {
+      "name": "STEEL_0",
+      "rgb": [
+        31,
+        39,
+        50
+      ],
+      "hex": "#1f2732"
+    },
+    {
+      "name": "STEEL_1",
+      "rgb": [
+        53,
+        65,
+        78
+      ],
+      "hex": "#35414e"
+    },
+    {
+      "name": "STEEL_2",
+      "rgb": [
+        82,
+        96,
+        112
+      ],
+      "hex": "#526070"
+    },
+    {
+      "name": "STEEL_3",
+      "rgb": [
+        120,
+        136,
+        152
+      ],
+      "hex": "#788898"
+    },
+    {
+      "name": "RUST_0",
+      "rgb": [
+        72,
+        37,
+        27
+      ],
+      "hex": "#48251b"
+    },
+    {
+      "name": "RUST_1",
+      "rgb": [
+        116,
+        58,
+        34
+      ],
+      "hex": "#743a22"
+    },
+    {
+      "name": "RUST_2",
+      "rgb": [
+        156,
+        86,
+        46
+      ],
+      "hex": "#9c562e"
+    },
+    {
+      "name": "WOOD_0",
+      "rgb": [
+        54,
+        37,
+        27
+      ],
+      "hex": "#36251b"
+    },
+    {
+      "name": "WOOD_1",
+      "rgb": [
+        88,
+        60,
+        40
+      ],
+      "hex": "#583c28"
+    },
+    {
+      "name": "WOOD_2",
+      "rgb": [
+        124,
+        86,
+        54
+      ],
+      "hex": "#7c5636"
+    },
+    {
+      "name": "WOOD_3",
+      "rgb": [
+        162,
+        118,
+        74
+      ],
+      "hex": "#a2764a"
+    },
+    {
+      "name": "CARD_0",
+      "rgb": [
+        84,
+        64,
+        46
+      ],
+      "hex": "#54402e"
+    },
+    {
+      "name": "CARD_1",
+      "rgb": [
+        116,
+        90,
+        64
+      ],
+      "hex": "#745a40"
+    },
+    {
+      "name": "CARD_2",
+      "rgb": [
+        148,
+        118,
+        84
+      ],
+      "hex": "#947654"
+    },
+    {
+      "name": "WATER_0",
+      "rgb": [
+        16,
+        24,
+        38
+      ],
+      "hex": "#101826"
+    },
+    {
+      "name": "WATER_1",
+      "rgb": [
+        32,
+        48,
+        70
+      ],
+      "hex": "#203046"
+    },
+    {
+      "name": "WATER_2",
+      "rgb": [
+        72,
+        98,
+        126
+      ],
+      "hex": "#48627e"
+    },
+    {
+      "name": "DRUM_0",
+      "rgb": [
+        26,
+        45,
+        52
+      ],
+      "hex": "#1a2d34"
+    },
+    {
+      "name": "DRUM_1",
+      "rgb": [
+        44,
+        72,
+        78
+      ],
+      "hex": "#2c484e"
+    },
+    {
+      "name": "DRUM_2",
+      "rgb": [
+        70,
+        104,
+        110
+      ],
+      "hex": "#46686e"
+    },
+    {
+      "name": "CAN_OLIVE",
+      "rgb": [
+        84,
+        102,
+        70
+      ],
+      "hex": "#546646"
+    },
+    {
+      "name": "CAN_RED",
+      "rgb": [
+        148,
+        54,
+        52
+      ],
+      "hex": "#943634"
+    },
+    {
+      "name": "BRASS",
+      "rgb": [
+        194,
+        152,
+        66
+      ],
+      "hex": "#c29842"
+    },
+    {
+      "name": "PAPER",
+      "rgb": [
+        182,
+        178,
+        162
+      ],
+      "hex": "#b6b2a2"
+    },
+    {
+      "name": "MOON_LO",
+      "rgb": [
+        120,
+        156,
+        190
+      ],
+      "hex": "#789cbe"
+    },
+    {
+      "name": "MOON_HI",
+      "rgb": [
+        188,
+        220,
+        244
+      ],
+      "hex": "#bcdcf4"
+    },
+    {
+      "name": "LED_RED_LO",
+      "rgb": [
+        156,
+        28,
+        38
+      ],
+      "hex": "#9c1c26"
+    },
+    {
+      "name": "LED_RED_HI",
+      "rgb": [
+        255,
+        72,
+        82
+      ],
+      "hex": "#ff4852"
+    },
+    {
+      "name": "LAMP_LO",
+      "rgb": [
+        192,
+        122,
+        42
+      ],
+      "hex": "#c07a2a"
+    },
+    {
+      "name": "LAMP_HI",
+      "rgb": [
+        255,
+        212,
+        122
+      ],
+      "hex": "#ffd47a"
+    }
+  ]
+}

@@ -179,7 +179,7 @@ def validate_spritesheet_dir(target_dir: Path) -> Tuple[bool, List[str], List[st
 
 def main() -> None:
     parser = argparse.ArgumentParser(description="Valida spritesheets Hi-Bit Pixel Art (Limiar 2)")
-    parser.add_argument("target_dir", nargs="?", default="preview/assets", help="Diretorio contendo player_iso.*")
+    parser.add_argument("target_dir", nargs="?", default="preview/assets/sprites", help="Diretorio contendo player_iso.*")
     args = parser.parse_args()
 
     target = Path(args.target_dir)

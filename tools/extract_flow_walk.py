@@ -7,10 +7,10 @@ Aplica as 5 melhorias de qualidade artesanal:
      para paleta fixa curada de 22 cores estilo Aseprite + limpeza de pixels orfaos + sel-out.
   2. Leitura no escuro: realce seletivo quente (cabelo ruivo, oculos/cachecol mostarda, rosto)
      e harmonizacao fria em azul-ardosia nas sombras da calca/jaqueta (preservando mochila marrom).
-  3. Proporcao Eastward: reforco horizontal (~1.12x) e altura util 45px em celula 64x64 (escala 1:1).
+  3. Proporcao Eastward: reforco horizontal (~1.10x) e altura util 54px em celula 64x64 (escala 1:1 para tiles 64x32).
   4. Ciclo sem giro nos frames 7-8: janelas estacionarias auditadas (ou auto-deteccao estacionaria)
      com passos sincronizados exatamente nos frames [1, 5].
-  5. Extensivel para videos dedicados em videos_flow/ (idle, aim, run, crouch, melee).
+  5. Extensivel para videos dedicados em raw_videos/ (idle, aim, run, crouch, melee).
 """
 
 from __future__ import annotations
@@ -606,8 +606,8 @@ def paste_cell(sheet: np.ndarray, cell: np.ndarray, col: int, row: int) -> None:
 
 def main() -> None:
     parser = argparse.ArgumentParser(description="Extrator Google Flow -> Spritesheet Hi-Bit 64x64 (Limiar 2)")
-    parser.add_argument("--videos-dir", type=str, default="", help="Pasta com .mp4 (padrao: videos_flow/ e raiz do repo)")
-    parser.add_argument("--out-dir", type=str, default="preview/assets", help="Diretorio de saida para player_iso.*")
+    parser.add_argument("--videos-dir", type=str, default="", help="Pasta com .mp4 (padrao: raw_videos/, videos_flow/ e raiz do repo)")
+    parser.add_argument("--out-dir", type=str, default="preview/assets/sprites", help="Diretorio de saida para player_iso.*")
     parser.add_argument("--auto-cycle", action="store_true", help="Forca auto-deteccao de ciclo ao inves das janelas auditadas")
     parser.add_argument("--emit-raw-baseline", action="store_true", help="Salva raw_before.png (1x8 walk_front bruto) para comparacao Antes x Depois")
     args = parser.parse_args()
@@ -616,7 +616,7 @@ def main() -> None:
     search_dirs: List[Path] = []
     if args.videos_dir:
         search_dirs.append(Path(args.videos_dir))
-    search_dirs.extend([repo_root / "videos_flow", repo_root])
+    search_dirs.extend([repo_root / "raw_videos", repo_root / "videos_flow", repo_root])
 
     front_mp4 = find_video(search_dirs, ["walk_front*.mp4", "Woman_walking_in_place*.mp4", "*front*.mp4"])
     back_mp4 = find_video(search_dirs, ["walk_back*.mp4", "Redheaded_survivor_walking_in_place*.mp4", "*back*.mp4"])

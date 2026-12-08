@@ -1,68 +1,31 @@
-# Limiar 2
+# Limiar 2 (V2)
 
-**Survival Horror Isométrico Investigativo** desenvolvido em **Godot `4.4.1-stable`** (`GL Compatibility`, `640×360` pixel-perfect, Web single-threaded).
+*Survival horror* isométrico 2D em **Hi-Bit Pixel Art** (`640×360`, tiles `64×32`, Godot `4.4.1-stable`, `gl_compatibility`, Web Single-Threaded + PC + Mobile), construído passo a passo com foco absoluto em **Direção de Arte Primeiro**.
 
-🌐 **Versão Web (GitHub Pages):** https://oliveira846.github.io/limiar2/
-
----
-
-## Premissa & Vertical Slice
-
-Você joga como **Miriam**, restauradora de áudio forense que retorna à cidade abandonada de **Santa Áurea** após receber uma fita cassete contendo a voz de uma irmã que ela não se lembra de ter tido.
-
-O **Vertical Slice** se passa na **Recepção do Sanatório & Hotel Santa Áurea**:
-- Explore o saguão sob penumbra com lanterna direcional e luminária de tungstênio;
-- Recupere e reproduza a **Fita #01 ("Voz de Clara")** sobre o balcão da recepção;
-- Gerencie suprimentos escassos no **inventário em grade `6×4`**;
-- Sobreviva ao **Eco da Triagem** usando a **mira cadenciada** (paciência e posicionamento superam disparos em pânico);
-- Localize a **Chave da Ala Oeste** no arquivo dos fundos e destranque a saída.
+> **Estado Atual:** **Fase 0 — Bíblia de Arte & Preview Interativo (`preview/`)**.  
+> Nenhum código de jogo em `src/` será criado antes de fechar e aprovar 100% o visual (protagonista + tileset + iluminação 2.5D).  
+> *(O estado anterior do repositório está arquivado na tag `archive/legacy-v1`.)*
 
 ---
 
-## Os Cinco Pilares
+## Como Abrir o Preview de Arte Agora (Sem Precisar do Godot!)
 
-- **Eastward:** Pixel art densa em `640×360` (`Nearest`), sombras frias em azul-ardósia e luz quente de tungstênio.
-- **Resident Evil:** Escassez de munição, portas trancadas com chaves temáticas e gerenciamento tático de recursos.
-- **The Last of Us:** Movimentação com peso corporal, postura lenta de mira, recuo palpável e punição a tiros apressados.
-- **Signalis:** Interface diegética fria em grade, monitor cardíaco ECG e horror psicológico industrial/clínico.
-- **Enigma do Medo:** Exploração investigativa guiada pela lanterna e escuta ativa de fitas magnéticas.
-
----
-
-## Controles
-
-| Tecla / Botão | Ação |
-| :--- | :--- |
-| `W A S D` / `Setas` | Mover Miriam (com inércia e peso) |
-| `RMB` / `Shift` | Mirar (converge o foco até **Foco Crítico**) |
-| `LMB` / `Espaço` | Disparar Revólver `.38` |
-| `F` | Ligar / Desligar Lanterna Forense |
-| `E` | Interagir (fitas, armários, mesa, porta) |
-| `Tab` / `I` | Abrir / Fechar Inventário em Grade `6×4` |
-| `R` | Recarregar tambor `.38` (em jogo) / Girar item (no inventário) |
-| `Esc` | Pausar / Fechar inventário |
+1. Atualize o repositório local:
+   ```powershell
+   git pull origin main
+   ```
+2. Abra o **Estúdio Interativo de Direção de Arte (`640×360` com lanterna 2.5D ao vivo)** direto no navegador:
+   ```powershell
+   Start-Process "$PWD\preview\art_bible_preview.html"
+   ```
 
 ---
 
-## Fluxo de Desenvolvimento (`preview/` antes de `src/`)
+## Estrutura Limpa (V2)
 
-Este projeto segue governança rígida definida em [`AGENTS.md`](AGENTS.md) e [`docs/contexto.md`](docs/contexto.md):
-1. Toda nova mecânica, UI ou direção de arte nasce em [`preview/`](preview/README.md) (`vertical_slice_spec.md` + protótipo visual `640×360`).
-2. Um **Avaliador Independente** audita contra a rubrica objetiva — promoção para `src/` exige nota **`>= 9.0 / 10`**.
-3. O Vertical Slice foi aprovado no **`PG-02` (`9.5 / 10`)** e promovido para `src/`, com áudio `AudioStreamWAV` pré-sintetizado em memória (zero `AudioStreamGenerator`, 100% compatível com Web single-threaded sem COOP/COEP).
-
----
-
-## Executar Localmente (Godot `4.4.1-stable` no Windows / PowerShell)
-
-Na **primeira vez após `git clone`** (ou após baixar novas texturas), gere o cache `.godot/` uma única vez dentro da pasta `limiar2`:
-
-```powershell
-& "C:\Users\deoli\AppData\Local\Microsoft\WinGet\Packages\GodotEngine.GodotEngine_Microsoft.Winget.Source_8wekyb3d8bbwe\Godot_v4.4.1-stable_win64.exe" --headless --path "$PWD\src" --import --quit
-```
-
-Depois, rode normalmente:
-
-```powershell
-& "C:\Users\deoli\AppData\Local\Microsoft\WinGet\Packages\GodotEngine.GodotEngine_Microsoft.Winget.Source_8wekyb3d8bbwe\Godot_v4.4.1-stable_win64.exe" --path "$PWD\src"
-```
+- [`AGENTS.md`](AGENTS.md) — Contrato vinculante do projeto (`preview/` antes de `src/`, Godot `4.4.1`, Web single-threaded, gates `>= 9.0`).
+- [`docs/contexto.md`](docs/contexto.md) — Documento mestre de visão, pilares (*Eastward × Enigma do Medo × Resident Evil × TLOU × Signalis*) e roadmap por fases.
+- [`docs/erros.md`](docs/erros.md) — Diário técnico de lições aprendidas (`ERR-001`..`ERR-016`) preservado para evitar regressões.
+- [`raw_videos/`](raw_videos/) — Vídeos 1080p Chroma Blue da protagonista ruiva (Google Flow).
+- [`preview/`](preview/README.md) — Bíblia de Arte ([`art_bible_spec.md`](preview/art_bible_spec.md)), estúdio interativo ([`art_bible_preview.html`](preview/art_bible_preview.html)) e assets auditados (`assets/`).
+- [`tools/`](tools/) — Scripts determinísticos de extração (`extract_flow_walk.py`), geração do depósito 2.5D (`build_warehouse_art_v2.py`), validação anti-*IA slop* (`validate_assets.py`) e compilação do estúdio HTML (`build_art_preview_html.py`).
