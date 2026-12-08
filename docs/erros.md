@@ -235,6 +235,17 @@ Todo novo erro adicionado a este arquivo deve seguir exatamente os campos abaixo
   3. Validar automaticamente `bones_resolved`, `aim_arm_separation_m >= 0.25`, `pistol_grip_offset_m <= 0.10` e `flashlight_grip_offset_m <= 0.10` no `--self-check` e em `testes/rodar_testes.py`.
 - **Prevenção:** Sempre inspecionar poses procedurais de mira em **close-up real OpenGL3** e rodar asserções de separação de braços e encaixe de equipamento no `--self-check`.
 
+### `ERR-022` — Mãos retas em `.glb` sem ossos de dedos, vazamento de FX/áudio ao sair e `volume_db` preso em `_play_sfx()` (`PG-PS1-02`)
+- **Data:** `2026-12-08`
+- **Categoria:** `Godot4.4/Resources`
+- **Sintoma:** (1) Mãos do `.glb` gerado por IA vinham totalmente retas sem ossos individuais de dedos, deixando a mão aberta ao segurar pistola; (2) após implementar disparos com faíscas/estojos e `.wav`, sair logo após um tiro em `--capture-preview` emitiu `WARNING: ObjectDB instances leaked at exit` / `1 resources still in use`; (3) `_play_sfx()` só escrevia `volume_db` quando `vol_offset != 0.0`, deixando passos normais mais baixos depois de andar agachado.
+- **Causa Raiz:** Rigs Mixamo simplificados de 24 ossos terminam em `LeftHand`/`RightHand`; nós FX filhos do pai e streams ativos no fechamento rápido ficam pendentes no `ObjectDB`; e `volume_db` mutável precisa de um volume base salvo.
+- **Solução:**
+  1. Em `tools/optimize_glb_ps1.py`, aplicar dobramento articulado de 3 falanges (`DIP → PIP → MCP`) + polegar na malha base (mão feminina relaxada) e embutir 2 Morph Targets glTF 2.0 (`GripRight` e `GripLeft`) acionados suavemente via `set_blend_shape_value()`.
+  2. No `_exit_tree()` de `player_ps1.gd`, parar os `AudioStreamPlayer`, zerar `p.stream = null` e liberar os nós pendentes de `_fx_items`.
+  3. Salvar `base_db` em metadata no `_make_audio_player()` e sempre aplicar `base_db + vol_offset` em `_play_sfx()`.
+- **Prevenção:** Cobrir `blend_shape_count >= 2`, `has_grip_right_bs`, `has_grip_left_bs`, `shot_ok`, `reload_ok` e `crouch_hip_drop_m >= 0.25` no `--self-check` e em `testes/rodar_testes.py`.
+
 ---
 
 ## Registro de Rodadas de Build, Testes e CI
@@ -258,5 +269,6 @@ Todo novo erro adicionado a este arquivo deve seguir exatamente os campos abaixo
 | `V2-R03 — 2026-12-08` | **Refino Artesanal V2.2 da Protagonista (`96×96`, óculos/rosto/botas/lanterna/mira)** | **`PG-V2-03` APROVADO (`9.8 / 10`)**; `17/17` em `testes/rodar_testes.py` (`24/24` cores, `0.40%` órfãos) | `ERR-018` resolvido; criador decidiu subir resolução/paleta para Caminho 2 (V3 Hi-Bit HD). |
 | `V3-R01 — 2026-12-08` | **Upgrade V3 Hi-Bit HD (`960×540`, `144×72`, protagonista `160×160` / `64` cores fixas)** | **`PG-V3-01` APROVADO (`9.8 / 10`)**; `18/18` em `testes/rodar_testes.py` (`62/64` cores, `0.03%` órfãos, `0` halo azul) | `ERR-019` resolvido e travado por `check_protagonist_v3_hibit_hd`; `DOM IDs` do preview HTML auditados automaticamente. |
 | `PS1-R01 — 2026-12-08` | **Preview 3D PS1 / Signalis Jogável (`preview/ps1_3d_preview/`, `.glb` Mixamo otimizado + depósito 3D)** | R1 `8.1` → **R2 `PG-PS1-01` APROVADO (`9.5 / 10`)**; `20/20` em `testes/rodar_testes.py` (0 erros/warnings Godot `4.4.1`) | `ERR-020` (`SubViewport` independente + `TextureRect NEAREST`) e `ERR-021` (ossos `mixamorig_*`, `inv_scale`, zero *candy-wrapper* + laser colinear + asserções de rig no `--self-check`). |
+| `PS1-R02 — 2026-12-08` | **Mãos Esculpidas + BlendShapes (`GripRight`/`GripLeft`) + Caminhada Feminina + Agachar/Mirar/Atirar/Recarregar + Foley WAV** | **`PG-PS1-02` APROVADO (`9.6 / 10`)**; `20/20` em `testes/rodar_testes.py` (0 erros/warnings/leaks Godot `4.4.1`) | `ERR-022` resolvido (dedos curvados + 2 Morph Targets glTF 2.0, limpeza de FX/áudio no `_exit_tree()`, reset `base_db` em `_play_sfx()`, recarga validada no `--self-check` e atalho 2 cliques `JOGAR_PREVIEW_3D.bat`). |
 
-*(Adicione novos blocos `ERR-022`... acima desta tabela sempre que surgir um defeito real durante o desenvolvimento ou CI.)*
+*(Adicione novos blocos `ERR-023`... acima desta tabela sempre que surgir um defeito real durante o desenvolvimento ou CI.)*

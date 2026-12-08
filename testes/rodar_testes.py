@@ -356,15 +356,17 @@ def check_ps1_3d_preview(tr: TestRunner) -> None:
         "shot_1_signalis_640x360.png",
         "shot_2_closeup_aim.png",
         "shot_3_ps1_480x270.png",
+        "shot_4_crouch_shoot.png",
     ]
     missing_shots = [s for s in req_shots if not (shots_dir / s).is_file()]
+    sfx_wavs = sorted((root / "assets/sfx").glob("*.wav")) if (root / "assets/sfx").is_dir() else []
     gd_files = sorted((root / "scripts").glob("*.gd"))
     bad_audio = [f.name for f in gd_files if "AudioStreamGenerator" in f.read_text(encoding="utf-8")]
 
     tr.check(
-        "Preview 3D PS1 — estrutura, gl_compatibility, GLB <2MB e texturas",
-        ok_renderer and ok_glb and len(tex_pngs) >= 17 and len(missing_shots) == 0 and len(bad_audio) == 0,
-        f"gl_compat={ok_renderer}, glb={glb_size // 1024}KB, tex={len(tex_pngs)}, shots_ok={len(req_shots) - len(missing_shots)}/{len(req_shots)}, bad_audio={len(bad_audio)}",
+        "Preview 3D PS1 — estrutura, gl_compatibility, GLB <2MB, texturas e SFX",
+        ok_renderer and ok_glb and len(tex_pngs) >= 17 and len(sfx_wavs) >= 4 and len(missing_shots) == 0 and len(bad_audio) == 0,
+        f"gl_compat={ok_renderer}, glb={glb_size // 1024}KB, tex={len(tex_pngs)}, sfx={len(sfx_wavs)}, shots_ok={len(req_shots) - len(missing_shots)}/{len(req_shots)}, bad_audio={len(bad_audio)}",
     )
 
     godot_bin = _find_godot_binary()
@@ -381,18 +383,26 @@ def check_ps1_3d_preview(tr: TestRunner) -> None:
         arm_sep = float(diag.get("aim_arm_separation_m", 0.0))
         pistol_off = float(diag.get("pistol_grip_offset_m", 99.0))
         fl_off = float(diag.get("flashlight_grip_offset_m", 99.0))
+        crouch_drop = float(diag.get("crouch_hip_drop_m", 0.0))
+        bs_count = int(diag.get("blend_shape_count", 0))
+        shot_ok = bool(diag.get("shot_ok", False))
         ok_run = (
             proc.returncode == 0
             and ("RESULTADO:PASSOU" in out)
             and bool(diag.get("bones_resolved", False))
+            and bs_count >= 2
+            and bool(diag.get("has_grip_right_bs", False))
+            and bool(diag.get("has_grip_left_bs", False))
             and arm_sep >= 0.25
             and pistol_off <= 0.10
             and fl_off <= 0.10
+            and crouch_drop >= 0.25
+            and shot_ok
         )
         tr.check(
             "Preview 3D PS1 — Godot 4.4.1 --headless --self-check",
             ok_run,
-            f"exit 0, 24 ossos Mixamo, sep_braços={arm_sep:.2f}m, off_pistola={pistol_off:.2f}m, off_lanterna={fl_off:.2f}m"
+            f"exit 0, 24 ossos, BS={bs_count} (GripR/L), crouch=-{crouch_drop:.2f}m, shot={shot_ok}, sep={arm_sep:.2f}m"
             if ok_run
             else out.strip()[:240],
         )

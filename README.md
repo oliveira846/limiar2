@@ -2,7 +2,7 @@
 
 *Survival horror* isométrico 2D em **Hi-Bit HD Pixel Art** (`960×540` *full-bleed* próximo, tiles `144×72`, protagonista `160×160` com `150 px` úteis e paleta fixa de `64` cores, Godot `4.4.1-stable`, `gl_compatibility`, Web Single-Threaded + PC + Mobile), estruturado com o **Kit de Workflow Multi-IA** (`AGENTS.md`, `CLAUDE.md`, `.agents/`, `.claude/`, `DOCUMENTOS/`, `testes/`).
 
-> **Estado Atual:** **Fase 0 — Direção de Arte (`preview/`)** com dois caminhos prontos para decisão final do criador: **Preview 3D Low-Poly PS1 / Signalis jogável** (`preview/ps1_3d_preview/`, aprovado no `PG-PS1-01`: **`9.5/10`**) e **Estúdio 2D Hi-Bit HD (`960×540`)** (`preview/art_bible_preview.html`, aprovado no `PG-V3-01`: **`9.8/10`**), com **`20/20` testes passando**.  
+> **Estado Atual:** **Fase 0 — Direção de Arte (`preview/`)** com o **Preview 3D Low-Poly PS1 / Signalis jogável** (`preview/ps1_3d_preview/`, aprovado no `PG-PS1-02`: **`9.6/10`** — mãos esculpidas com empunhadura `GripRight`/`GripLeft`, caminhada feminina, corrida, agachar, mirar, atirar e recarregar) e o **Estúdio 2D Hi-Bit HD (`960×540`)** (`preview/art_bible_preview.html`, `PG-V3-01`: **`9.8/10`**), com **`20/20` testes passando**.  
 > Nenhum código de jogo em `src/` será criado até a aprovação visual do criador.  
 > *(O estado anterior do repositório está arquivado na tag `archive/legacy-v1`.)*
 
@@ -10,17 +10,16 @@
 
 ## Como Testar Agora
 
-1. Atualize o repositório local e rode os testes automáticos:
+1. **Atalho 2 cliques no Windows:** dê 2 cliques em [`JOGAR_PREVIEW_3D.bat`](JOGAR_PREVIEW_3D.bat) na raiz do projeto para abrir direto o Preview 3D PS1/Signalis no Godot `4.4.1`!  
+   *(Controles: `WASD` andar feminino, `Shift` correr, `Ctrl`/`C` agachar, `Botão Dir.`/`Q` mirar pistola, `Botão Esq.` atirar, `R` recarregar, `F` lanterna, `V` câmera 3/4 ↔ close-up, `1`/`2`/`3` resoluções PS1, `G` dither.)*
+2. Ou rode pelo PowerShell e execute os testes automáticos:
    ```powershell
    cd C:\Users\deoli\limiar2
    git pull origin main
    python3 testes/rodar_testes.py
-   ```
-2. **Opção A — Preview 3D PS1 / Signalis jogável no Godot `4.4.1`** (`WASD` andar, `Shift` correr, `Mouse` lanterna, `Botão Dir.`/`Q` mirar pistola com laser, `F` lanterna, `C` câmera 3/4 ↔ close-up, `1`/`2`/`3` resoluções PS1, `G` dither):
-   ```powershell
    & "C:\Users\deoli\AppData\Local\Microsoft\WinGet\Packages\GodotEngine.GodotEngine_Microsoft.Winget.Source_8wekyb3d8bbwe\Godot_v4.4.1-stable_win64.exe" --path "$PWD\preview\ps1_3d_preview"
    ```
-3. **Opção B — Estúdio Interativo 2D Hi-Bit HD (`960×540` *full-bleed* com lanterna 2.5D ao vivo)** direto no navegador:
+3. **Alternativa 2D Hi-Bit HD (`960×540` *full-bleed*)** direto no navegador:
    ```powershell
    Start-Process "$PWD\preview\art_bible_preview.html"
    ```
@@ -36,7 +35,7 @@
   - [`PASSAGEM.md`](DOCUMENTOS/PASSAGEM.md) (estado atual, pronto e próximos passos — **leia primeiro**),
   - [`CONTEXTO_IA.md`](DOCUMENTOS/CONTEXTO_IA.md) (identidade, regras numeradas e changelog),
   - [`DOCUMENTO_DO_JOGO.md`](DOCUMENTOS/DOCUMENTO_DO_JOGO.md) (aprovado vs. em discussão),
-  - [`LICOES_E_ERROS.md`](DOCUMENTOS/LICOES_E_ERROS.md) (21 lições que não podem voltar),
+  - [`LICOES_E_ERROS.md`](DOCUMENTOS/LICOES_E_ERROS.md) (22 lições que não podem voltar),
   - [`prompts/`](DOCUMENTOS/prompts/) (`PROMPTS_ARTE.md` e `PROMPTS_SONS.md`).
 - [`preview/`](preview/README.md) — Preview 3D PS1/Signalis jogável (`ps1_3d_preview/`), Bíblia de Arte 2D (`art_bible_spec.md`), estúdio interativo (`art_bible_preview.html`) e `62` PNGs auditados (`assets/`).
 - [`raw_videos/`](raw_videos/) — Vídeos 1080p Chroma Blue originais da protagonista (Google Flow).
