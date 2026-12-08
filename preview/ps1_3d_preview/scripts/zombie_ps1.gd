@@ -2,10 +2,13 @@ extends CharacterBody3D
 class_name ZombiePS1
 
 signal hit_taken(hp_left: int)
+signal bit_target(target_node: Node3D)
 
-@export var base_shamble_speed: float = 0.88
-@export var turn_speed: float = 3.2
+@export var base_shamble_speed: float = 0.96
+@export var turn_speed: float = 3.6
 @export var max_hp: int = 4
+@export var bite_reach_m: float = 0.98
+@export var bite_cooldown_sec: float = 2.15
 
 var hp: int = 4
 var is_dead: bool = false
@@ -43,6 +46,11 @@ var _hit_stagger: float = 0.0
 var _death_blend: float = 0.0
 var _respawn_timer: float = 0.0
 var _attack_sway: float = 0.0
+
+# Estado de bote / agarrar e morder Miriam (3 mordidas -> morte)
+var _bite_lunge_timer: float = 0.0
+var _bite_cooldown: float = 0.0
+var _bite_applied_this_lunge: bool = false
 
 
 func _ready() -> void:
@@ -166,75 +174,90 @@ func _rotate_bone_skeleton_space(bone_idx: int, delta_q: Quaternion, use_current
 	skeleton.set_bone_pose_rotation(bone_idx, new_local.orthonormalized().get_rotation_quaternion())
 
 
-func apply_zombie_shamble_pose(phase: float) -> void:
-	# Sobrepoe postura classica de zumbi mancando + bracos estendidos para frente sobre o ciclo Walking!
+func apply_zombie_shamble_pose(phase: float, bite_lunge_factor: float = 0.0) -> void:
 	if not skeleton:
 		return
 
-	# Impulso assimetrico de mancar: pico quando apoia o peso na perna direita machucada!
 	var limp := sin(phase + 0.35 * TAU)
 	var limp_dip := maxf(0.0, limp)
 	var stagger_back := _hit_stagger * 0.42
+	var lunge := clampf(bite_lunge_factor, 0.0, 1.0)
 	var reach_bob := sin(phase) * 0.14 + _attack_sway * 0.25
 
-	# Quadril cai e tomba para o lado direito ao apoiar a perna manca (offset absoluto em X/Y para zero deriva!)
 	if _hips_idx >= 0:
 		var hpos := skeleton.get_bone_pose_position(_hips_idx)
-		skeleton.set_bone_pose_position(_hips_idx, Vector3(_hips_rest_pos.x - 2.4 * limp_dip, _hips_rest_pos.y - 5.2 * limp_dip, hpos.z))
+		skeleton.set_bone_pose_position(
+			_hips_idx,
+			Vector3(_hips_rest_pos.x - 2.4 * limp_dip, _hips_rest_pos.y - 5.2 * limp_dip - 4.0 * lunge, hpos.z + 8.0 * lunge)
+		)
 		_rotate_bone_skeleton_space(
 			_hips_idx,
-			Quaternion(Vector3.BACK, 0.14 * limp_dip + 0.04) * Quaternion(Vector3.UP, -0.10 * limp),
+			Quaternion(Vector3.BACK, 0.14 * limp_dip + 0.04) * Quaternion(Vector3.UP, -0.10 * limp) * Quaternion(Vector3.RIGHT, 0.12 * lunge),
 			true
 		)
 
-	# Perna direita machucada: joelho mais rigido/arrastado e pe virado levemente para fora
 	_rotate_bone_skeleton_space(_r_upleg_idx, Quaternion(Vector3.BACK, -0.06) * Quaternion(Vector3.UP, -0.14), true)
 	_rotate_bone_skeleton_space(_r_leg_idx, Quaternion(Vector3.RIGHT, -0.24 * limp_dip), true)
 	_rotate_bone_skeleton_space(_r_foot_idx, Quaternion(Vector3.UP, -0.16), true)
 
-	# Tronco curvado para frente, caido para o ombro direito (mancando) + recuo ao levar tiro!
+	# Tronco curvado para frente (e avanca forte no bote de mordida!)
 	_rotate_bone_skeleton_space(
 		_spine_idx,
-		Quaternion(Vector3.RIGHT, 0.16 - stagger_back * 0.5) * Quaternion(Vector3.BACK, 0.12 * limp_dip + 0.05),
+		Quaternion(Vector3.RIGHT, 0.16 + 0.26 * lunge - stagger_back * 0.5) * Quaternion(Vector3.BACK, 0.12 * limp_dip + 0.05),
 		true
 	)
 	_rotate_bone_skeleton_space(
 		_spine1_idx,
-		Quaternion(Vector3.RIGHT, 0.14 - stagger_back * 0.5) * Quaternion(Vector3.BACK, 0.10 * limp_dip) * Quaternion(Vector3.UP, -0.08),
+		Quaternion(Vector3.RIGHT, 0.14 + 0.24 * lunge - stagger_back * 0.5) * Quaternion(Vector3.BACK, 0.10 * limp_dip) * Quaternion(Vector3.UP, -0.08),
 		true
 	)
-	_rotate_bone_skeleton_space(_spine2_idx, Quaternion(Vector3.RIGHT, 0.06), true)
+	_rotate_bone_skeleton_space(_spine2_idx, Quaternion(Vector3.RIGHT, 0.06 + 0.18 * lunge), true)
 
-	# Cabeca tombada de lado encarando a presa com leve tremor lento
+	# Cabeca tombada de lado -> durante a mordida avanca mordendo o ombro de Miriam!
 	var head_twitch := sin(_time * 2.1) * 0.07
 	_rotate_bone_skeleton_space(
 		_head_idx,
-		Quaternion(Vector3.RIGHT, -0.16 - stagger_back * 0.4) * Quaternion(Vector3.BACK, -0.26 + head_twitch),
+		Quaternion(Vector3.RIGHT, -0.16 + 0.42 * lunge - stagger_back * 0.4) * Quaternion(Vector3.BACK, -0.26 + head_twitch + 0.15 * lunge),
 		true
 	)
 
-	# BRACOS DE ZUMBI ESTENDIDOS PARA FRENTE (+Z) — compensando a A-pose de repouso (gy = +/-0.62, -0.78, 0)!
-	# Braco esquerdo: erguido um pouco mais alto buscando agarrar
-	_rotate_bone_skeleton_space(_l_shoulder_idx, Quaternion(Vector3.UP, -0.18))
+	# Bracos estendidos para frente (+Z); no bote fecham PARA DENTRO na altura dos ombros de Miriam (sem erguer acima da cabeca!)
+	var grab_in := lunge * 0.28
+	_rotate_bone_skeleton_space(_l_shoulder_idx, Quaternion(Vector3.UP, -0.18 - grab_in * 0.4))
 	_rotate_bone_skeleton_space(
 		_l_arm_idx,
-		Quaternion(Vector3.RIGHT, -0.08 + reach_bob - stagger_back * 0.35)
-		* Quaternion(Vector3.UP, -1.42)
+		Quaternion(Vector3.RIGHT, -0.06 + reach_bob - stagger_back * 0.35 + 0.28 * lunge)
+		* Quaternion(Vector3.UP, -1.42 + grab_in)
 		* Quaternion(Vector3.BACK, 0.88)
 	)
-	_rotate_bone_skeleton_space(_l_forearm_idx, Quaternion(Vector3.RIGHT, -0.26) * Quaternion(Vector3.UP, -0.12))
+	_rotate_bone_skeleton_space(_l_forearm_idx, Quaternion(Vector3.RIGHT, -0.26 + 0.22 * lunge) * Quaternion(Vector3.UP, -0.12 - grab_in))
 	_rotate_bone_skeleton_space(_l_hand_idx, Quaternion(Vector3.RIGHT, 0.50))
 
-	# Braco direito: estendido para frente, ligeiramente mais baixo e torto (assimetria classica de zumbi!)
-	_rotate_bone_skeleton_space(_r_shoulder_idx, Quaternion(Vector3.UP, 0.18))
+	_rotate_bone_skeleton_space(_r_shoulder_idx, Quaternion(Vector3.UP, 0.18 + grab_in * 0.4))
 	_rotate_bone_skeleton_space(
 		_r_arm_idx,
-		Quaternion(Vector3.RIGHT, 0.08 - reach_bob - stagger_back * 0.35)
-		* Quaternion(Vector3.UP, 1.44)
+		Quaternion(Vector3.RIGHT, 0.06 - reach_bob - stagger_back * 0.35 + 0.28 * lunge)
+		* Quaternion(Vector3.UP, 1.44 - grab_in)
 		* Quaternion(Vector3.BACK, -0.88)
 	)
-	_rotate_bone_skeleton_space(_r_forearm_idx, Quaternion(Vector3.RIGHT, -0.36) * Quaternion(Vector3.UP, 0.12))
+	_rotate_bone_skeleton_space(_r_forearm_idx, Quaternion(Vector3.RIGHT, -0.34 + 0.22 * lunge) * Quaternion(Vector3.UP, 0.12 + grab_in))
 	_rotate_bone_skeleton_space(_r_hand_idx, Quaternion(Vector3.RIGHT, 0.56))
+
+
+func trigger_bite_now() -> bool:
+	"""Dispara imediatamente o bote de mordida (usado no alcance de combate ou atalho de teste B)."""
+	if is_dead or not target_node or not is_instance_valid(target_node):
+		return false
+	if target_node.get("is_dead") == true:
+		return false
+	var to_p := target_node.global_position - global_position
+	to_p.y = 0.0
+	if to_p.length() > 0.05:
+		model_root.rotation.y = atan2(to_p.x, to_p.z)
+	_bite_lunge_timer = 0.72
+	_bite_applied_this_lunge = false
+	_bite_cooldown = bite_cooldown_sec
+	return true
 
 
 func take_hit(hit_dir: Vector3) -> void:
@@ -242,7 +265,8 @@ func take_hit(hit_dir: Vector3) -> void:
 		return
 	hp -= 1
 	_hit_stagger = 1.0
-	velocity += Vector3(hit_dir.x, 0.0, hit_dir.z).normalized() * 2.2
+	_bite_lunge_timer = 0.0
+	velocity += Vector3(hit_dir.x, 0.0, hit_dir.z).normalized() * 2.4
 	hit_taken.emit(hp)
 	if hp <= 0:
 		is_dead = true
@@ -257,6 +281,9 @@ func reset_zombie() -> void:
 	_death_blend = 0.0
 	_hit_stagger = 0.0
 	_respawn_timer = 0.0
+	_bite_lunge_timer = 0.0
+	_bite_cooldown = 0.8
+	_bite_applied_this_lunge = false
 	position = spawn_pos
 	velocity = Vector3.ZERO
 	model_root.rotation.x = 0.0
@@ -269,6 +296,8 @@ func step_zombie(delta: float) -> void:
 	_time += delta
 	if _hit_stagger > 0.0:
 		_hit_stagger = move_toward(_hit_stagger, 0.0, 3.2 * delta)
+	if _bite_cooldown > 0.0:
+		_bite_cooldown = maxf(0.0, _bite_cooldown - delta)
 
 	if is_dead:
 		_death_blend = move_toward(_death_blend, 1.0, 2.8 * delta)
@@ -281,17 +310,37 @@ func step_zombie(delta: float) -> void:
 
 	var move_dir := Vector3.ZERO
 	var dist := 99.0
+	var target_dead := false
 	if target_node and is_instance_valid(target_node):
+		target_dead = bool(target_node.get("is_dead"))
 		var to_p := target_node.global_position - global_position
 		to_p.y = 0.0
 		dist = to_p.length()
 		if dist > 0.05:
 			var desired_yaw := atan2(to_p.x, to_p.z)
 			model_root.rotation.y = lerp_angle(model_root.rotation.y, desired_yaw, clampf(turn_speed * delta, 0.0, 1.0))
-		if dist > 1.30 and dist < 11.0:
+
+		if target_dead:
+			# Se Miriam ja caiu (3a mordida), o zumbi permanece curvado ameaçador sobre ela
+			_attack_sway = sin(_time * 2.6) * 0.6
+		elif _bite_lunge_timer > 0.0:
+			_bite_lunge_timer = maxf(0.0, _bite_lunge_timer - delta)
+			# Conecta a mordida no pico do bote (t ~ 0.48s restantes)
+			if (not _bite_applied_this_lunge) and _bite_lunge_timer <= 0.50:
+				_bite_applied_this_lunge = true
+				if target_node.has_method("receive_zombie_bite"):
+					var bit_ok: bool = target_node.call("receive_zombie_bite", global_position)
+					if bit_ok:
+						bit_target.emit(target_node)
+						# Se Miriam ainda esta viva (mordida 1 ou 2), ela empurra o zumbi para ganhar respiro!
+						if not bool(target_node.get("is_dead")) and dist > 0.05:
+							velocity = -to_p.normalized() * 2.2
+		elif dist <= bite_reach_m and _bite_cooldown <= 0.0 and _hit_stagger <= 0.15:
+			trigger_bite_now()
+		elif dist > bite_reach_m * 0.85 and dist < 12.0:
 			move_dir = to_p.normalized()
 			_attack_sway = move_toward(_attack_sway, 0.0, 4.0 * delta)
-		elif dist <= 1.30:
+		else:
 			_attack_sway = sin(_time * 4.2)
 
 	var phase := 0.0
@@ -299,23 +348,23 @@ func step_zombie(delta: float) -> void:
 		if not anim_player.is_playing():
 			anim_player.play(_walk_anim_name)
 		var alen := maxf(anim_player.current_animation_length, 0.1)
-		var anim_rate := 0.66 if move_dir.length() > 0.1 else 0.14
-		if _hit_stagger > 0.25:
-			anim_rate = 0.10
+		var anim_rate := 0.68 if move_dir.length() > 0.1 else 0.14
+		if _hit_stagger > 0.25 or _bite_lunge_timer > 0.0:
+			anim_rate = 0.12
 		anim_player.advance(delta * anim_rate)
 		phase = (anim_player.current_animation_position / alen) * TAU
 
-	# Velocidade pulsante de mancar: avanca no passo da perna esquerda boa e arrasta na direita manca!
-	var limp_speed_mult := 1.25 if sin(phase + 0.35 * TAU) < 0.0 else 0.42
+	var limp_speed_mult := 1.25 if sin(phase + 0.35 * TAU) < 0.0 else 0.44
 	var desired_vel := move_dir * (base_shamble_speed * limp_speed_mult)
-	if _hit_stagger > 0.2:
+	if _hit_stagger > 0.2 or _bite_lunge_timer > 0.0:
 		desired_vel = Vector3.ZERO
 	velocity.x = move_toward(velocity.x, desired_vel.x, 4.5 * delta)
 	velocity.z = move_toward(velocity.z, desired_vel.z, 4.5 * delta)
 	velocity.y = 0.0
 	move_and_slide()
 
-	apply_zombie_shamble_pose(phase)
+	var lunge_curve := sin(clampf(_bite_lunge_timer / 0.72, 0.0, 1.0) * PI) if _bite_lunge_timer > 0.0 else (0.35 if target_dead else 0.0)
+	apply_zombie_shamble_pose(phase, lunge_curve)
 
 
 func get_diagnostics() -> Dictionary:

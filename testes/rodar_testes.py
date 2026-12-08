@@ -361,6 +361,7 @@ def check_ps1_3d_preview(tr: TestRunner) -> None:
         "shot_3_ps1_480x270.png",
         "shot_4_crouch_shoot.png",
         "shot_5_zombie_limp.png",
+        "shot_6_zombie_bite.png",
     ]
     missing_shots = [s for s in req_shots if not (shots_dir / s).is_file()]
     sfx_wavs = sorted((root / "assets/sfx").glob("*.wav")) if (root / "assets/sfx").is_dir() else []
@@ -369,7 +370,7 @@ def check_ps1_3d_preview(tr: TestRunner) -> None:
 
     tr.check(
         "Preview 3D PS1 — estrutura, gl_compatibility, GLBs (protag + zumbi), texturas e SFX",
-        ok_renderer and ok_glb and ok_zglb and len(tex_pngs) >= 17 and len(sfx_wavs) >= 4 and len(missing_shots) == 0 and len(bad_audio) == 0,
+        ok_renderer and ok_glb and ok_zglb and len(tex_pngs) >= 17 and len(sfx_wavs) >= 6 and len(missing_shots) == 0 and len(bad_audio) == 0,
         f"gl_compat={ok_renderer}, protag={glb_size // 1024}KB, zumbi={z_size // 1024}KB, tex={len(tex_pngs)}, sfx={len(sfx_wavs)}, shots={len(req_shots) - len(missing_shots)}/{len(req_shots)}",
     )
 
@@ -384,7 +385,7 @@ def check_ps1_3d_preview(tr: TestRunner) -> None:
         out = (proc.stdout or "") + "\n" + (proc.stderr or "")
         diag_match = re.search(r"Diag:(\{[^\n]+\})", out)
         diag = json.loads(diag_match.group(1)) if diag_match else {}
-        arm_sep = float(diag.get("aim_arm_separation_m", 0.0))
+        harries_dist = float(diag.get("harries_fl_pistol_dist_m", 99.0))
         pistol_off = float(diag.get("pistol_grip_offset_m", 99.0))
         fl_off = float(diag.get("flashlight_grip_offset_m", 99.0))
         pistol_fwd = float(diag.get("aim_pistol_fwd_z", 0.0))
@@ -396,7 +397,9 @@ def check_ps1_3d_preview(tr: TestRunner) -> None:
         walk_fsep = float(diag.get("walk_min_foot_sep_m", 0.0))
         run_fsep = float(diag.get("run_min_foot_sep_m", 0.0))
         bs_count = int(diag.get("blend_shape_count", 0))
-        shot_ok = bool(diag.get("shot_ok", False))
+        mouse_shoot_ok = bool(diag.get("mouse_shoot_ok", False))
+        zomboid_facing_ok = bool(diag.get("zomboid_facing_ok", False))
+        bite_3x_ok = bool(diag.get("bite_3x_ok", False))
         reload_ok = bool(diag.get("reload_ok", False))
         zdiag = diag.get("zombie", {}) if isinstance(diag.get("zombie"), dict) else {}
         z_ok = bool(zdiag.get("has_model", False)) and int(zdiag.get("bone_count", 0)) >= 20 and bool(zdiag.get("arms_forward", False)) and bool(diag.get("zombie_hit_ok", False))
@@ -404,11 +407,11 @@ def check_ps1_3d_preview(tr: TestRunner) -> None:
             proc.returncode == 0
             and ("RESULTADO:PASSOU" in out)
             and bool(diag.get("bones_resolved", False))
-            and anim_count >= 7
+            and anim_count >= 10
             and bs_count >= 2
             and bool(diag.get("has_grip_right_bs", False))
             and bool(diag.get("has_grip_left_bs", False))
-            and arm_sep >= 0.25
+            and harries_dist <= 0.22
             and pistol_off <= 0.10
             and fl_off <= 0.10
             and pistol_fwd >= 0.85
@@ -417,17 +420,19 @@ def check_ps1_3d_preview(tr: TestRunner) -> None:
             and crouch_py <= 0.25
             and walk_fsep >= 0.08
             and run_fsep >= 0.06
-            and crouch_drop >= 0.25
-            and shot_ok
+            and crouch_drop >= 0.30
+            and mouse_shoot_ok
+            and zomboid_facing_ok
+            and bite_3x_ok
             and reload_ok
             and z_ok
         )
         tr.check(
             "Preview 3D PS1 — Godot 4.4.1 --headless --self-check",
             ok_run,
-            f"exit 0, anims={anim_count}, BS={bs_count}, aim(P/L)={pistol_fwd:.2f}/{fl_fwd:.2f}, crouch_aim(z/y)={crouch_pz:.2f}/{crouch_py:.2f}, pés(W/R)={walk_fsep:.2f}/{run_fsep:.2f}m, crouch=-{crouch_drop:.2f}m, shot/reload/zumbi OK"
+            f"exit 0, anims={anim_count}, BS={bs_count}, Harries={harries_dist:.2f}m, aim(P/L)={pistol_fwd:.2f}/{fl_fwd:.2f}, crouch=-{crouch_drop:.2f}m, RMB+LMB/Zomboid/3xMordida/zumbi OK"
             if ok_run
-            else out.strip()[:240],
+            else out.strip()[:260],
         )
 
 

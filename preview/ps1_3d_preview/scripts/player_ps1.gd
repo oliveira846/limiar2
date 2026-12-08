@@ -2,25 +2,38 @@ extends CharacterBody3D
 class_name PlayerPS1
 
 signal shot_fired(hit_pos: Vector3, kick: float)
+signal bite_received(bites_taken: int, hp_left: int, is_fatal: bool)
+signal player_died()
 
 @export var walk_speed: float = 2.25
 @export var run_speed: float = 4.35
 @export var crouch_speed: float = 1.38
-@export var aim_speed: float = 1.25
-@export var accel: float = 12.0
-@export var decel: float = 14.0
-@export var turn_speed: float = 11.5
+@export var aim_speed: float = 1.32
+@export var accel: float = 10.5
+@export var decel: float = 12.0
+@export var turn_speed: float = 9.0
+@export var aim_turn_speed: float = 12.5
 
 const MAG_SIZE: int = 12
+const MAX_HP: int = 3
 const FIRE_COOLDOWN: float = 0.28
-const RELOAD_DURATION: float = 0.72
+const RELOAD_DURATION: float = 0.80
+const BITE_STAGGER_DURATION: float = 0.78
+const BITE_INVULN_DURATION: float = 1.65
 
 var flashlight_on: bool = true
 var is_aiming: bool = false
 var is_crouching: bool = false
+var is_dead: bool = false
 var ammo: int = MAG_SIZE
+var hp: int = MAX_HP
+var bites_taken: int = 0
 var current_anim_label: String = "Parada (Feminina)"
 var aim_world_point: Vector3 = Vector3(1.2, 1.0, 1.0)
+var spawn_pos: Vector3 = Vector3(-0.9, 0.0, -0.3)
+
+# Estilo Project Zomboid: guarda a ultima direcao escolhida (so mira no mouse quando is_aiming=true!)
+var _facing_yaw: float = 0.0
 
 var model_root: Node3D
 var model_instance: Node3D
@@ -47,6 +60,8 @@ var _sfx_shot: AudioStreamPlayer
 var _sfx_step: AudioStreamPlayer
 var _sfx_click: AudioStreamPlayer
 var _sfx_reload: AudioStreamPlayer
+var _sfx_bite: AudioStreamPlayer
+var _sfx_hurt: AudioStreamPlayer
 
 # BlendShapes reconstruidos no Blender 5.3 (Basis -> GripRight pistola / GripLeft lanterna)
 var _bs_grip_right: int = -1
@@ -54,7 +69,7 @@ var _bs_grip_left: int = -1
 var _grip_r_val: float = 0.0
 var _grip_l_val: float = 1.0
 
-# 7 animacoes nativas gravadas no Blender 5.3 dentro de protagonist.glb
+# 10 animacoes nativas gravadas no Blender 5.3 dentro de protagonist.glb
 var _idle_anim_name: String = ""
 var _walk_anim_name: String = ""
 var _run_anim_name: String = ""
@@ -62,6 +77,9 @@ var _crouch_idle_anim_name: String = ""
 var _crouch_walk_anim_name: String = ""
 var _aim_idle_anim_name: String = ""
 var _shoot_recoil_anim_name: String = ""
+var _reload_anim_name: String = ""
+var _hit_bite_anim_name: String = ""
+var _death_fall_anim_name: String = ""
 var _active_anim: String = ""
 var _recoil_anim_timer: float = 0.0
 var _recoil_just_fired: bool = false
@@ -81,23 +99,32 @@ var _l_upleg_idx: int = -1
 var _r_leg_idx: int = -1
 var _upper_aim_bones: Array[int] = []
 
-# Poses de bracos amostradas diretamente de Aim_Idle e Shoot_Recoil do Blender (para mirar andando/agachada!)
+# Poses de bracos amostradas diretamente de Aim_Idle e Shoot_Recoil do Blender (Harries duas maos!)
 var _aim_upper_quats: Dictionary = {}
 var _recoil_upper_quats: Dictionary = {}
+
+# Suavizacao continua por osso (elimina 100% os cortes bruscos / "gatilhos" roboticos entre poses!)
+var _prev_bone_quats: Array[Quaternion] = []
+var _prev_hips_pos: Vector3 = Vector3.ZERO
+var _pose_smoother_ready: bool = false
+var _aim_blend: float = 0.0
 
 var _step_half_prev: int = 0
 var _fire_timer: float = 0.0
 var _recoil_kick: float = 0.0
 var _muzzle_flash_timer: float = 0.0
 var _reload_timer: float = 0.0
+var _bite_stagger_timer: float = 0.0
+var _bite_invuln_timer: float = 0.0
 
-# Pool leve de efeitos temporarios (faiscas de impacto e estojos dourados)
+# Pool leve de efeitos temporarios (faiscas de impacto, sangue e estojos dourados)
 var _fx_items: Array[Dictionary] = []
 
 
 func _ready() -> void:
 	collision_layer = 2
 	collision_mask = 1
+	spawn_pos = position
 
 	col_node = CollisionShape3D.new()
 	capsule_shape = CapsuleShape3D.new()
@@ -110,8 +137,9 @@ func _ready() -> void:
 	model_root = Node3D.new()
 	model_root.name = "ModelRoot"
 	add_child(model_root)
+	_facing_yaw = model_root.rotation.y
 
-	# Carrega o modelo 3D otimizado PS1 (.glb com maos quad Blender 5.3 + 7 animacoes nativas + 2 BlendShapes)
+	# Carrega o modelo 3D otimizado PS1 (.glb com maos quad Blender 5.3 + 10 animacoes NLA + 2 BlendShapes)
 	var glb_res: PackedScene = load("res://assets/models/protagonist.glb")
 	if glb_res:
 		model_instance = glb_res.instantiate()
@@ -126,7 +154,7 @@ func _ready() -> void:
 
 
 func _exit_tree() -> void:
-	for p in [_sfx_shot, _sfx_step, _sfx_click, _sfx_reload]:
+	for p in [_sfx_shot, _sfx_step, _sfx_click, _sfx_reload, _sfx_bite, _sfx_hurt]:
 		if p:
 			if p.playing:
 				p.stop()
@@ -213,7 +241,6 @@ func _setup_animations_and_skeleton(root: Node) -> void:
 		]
 
 	if anim_player:
-		# Avanco manual permite sobrepor mira superior do Blender de forma 100% deterministica!
 		anim_player.callback_mode_process = AnimationMixer.ANIMATION_CALLBACK_MODE_PROCESS_MANUAL
 		var anims := anim_player.get_animation_list()
 		for aname in anims:
@@ -221,7 +248,7 @@ func _setup_animations_and_skeleton(root: Node) -> void:
 			var low := sname.to_lower()
 			var anim := anim_player.get_animation(aname)
 			if anim:
-				if "recoil" in low or "shoot" in low:
+				if "recoil" in low or "shoot" in low or "reload" in low or "bite" in low or "death" in low:
 					anim.loop_mode = Animation.LOOP_NONE
 				else:
 					anim.loop_mode = Animation.LOOP_LINEAR
@@ -233,6 +260,12 @@ func _setup_animations_and_skeleton(root: Node) -> void:
 				_aim_idle_anim_name = sname
 			elif "recoil" in low or "shoot" in low:
 				_shoot_recoil_anim_name = sname
+			elif "reload" in low:
+				_reload_anim_name = sname
+			elif "bite" in low or "hit" in low:
+				_hit_bite_anim_name = sname
+			elif "death" in low or "fall" in low:
+				_death_fall_anim_name = sname
 			elif "idle" in low:
 				_idle_anim_name = sname
 			elif "walk" in low:
@@ -253,9 +286,9 @@ func _setup_animations_and_skeleton(root: Node) -> void:
 		if _aim_idle_anim_name == "":
 			_aim_idle_anim_name = _idle_anim_name
 
-		# Amostra as rotacoes exatas de bracos de Aim_Idle e do pico de Shoot_Recoil (frame 2) no Blender!
 		_cache_upper_body_aim_poses()
 		_play_native_anim(_idle_anim_name, 0.0, true)
+		_snapshot_pose_smoother()
 
 
 func _cache_upper_body_aim_poses() -> void:
@@ -269,11 +302,45 @@ func _cache_upper_body_aim_poses() -> void:
 				_aim_upper_quats[bidx] = skeleton.get_bone_pose_rotation(bidx)
 	if _shoot_recoil_anim_name != "":
 		anim_player.play(_shoot_recoil_anim_name, 0.0)
-		# Frame 2 @ 30fps = 0.0667s (pico do recuo de 9mm!)
 		anim_player.seek(0.067, true)
 		for bidx in _upper_aim_bones:
 			if bidx >= 0:
 				_recoil_upper_quats[bidx] = skeleton.get_bone_pose_rotation(bidx)
+
+
+func _snapshot_pose_smoother() -> void:
+	if not skeleton:
+		return
+	var bc := skeleton.get_bone_count()
+	_prev_bone_quats.resize(bc)
+	for i in range(bc):
+		_prev_bone_quats[i] = skeleton.get_bone_pose_rotation(i)
+	if _hips_idx >= 0:
+		_prev_hips_pos = skeleton.get_bone_pose_position(_hips_idx)
+	_pose_smoother_ready = true
+
+
+func _smooth_skeleton_pose(delta: float, smooth_speed: float = 12.0) -> void:
+	if not skeleton:
+		return
+	if not _pose_smoother_ready or _prev_bone_quats.size() != skeleton.get_bone_count():
+		_snapshot_pose_smoother()
+		return
+	var alpha := 1.0 - exp(-smooth_speed * maxf(delta, 0.001))
+	for i in range(skeleton.get_bone_count()):
+		var target_q := skeleton.get_bone_pose_rotation(i)
+		var prev_q := _prev_bone_quats[i]
+		# Garante caminho mais curto (dot >= 0) para o slerp nunca girar 360 graus!
+		if prev_q.dot(target_q) < 0.0:
+			prev_q = -prev_q
+		var blended := prev_q.slerp(target_q, alpha).normalized()
+		skeleton.set_bone_pose_rotation(i, blended)
+		_prev_bone_quats[i] = blended
+	if _hips_idx >= 0:
+		var target_p := skeleton.get_bone_pose_position(_hips_idx)
+		var blended_p := _prev_hips_pos.lerp(target_p, alpha)
+		skeleton.set_bone_pose_position(_hips_idx, blended_p)
+		_prev_hips_pos = blended_p
 
 
 func _compute_skeleton_inv_scale() -> float:
@@ -300,8 +367,7 @@ func _attach_hand_equipment() -> void:
 	body_mat.roughness = 0.65
 	body_mat.metallic = 0.35
 
-	# Mao Esquerda: Lanterna tatica no eixo anatomico real da palma (polegar -> mindinho = +Z local!)
-	# Posicao e Basis medidos com precisao milimetrica no Blender 5.3!
+	# Mao Esquerda: Lanterna tatica no eixo anatomico Z da palma (polegar -> mindinho = +Z local!)
 	if _l_hand_idx >= 0:
 		var l_attach := BoneAttachment3D.new()
 		l_attach.name = "LeftHandAttachment"
@@ -321,8 +387,8 @@ func _attach_hand_equipment() -> void:
 
 		var fl_body_mat := StandardMaterial3D.new()
 		fl_body_mat.albedo_color = Color(0.24, 0.28, 0.35)
-		fl_body_mat.roughness = 0.48
-		fl_body_mat.metallic = 0.50
+		fl_body_mat.roughness = 0.52
+		fl_body_mat.metallic = 0.40
 
 		var tube := MeshInstance3D.new()
 		var cm := CylinderMesh.new()
@@ -369,8 +435,7 @@ func _attach_hand_equipment() -> void:
 		flashlight_tip.position = Vector3(0.0, 0.0, 0.118)
 		hand_flashlight_node.add_child(flashlight_tip)
 
-	# Mao Direita: Pistola tatica 9mm no eixo anatomico real da palma (+Z = cano a frente, +Y = ferrolho/polegar!)
-	# Posicao e Basis medidos com precisao milimetrica no Blender 5.3!
+	# Mao Direita: Pistola tatica 9mm gunmetal no eixo anatomico Z da palma (+Z = cano, +Y = ferrolho!)
 	if _r_hand_idx >= 0:
 		var r_attach := BoneAttachment3D.new()
 		r_attach.name = "RightHandAttachment"
@@ -394,7 +459,6 @@ func _attach_hand_equipment() -> void:
 		gun_mat.roughness = 0.72
 		gun_mat.metallic = 0.25
 
-		# Cabo da pistola exatamente centrado em (0, 0, 0) dentro dos 3 dedos fechados!
 		var grip := MeshInstance3D.new()
 		var gb := BoxMesh.new()
 		gb.size = Vector3(0.024, 0.090, 0.032)
@@ -404,7 +468,6 @@ func _attach_hand_equipment() -> void:
 		grip.rotation_degrees = Vector3(10.0, 0.0, 0.0)
 		pistol_node.add_child(grip)
 
-		# Ferrolho (slide) acima do polegar apontando reto para +Z!
 		var slide := MeshInstance3D.new()
 		var sb := BoxMesh.new()
 		sb.size = Vector3(0.024, 0.030, 0.175)
@@ -413,7 +476,6 @@ func _attach_hand_equipment() -> void:
 		slide.position = Vector3(0.0, 0.046, 0.058)
 		pistol_node.add_child(slide)
 
-		# Armacao inferior + guarda-mato
 		var frame_lower := MeshInstance3D.new()
 		var flb := BoxMesh.new()
 		flb.size = Vector3(0.020, 0.018, 0.142)
@@ -422,7 +484,6 @@ func _attach_hand_equipment() -> void:
 		frame_lower.position = Vector3(0.0, 0.026, 0.048)
 		pistol_node.add_child(frame_lower)
 
-		# Boca do cano
 		var barrel := MeshInstance3D.new()
 		var bm := CylinderMesh.new()
 		bm.top_radius = 0.0075
@@ -435,7 +496,6 @@ func _attach_hand_equipment() -> void:
 		barrel.rotation_degrees = Vector3(90.0, 0.0, 0.0)
 		pistol_node.add_child(barrel)
 
-		# Modulo de mira laser sob o cano
 		var diode := MeshInstance3D.new()
 		var dm := BoxMesh.new()
 		dm.size = Vector3(0.016, 0.014, 0.046)
@@ -454,7 +514,6 @@ func _attach_hand_equipment() -> void:
 		pistol_muzzle.position = Vector3(0.0, 0.018, 0.132)
 		pistol_node.add_child(pistol_muzzle)
 
-		# Clarao 3D estrelado estilo PS1 / Resident Evil projetando-se reto a frente (+Z)!
 		muzzle_flash_mesh = MeshInstance3D.new()
 		muzzle_flash_mesh.name = "MuzzleFlashMesh"
 		var core_m := CylinderMesh.new()
@@ -546,7 +605,6 @@ func _setup_lights() -> void:
 	laser_mesh.visible = false
 	laser_rig.add_child(laser_mesh)
 
-	# Luz pessoal acoplada a model_root para iluminar rosto, gravata e AMBOS os bracos em 360 graus!
 	personal_spill = OmniLight3D.new()
 	personal_spill.name = "PersonalSpill"
 	personal_spill.position = Vector3(-0.20, 1.56, 0.56)
@@ -562,6 +620,8 @@ func _setup_audio() -> void:
 	_sfx_step = _make_audio_player("res://assets/sfx/footstep_concrete.wav", -10.0)
 	_sfx_click = _make_audio_player("res://assets/sfx/flashlight_click.wav", -8.0)
 	_sfx_reload = _make_audio_player("res://assets/sfx/reload_click.wav", -6.0)
+	_sfx_bite = _make_audio_player("res://assets/sfx/zombie_bite.wav", -3.0)
+	_sfx_hurt = _make_audio_player("res://assets/sfx/miriam_hurt.wav", -4.0)
 
 
 func _make_audio_player(path: String, vol_db: float) -> AudioStreamPlayer:
@@ -587,7 +647,25 @@ func set_aim_target(world_pt: Vector3) -> void:
 	aim_world_point = world_pt
 
 
+func set_facing_yaw(yaw: float) -> void:
+	_facing_yaw = yaw
+	if model_root:
+		model_root.rotation.y = yaw
+
+
+func get_health_state_label() -> String:
+	if is_dead or hp <= 0:
+		return "Morta (0/3)"
+	if hp == 1:
+		return "Crítica (1/3)"
+	if hp == 2:
+		return "Ferida (2/3)"
+	return "Normal (3/3)"
+
+
 func toggle_flashlight() -> void:
+	if is_dead:
+		return
 	flashlight_on = not flashlight_on
 	if flashlight_spot:
 		flashlight_spot.visible = flashlight_on
@@ -597,41 +675,51 @@ func toggle_flashlight() -> void:
 
 
 func toggle_crouch() -> void:
+	if is_dead:
+		return
 	set_crouching(not is_crouching)
 
 
 func set_crouching(active: bool) -> void:
 	is_crouching = active
 	if capsule_shape and col_node:
-		capsule_shape.height = 1.18 if active else 1.64
-		col_node.position.y = 0.59 if active else 0.82
+		capsule_shape.height = 1.12 if active else 1.64
+		col_node.position.y = 0.56 if active else 0.82
 	if personal_spill:
-		personal_spill.position.y = 1.18 if active else 1.56
+		personal_spill.position.y = 1.12 if active else 1.56
 
 
 func set_aiming(active: bool) -> void:
+	if is_dead and active:
+		return
 	is_aiming = active
 	if laser_mesh:
-		laser_mesh.visible = active and _reload_timer <= 0.0
-	if pistol_node:
-		pistol_node.visible = active
+		laser_mesh.visible = active and _reload_timer <= 0.0 and not is_dead
+	if pistol_node and active:
+		pistol_node.visible = true
 	if flashlight_spot:
-		flashlight_spot.spot_angle = 23.0 if active else 32.0
-		flashlight_spot.light_energy = 6.2 if active else 5.4
-	_update_blend_shapes(1.0)
+		flashlight_spot.spot_angle = 22.0 if active else 32.0
+		flashlight_spot.light_energy = 6.4 if active else 5.4
+	if not active and model_root:
+		# Ao soltar a mira, preserva EXATAMENTE a direcao onde Miriam foi deixada!
+		_facing_yaw = model_root.rotation.y
 
 
 func start_reload() -> void:
-	if _reload_timer > 0.0 or ammo >= MAG_SIZE:
+	if is_dead or _reload_timer > 0.0 or ammo >= MAG_SIZE:
 		return
 	_reload_timer = RELOAD_DURATION
 	if laser_mesh:
 		laser_mesh.visible = false
+	if pistol_node:
+		pistol_node.visible = true
 	_play_sfx(_sfx_reload, 0.98, 1.03)
+	if _reload_anim_name != "":
+		_play_native_anim(_reload_anim_name, 0.14, true)
 
 
 func try_shoot() -> bool:
-	if not is_aiming or _fire_timer > 0.0 or _reload_timer > 0.0:
+	if is_dead or (not is_aiming) or _fire_timer > 0.0 or _reload_timer > 0.0 or _bite_stagger_timer > 0.15:
 		return false
 	if ammo <= 0:
 		start_reload()
@@ -642,8 +730,10 @@ func try_shoot() -> bool:
 	_recoil_kick = 1.0
 	_recoil_anim_timer = 0.36
 	_recoil_just_fired = true
-	_muzzle_flash_timer = 0.065
+	_muzzle_flash_timer = 0.068
 
+	if pistol_node:
+		pistol_node.visible = true
 	if muzzle_flash_mesh:
 		muzzle_flash_mesh.visible = true
 		muzzle_flash_mesh.rotation.z = randf() * TAU
@@ -656,8 +746,13 @@ func try_shoot() -> bool:
 	# Raycast 3D real da boca da pistola (+Z local de pistol_node) em zumbi (camada 4) ou cenario (camada 1)!
 	var muzzle_pos := pistol_muzzle.global_position if (pistol_muzzle and pistol_muzzle.is_inside_tree()) else (global_position + Vector3(0.0, 1.25, 0.0))
 	var shoot_dir := pistol_node.global_basis.z.normalized() if (pistol_node and pistol_node.is_inside_tree()) else (model_root.global_basis * Vector3(0.0, 0.0, 1.0)).normalized()
-	shoot_dir.y = clampf(shoot_dir.y, -0.08, 0.08)
-	shoot_dir = shoot_dir.normalized()
+	# Em mira estilo Zomboid, alinha suavemente o disparo na horizontal em direcao ao alvo do cursor
+	var to_cursor := Vector3(aim_world_point.x - muzzle_pos.x, 0.0, aim_world_point.z - muzzle_pos.z)
+	if to_cursor.length() > 0.35:
+		shoot_dir = Vector3(shoot_dir.x, 0.0, shoot_dir.z).normalized().slerp(to_cursor.normalized(), 0.72).normalized()
+	else:
+		shoot_dir.y = clampf(shoot_dir.y, -0.06, 0.06)
+		shoot_dir = shoot_dir.normalized()
 
 	var hit_pos := muzzle_pos + shoot_dir * 12.0
 	if get_world_3d() and get_world_3d().direct_space_state:
@@ -673,8 +768,83 @@ func try_shoot() -> bool:
 			_spawn_impact_sparks(hit_pos, res.get("normal", -shoot_dir), is_enemy)
 
 	_spawn_shell_casing(muzzle_pos)
-	shot_fired.emit(hit_pos, 0.075)
+	shot_fired.emit(hit_pos, 0.085)
 	return true
+
+
+func receive_zombie_bite(attacker_pos: Vector3, force_ignore_invuln: bool = false) -> bool:
+	if is_dead:
+		return false
+	if (not force_ignore_invuln) and _bite_invuln_timer > 0.0:
+		return false
+
+	bites_taken += 1
+	hp = maxi(0, MAX_HP - bites_taken)
+	_bite_invuln_timer = BITE_INVULN_DURATION
+
+	# Vira Miriam para encarar o zumbi no instante da mordida e aplica recuo fisico
+	var to_z := attacker_pos - global_position
+	to_z.y = 0.0
+	if to_z.length() > 0.05:
+		_facing_yaw = atan2(to_z.x, to_z.z)
+		if model_root:
+			model_root.rotation.y = _facing_yaw
+		var push_away := -to_z.normalized()
+		velocity = push_away * (1.8 if hp > 0 else 0.7)
+
+	set_aiming(false)
+	set_crouching(false)
+	_reload_timer = 0.0
+
+	_play_sfx(_sfx_bite, 0.94, 1.06)
+	_play_sfx(_sfx_hurt, 0.96, 1.05)
+	_spawn_impact_sparks(global_position + Vector3(0.0, 1.28, 0.0), (to_z.normalized() if to_z.length() > 0.05 else Vector3.FORWARD), true)
+
+	if hp <= 0:
+		is_dead = true
+		_bite_stagger_timer = 0.0
+		if pistol_node:
+			pistol_node.visible = false
+		if laser_mesh:
+			laser_mesh.visible = false
+		current_anim_label = "Morta (3/3 Mordidas)"
+		if _death_fall_anim_name != "":
+			_play_native_anim(_death_fall_anim_name, 0.14, true)
+		bite_received.emit(bites_taken, hp, true)
+		player_died.emit()
+	else:
+		_bite_stagger_timer = BITE_STAGGER_DURATION
+		current_anim_label = "Mordida! (%d/3)" % bites_taken
+		if _hit_bite_anim_name != "":
+			_play_native_anim(_hit_bite_anim_name, 0.10, true)
+		bite_received.emit(bites_taken, hp, false)
+
+	return true
+
+
+func reset_player() -> void:
+	is_dead = false
+	hp = MAX_HP
+	bites_taken = 0
+	ammo = MAG_SIZE
+	_fire_timer = 0.0
+	_recoil_kick = 0.0
+	_recoil_anim_timer = 0.0
+	_recoil_just_fired = false
+	_reload_timer = 0.0
+	_bite_stagger_timer = 0.0
+	_bite_invuln_timer = 0.0
+	_aim_blend = 0.0
+	position = spawn_pos
+	velocity = Vector3.ZERO
+	set_crouching(false)
+	set_aiming(false)
+	if pistol_node:
+		pistol_node.visible = false
+	if _idle_anim_name != "":
+		_play_native_anim(_idle_anim_name, 0.0, true)
+		_snapshot_pose_smoother()
+	current_anim_label = "Parada (Feminina)"
 
 
 func _spawn_impact_sparks(pos: Vector3, normal: Vector3, is_blood: bool = false) -> void:
@@ -683,10 +853,10 @@ func _spawn_impact_sparks(pos: Vector3, normal: Vector3, is_blood: bool = false)
 		return
 	var spark_mat := StandardMaterial3D.new()
 	if is_blood:
-		spark_mat.albedo_color = Color(0.68, 0.06, 0.08)
+		spark_mat.albedo_color = Color(0.72, 0.05, 0.07)
 		spark_mat.emission_enabled = true
-		spark_mat.emission = Color(0.48, 0.04, 0.06)
-		spark_mat.emission_energy_multiplier = 2.2
+		spark_mat.emission = Color(0.55, 0.04, 0.06)
+		spark_mat.emission_energy_multiplier = 2.6
 	else:
 		spark_mat.albedo_color = Color(1.0, 0.85, 0.42)
 		spark_mat.emission_enabled = true
@@ -694,17 +864,18 @@ func _spawn_impact_sparks(pos: Vector3, normal: Vector3, is_blood: bool = false)
 		spark_mat.emission_energy_multiplier = 5.5
 	spark_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
 
-	for i in range(5):
+	var count := 8 if is_blood else 5
+	for i in range(count):
 		var m := MeshInstance3D.new()
 		var bm := BoxMesh.new()
-		bm.size = Vector3(0.022, 0.022, 0.022)
+		bm.size = Vector3(0.026, 0.026, 0.026) if is_blood else Vector3(0.022, 0.022, 0.022)
 		m.mesh = bm
 		m.material_override = spark_mat
 		m.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		parent_world.add_child(m)
-		m.global_position = pos + normal * 0.02
-		var vel := (normal * randf_range(1.4, 3.2) + Vector3(randf_range(-1.6, 1.6), randf_range(0.5, 2.4), randf_range(-1.6, 1.6)))
-		_fx_items.append({"node": m, "vel": vel, "life": randf_range(0.14, 0.28), "gravity": 9.0})
+		m.global_position = pos + normal * 0.03
+		var vel := (normal * randf_range(1.2, 2.8) + Vector3(randf_range(-1.5, 1.5), randf_range(0.4, 2.2), randf_range(-1.5, 1.5)))
+		_fx_items.append({"node": m, "vel": vel, "life": randf_range(0.18, 0.36), "gravity": 9.0})
 
 
 func _spawn_shell_casing(origin: Vector3) -> void:
@@ -755,9 +926,9 @@ func _step_fx(delta: float) -> void:
 func _update_blend_shapes(delta: float) -> void:
 	if not char_mesh:
 		return
-	var t_r := 1.0 if is_aiming else 0.0
-	var t_l := 1.0 if flashlight_on else 0.20
-	var rate := clampf(14.0 * delta, 0.0, 1.0)
+	var t_r := 1.0 if (is_aiming or _reload_timer > 0.0) else 0.0
+	var t_l := 1.0 if (flashlight_on and not is_dead) else 0.20
+	var rate := clampf(11.0 * delta, 0.0, 1.0)
 	_grip_r_val = lerpf(_grip_r_val, t_r, rate)
 	_grip_l_val = lerpf(_grip_l_val, t_l, rate)
 	if _bs_grip_right >= 0:
@@ -766,7 +937,7 @@ func _update_blend_shapes(delta: float) -> void:
 		char_mesh.set_blend_shape_value(_bs_grip_left, _grip_l_val)
 
 
-func _play_native_anim(anim_name: String, blend_sec: float = 0.14, reset_pos: bool = false) -> void:
+func _play_native_anim(anim_name: String, blend_sec: float = 0.22, reset_pos: bool = false) -> void:
 	if not anim_player or anim_name == "":
 		return
 	if reset_pos or _active_anim != anim_name or not anim_player.is_playing():
@@ -776,24 +947,25 @@ func _play_native_anim(anim_name: String, blend_sec: float = 0.14, reset_pos: bo
 			anim_player.seek(0.0, true)
 
 
-func _apply_upper_body_aim_overlay(recoil_weight: float = 0.0, reload_dip_frac: float = 0.0) -> void:
-	if not skeleton or _aim_upper_quats.is_empty():
+func _apply_upper_body_aim_overlay(aim_weight: float, recoil_weight: float = 0.0) -> void:
+	if not skeleton or _aim_upper_quats.is_empty() or aim_weight <= 0.005:
 		return
+	var w := clampf(aim_weight, 0.0, 1.0)
+	var smooth_w := w * w * (3.0 - 2.0 * w)
 	for bidx in _upper_aim_bones:
 		if not _aim_upper_quats.has(bidx):
 			continue
-		var q: Quaternion = _aim_upper_quats[bidx]
+		var target_q: Quaternion = _aim_upper_quats[bidx]
 		if recoil_weight > 0.01 and _recoil_upper_quats.has(bidx):
-			q = q.slerp(_recoil_upper_quats[bidx], clampf(recoil_weight, 0.0, 1.0))
-		if reload_dip_frac > 0.01 and (bidx == _r_arm_idx or bidx == _r_forearm_idx):
-			q = q * Quaternion(Vector3.RIGHT, reload_dip_frac * 0.45)
-		skeleton.set_bone_pose_rotation(bidx, q.normalized())
+			target_q = target_q.slerp(_recoil_upper_quats[bidx], clampf(recoil_weight, 0.0, 1.0))
+		var cur_q := skeleton.get_bone_pose_rotation(bidx)
+		if cur_q.dot(target_q) < 0.0:
+			target_q = -target_q
+		skeleton.set_bone_pose_rotation(bidx, cur_q.slerp(target_q, smooth_w).normalized())
 
-	# Quando agachada, o tronco (Hips+Spine+Spine1+Spine2) inclina ~28 deg a frente:
-	# compensa esse pitch no espaco do esqueleto nos ombros/bracos para que pistola E lanterna
-	# apontem retas na horizontal (altura do peito do zumbi) em vez de mirar para o chao!
+	# Quando agachada, compensa suavemente o pitch do tronco (~36 deg no novo agachamento profundo natural!)
 	if is_crouching:
-		var comp_q := Quaternion(Vector3.RIGHT, deg_to_rad(-28.0))
+		var comp_q := Quaternion(Vector3.RIGHT, deg_to_rad(-36.0 * smooth_w))
 		for arm_bidx in [_r_arm_idx, _l_arm_idx]:
 			if arm_bidx < 0:
 				continue
@@ -808,41 +980,50 @@ func play_pose_for_capture(anim_name: String, seek_sec: float, overlay_aim: bool
 	if not anim_player or anim_name == "":
 		return
 	_active_anim = anim_name
+	_aim_blend = 1.0 if (is_aiming or overlay_aim) else 0.0
+	if pistol_node:
+		pistol_node.visible = (is_aiming or overlay_aim) and not is_dead
 	anim_player.play(anim_name, 0.0)
 	anim_player.seek(seek_sec, true)
 	if overlay_aim:
-		_apply_upper_body_aim_overlay(recoil_weight, 0.0)
+		_apply_upper_body_aim_overlay(1.0, recoil_weight)
+	_snapshot_pose_smoother()
 	_update_blend_shapes(1.0)
 
 
 func sync_equipment_rigs(delta: float = 1.0, instant: bool = false) -> void:
-	var blend := 1.0 if instant else clampf(16.0 * delta, 0.0, 1.0)
+	var blend := 1.0 if instant else clampf(14.0 * delta, 0.0, 1.0)
 	if flashlight_rig:
-		var fl_origin := global_position + (model_root.basis * Vector3(0.24, 0.78 if is_crouching else 1.10, 0.30))
-		var fl_dir := (model_root.global_basis * Vector3(0.0, -0.20, 1.0)).normalized()
+		var fl_origin := global_position + (model_root.basis * Vector3(0.20, 0.72 if is_crouching else 1.12, 0.30))
+		var body_fwd := (model_root.global_basis * Vector3(0.0, -0.22, 1.0)).normalized()
+		var fl_dir := body_fwd
 		if flashlight_tip and flashlight_tip.is_inside_tree():
 			fl_origin = flashlight_tip.global_position
 		if hand_flashlight_node and hand_flashlight_node.is_inside_tree():
-			# Usa a direcao real do cano da lanterna (+Z local) combinada suavemente com o alvo!
 			var hand_fl_dir := hand_flashlight_node.global_basis.z.normalized()
-			var target_y := (0.92 if is_crouching else 1.24) if is_aiming else (0.38 if is_crouching else 0.56)
-			var to_aim := Vector3(aim_world_point.x, target_y, aim_world_point.z) - fl_origin
-			if to_aim.length() > 0.25:
-				fl_dir = hand_fl_dir.slerp(to_aim.normalized(), 0.55 if is_aiming else 0.35).normalized()
+			if is_aiming and not is_dead:
+				# Na mira estilo Zomboid, o facho acompanha a mira exatamente junto ao cano da pistola!
+				var target_y := 0.88 if is_crouching else 1.24
+				var to_aim := Vector3(aim_world_point.x, target_y, aim_world_point.z) - fl_origin
+				if to_aim.length() > 0.25:
+					fl_dir = hand_fl_dir.slerp(to_aim.normalized(), 0.65).normalized()
+				else:
+					fl_dir = hand_fl_dir
 			else:
-				fl_dir = hand_fl_dir
+				# Fora da mira (estilo Zomboid!), a lanterna ilumina PARA ONDE MIRIAM ESTA VIRADA, nunca para o mouse!
+				fl_dir = hand_fl_dir.slerp(body_fwd, 0.45).normalized()
 		flashlight_rig.global_position = fl_origin
 		if fl_dir.length() > 0.15 and absf(fl_dir.dot(Vector3.UP)) < 0.99:
 			var desired_fl := Transform3D().looking_at(fl_dir, Vector3.UP).basis
 			flashlight_rig.global_basis = desired_fl if instant else flashlight_rig.global_basis.slerp(desired_fl, blend)
 
 	if laser_rig:
-		var muzzle_pos := global_position + (model_root.basis * Vector3(-0.18, 0.96 if is_crouching else 1.30, 0.62))
+		var muzzle_pos := global_position + (model_root.basis * Vector3(-0.10, 0.92 if is_crouching else 1.28, 0.62))
 		var barrel_dir := (model_root.global_basis * Vector3(0.0, 0.0, 1.0)).normalized()
-		if pistol_muzzle and pistol_muzzle.is_inside_tree() and is_aiming:
+		if pistol_muzzle and pistol_muzzle.is_inside_tree() and is_aiming and not is_dead:
 			muzzle_pos = pistol_muzzle.global_position
 			barrel_dir = pistol_node.global_basis.z.normalized()
-			barrel_dir.y = clampf(barrel_dir.y, -0.40, 0.40)
+			barrel_dir.y = clampf(barrel_dir.y, -0.35, 0.35)
 			barrel_dir = barrel_dir.normalized()
 		laser_rig.global_position = muzzle_pos
 		if barrel_dir.length() > 0.15 and absf(barrel_dir.dot(Vector3.UP)) < 0.99:
@@ -857,6 +1038,10 @@ func step_movement(delta: float, cam_basis: Basis) -> void:
 		_recoil_kick = move_toward(_recoil_kick, 0.0, 4.8 * delta)
 	if _recoil_anim_timer > 0.0:
 		_recoil_anim_timer = maxf(0.0, _recoil_anim_timer - delta)
+	if _bite_stagger_timer > 0.0:
+		_bite_stagger_timer = maxf(0.0, _bite_stagger_timer - delta)
+	if _bite_invuln_timer > 0.0:
+		_bite_invuln_timer = maxf(0.0, _bite_invuln_timer - delta)
 	if _muzzle_flash_timer > 0.0:
 		_muzzle_flash_timer -= delta
 		if _muzzle_flash_timer <= 0.0:
@@ -869,9 +1054,21 @@ func step_movement(delta: float, cam_basis: Basis) -> void:
 		if _reload_timer <= 0.0:
 			ammo = MAG_SIZE
 			if laser_mesh:
-				laser_mesh.visible = is_aiming
+				laser_mesh.visible = is_aiming and not is_dead
 
 	_step_fx(delta)
+
+	# Se morta (3a mordida), termina suavemente a animacao Death_Fall no chao!
+	if is_dead:
+		velocity = velocity.move_toward(Vector3.ZERO, 8.0 * delta)
+		move_and_slide()
+		if anim_player and _death_fall_anim_name != "":
+			_play_native_anim(_death_fall_anim_name, 0.16)
+			anim_player.advance(delta)
+			_smooth_skeleton_pose(delta, 12.0)
+		_update_blend_shapes(delta)
+		sync_equipment_rigs(delta, false)
+		return
 
 	var input_vec := Input.get_vector("move_left", "move_right", "move_up", "move_down")
 	var cam_fwd := -cam_basis.z
@@ -885,11 +1082,12 @@ func step_movement(delta: float, cam_basis: Basis) -> void:
 	if move_dir.length() > 1.0:
 		move_dir = move_dir.normalized()
 
-	var sprinting := Input.is_action_pressed("sprint") and (not is_aiming) and move_dir.length() > 0.1
-	if sprinting and is_crouching:
-		set_crouching(false)
+	if _bite_stagger_timer > 0.25:
+		move_dir = Vector3.ZERO
 
-	var target_speed := aim_speed if is_aiming else (crouch_speed if is_crouching else (run_speed if sprinting else walk_speed))
+	var sprinting := Input.is_action_pressed("sprint") and (not is_aiming) and (not is_crouching) and move_dir.length() > 0.1 and hp > 1
+	var wounded_mult := 0.82 if hp == 1 else 1.0
+	var target_speed := (aim_speed if is_aiming else (crouch_speed if is_crouching else (run_speed if sprinting else walk_speed))) * wounded_mult
 	var target_vel := move_dir * target_speed
 
 	var rate := accel if move_dir.length() > 0.05 else decel
@@ -898,17 +1096,25 @@ func step_movement(delta: float, cam_basis: Basis) -> void:
 	velocity.y = 0.0
 	move_and_slide()
 
-	var look_vec := aim_world_point - global_position
-	look_vec.y = 0.0
-	if look_vec.length() < 0.05:
-		look_vec = Vector3(0.0, 0.0, 1.0)
-	var look_dir := look_vec.normalized()
+	# ROTACAO ESTILO PROJECT ZOMBOID:
+	# - Mirando (RMB segurado ou Q): gira suavemente na direcao do mouse!
+	# - Explorando (sem mira): gira APENAS na direcao do WASD; quando para, FICA VIRADA onde foi deixada!
+	if is_aiming and _bite_stagger_timer <= 0.1:
+		var look_vec := aim_world_point - global_position
+		look_vec.y = 0.0
+		if look_vec.length() > 0.08:
+			_facing_yaw = atan2(look_vec.x, look_vec.z)
+		model_root.rotation.y = lerp_angle(model_root.rotation.y, _facing_yaw, clampf(aim_turn_speed * delta, 0.0, 1.0))
+	else:
+		if move_dir.length() > 0.12:
+			_facing_yaw = atan2(move_dir.x, move_dir.z)
+		model_root.rotation.y = lerp_angle(model_root.rotation.y, _facing_yaw, clampf(turn_speed * delta, 0.0, 1.0))
 
-	var body_dir := look_dir
-	if (not is_aiming) and Vector2(velocity.x, velocity.z).length() > 0.35:
-		body_dir = Vector3(velocity.x, 0.0, velocity.z).normalized()
-	var target_yaw := atan2(body_dir.x, body_dir.z)
-	model_root.rotation.y = lerp_angle(model_root.rotation.y, target_yaw, clampf(turn_speed * delta, 0.0, 1.0))
+	# Transicao suave de levantar/abaixar a arma (0 -> 1 em ~0.24s)
+	var aim_target := 1.0 if (is_aiming and _reload_timer <= 0.0 and _bite_stagger_timer <= 0.0) else 0.0
+	_aim_blend = move_toward(_aim_blend, aim_target, 4.2 * delta)
+	if pistol_node:
+		pistol_node.visible = (is_aiming or _aim_blend > 0.12 or _reload_timer > 0.0) and not is_dead
 
 	var horiz_speed := Vector2(velocity.x, velocity.z).length()
 	_update_animation(delta, horiz_speed, sprinting)
@@ -920,56 +1126,77 @@ func _update_animation(delta: float, horiz_speed: float, sprinting: bool) -> voi
 	if not anim_player:
 		return
 
-	var reload_dip := sin(clampf(_reload_timer / RELOAD_DURATION, 0.0, 1.0) * PI) if _reload_timer > 0.0 else 0.0
+	# Prioridade 1: Reacao a mordida do zumbi (Hit_Bite nativo do Blender!)
+	if _bite_stagger_timer > 0.0 and _hit_bite_anim_name != "":
+		_play_native_anim(_hit_bite_anim_name, 0.10)
+		anim_player.advance(delta)
+		_smooth_skeleton_pose(delta, 18.0)
+		current_anim_label = "Mordida! (%d/3)" % bites_taken
+		return
+
+	# Prioridade 2: Recarga nativa (Reload_Pistol do Blender!)
+	if _reload_timer > 0.0 and _reload_anim_name != "":
+		_play_native_anim(_reload_anim_name, 0.16)
+		anim_player.advance(delta)
+		_smooth_skeleton_pose(delta, 13.0)
+		current_anim_label = "Recarregando..."
+		return
+
+	var smooth_rate := 11.5
 
 	if is_crouching:
 		if horiz_speed > 0.18:
-			_play_native_anim(_crouch_walk_anim_name, 0.14)
+			_play_native_anim(_crouch_walk_anim_name, 0.24)
 			var spd := clampf(horiz_speed / maxf(crouch_speed, 0.1), 0.65, 1.25)
 			anim_player.advance(delta * spd)
 			_check_step_sfx(0.82, 0.94, -4.5)
-			if is_aiming:
-				_apply_upper_body_aim_overlay(_recoil_kick, reload_dip)
-			current_anim_label = "Recarregando..." if _reload_timer > 0.0 else ("Mirando Agachada" if is_aiming else "Andando Agachada")
+			if _aim_blend > 0.01:
+				_apply_upper_body_aim_overlay(_aim_blend, _recoil_kick)
+			current_anim_label = "Mirando Agachada" if is_aiming else "Andando Agachada"
 		else:
-			_play_native_anim(_crouch_idle_anim_name, 0.14)
+			_play_native_anim(_crouch_idle_anim_name, 0.26)
 			anim_player.advance(delta)
-			if is_aiming:
-				_apply_upper_body_aim_overlay(_recoil_kick, reload_dip)
-			current_anim_label = "Recarregando..." if _reload_timer > 0.0 else ("Disparando Agachada!" if _recoil_kick > 0.2 else ("Mira Agachada" if is_aiming else "Agachada (Furtiva)"))
+			if _aim_blend > 0.01:
+				_apply_upper_body_aim_overlay(_aim_blend, _recoil_kick)
+			current_anim_label = "Disparando Agachada!" if _recoil_kick > 0.2 else ("Mira Agachada" if is_aiming else "Agachada (Furtiva)")
+		_smooth_skeleton_pose(delta, 22.0 if _recoil_kick > 0.15 else 10.5)
 		return
 
-	if horiz_speed > 0.22:
+	if horiz_speed > 0.20:
 		var target_anim := _run_anim_name if sprinting else _walk_anim_name
-		_play_native_anim(target_anim, 0.15)
-		var speed_scale := clampf(horiz_speed / (run_speed if sprinting else walk_speed), 0.65, 1.25)
+		_play_native_anim(target_anim, 0.24)
+		var speed_scale := clampf(horiz_speed / (run_speed if sprinting else walk_speed), 0.60, 1.25)
 		anim_player.advance(delta * speed_scale)
 		_check_step_sfx(1.02 if sprinting else 0.94, 1.14 if sprinting else 1.06, 2.0 if sprinting else 0.0)
-		if is_aiming:
-			_apply_upper_body_aim_overlay(_recoil_kick, reload_dip)
-		if _reload_timer > 0.0:
-			current_anim_label = "Recarregando..."
-		elif _recoil_kick > 0.2:
+		if _aim_blend > 0.01:
+			_apply_upper_body_aim_overlay(_aim_blend, _recoil_kick)
+		smooth_rate = 24.0 if _recoil_kick > 0.15 else 13.0
+		if _recoil_kick > 0.2:
 			current_anim_label = "Disparando!"
 		else:
-			current_anim_label = "Correndo (Feminino)" if sprinting else ("Mirando + Andando" if is_aiming else "Andando (Feminino)")
+			current_anim_label = "Correndo (Feminino)" if sprinting else ("Mira Zomboid + Andando" if is_aiming else "Andando (Feminino)")
 	else:
 		if is_aiming:
 			if _recoil_anim_timer > 0.0 and _shoot_recoil_anim_name != "":
 				var restart_recoil := _recoil_just_fired
 				_recoil_just_fired = false
-				_play_native_anim(_shoot_recoil_anim_name, 0.02, restart_recoil)
+				_play_native_anim(_shoot_recoil_anim_name, 0.04, restart_recoil)
 				anim_player.advance(delta)
+				smooth_rate = 28.0
 			else:
-				_play_native_anim(_aim_idle_anim_name, 0.12)
+				_play_native_anim(_aim_idle_anim_name, 0.24)
 				anim_player.advance(delta)
-			if reload_dip > 0.01:
-				_apply_upper_body_aim_overlay(0.0, reload_dip)
-			current_anim_label = "Recarregando..." if _reload_timer > 0.0 else ("Disparando!" if _recoil_kick > 0.2 else "Mira Tática")
+				smooth_rate = 11.0
+			current_anim_label = "Disparando!" if _recoil_kick > 0.2 else "Mira Tática (Harries)"
 		else:
-			_play_native_anim(_idle_anim_name, 0.16)
+			_play_native_anim(_idle_anim_name, 0.26)
 			anim_player.advance(delta)
-			current_anim_label = "Parada (Feminina)"
+			if _aim_blend > 0.01:
+				_apply_upper_body_aim_overlay(_aim_blend, 0.0)
+			smooth_rate = 10.0
+			current_anim_label = "Parada (%s)" % get_health_state_label()
+
+	_smooth_skeleton_pose(delta, smooth_rate)
 
 
 func _check_step_sfx(p_min: float, p_max: float, vol_off: float) -> void:
@@ -1003,4 +1230,7 @@ func get_diagnostics() -> Dictionary:
 		"crouch_walk_anim": _crouch_walk_anim_name,
 		"aim_idle_anim": _aim_idle_anim_name,
 		"shoot_recoil_anim": _shoot_recoil_anim_name,
+		"reload_anim": _reload_anim_name,
+		"hit_bite_anim": _hit_bite_anim_name,
+		"death_fall_anim": _death_fall_anim_name,
 	}

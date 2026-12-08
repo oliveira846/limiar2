@@ -391,11 +391,48 @@ def bake_protagonist_animations(arm_obj, mesh_obj):
         lh.rotation_quaternion = (base_w.inverted() @ lh_new_w).to_quaternion()
         bpy.context.view_layer.update()
 
-    def align_right_pistol_aim(pitch_kick=0.0, elbow_kick=0.0, shoulder_kick=0.0):
-        set_q("mixamorig:RightShoulder", 0.0, -shoulder_kick, 14.0)
-        set_q("mixamorig:RightArm", 84.2 - pitch_kick, 23.5, 18.2 - pitch_kick * 0.35)
-        set_q("mixamorig:RightForeArm", 3.9 + elbow_kick, 44.8, 6.0)
-        set_q("mixamorig:RightHand", 0.0, 0.0, 0.0)
+    def solve_two_bone_ik_arm(side, target_wrist_w, pole_dir_w, roll_ref_local, roll_ref_w):
+        arm_b = f"mixamorig:{side}Arm"
+        fore_b = f"mixamorig:{side}ForeArm"
+        hand_b = f"mixamorig:{side}Hand"
+        bpy.context.view_layer.update()
+        sh_pos = arm_obj.matrix_world @ pb[arm_b].head
+        l1 = (arm_obj.matrix_world @ pb[fore_b].head - sh_pos).length
+        l2 = (arm_obj.matrix_world @ pb[hand_b].head - (arm_obj.matrix_world @ pb[fore_b].head)).length
+        to_t = target_wrist_w - sh_pos
+        d = max(0.05, min(to_t.length, (l1 + l2) * 0.992))
+        fwd = to_t.normalized()
+        cos_a = max(-1.0, min(1.0, (l1 * l1 + d * d - l2 * l2) / (2.0 * l1 * d)))
+        ang_a = math.acos(cos_a)
+        pole = (pole_dir_w - fwd * pole_dir_w.dot(fwd)).normalized()
+        dir_upper = (fwd * math.cos(ang_a) + pole * math.sin(ang_a)).normalized()
+        elbow_pos = sh_pos + dir_upper * l1
+        dir_fore = (target_wrist_w - elbow_pos).normalized()
+        aim_bone_y_and_roll(arm_b, dir_upper, Vector((0, 0, 1)), -pole)
+        aim_bone_y_and_roll(fore_b, dir_fore, roll_ref_local, roll_ref_w)
+        bpy.context.view_layer.update()
+
+    def pose_harries_close_aim(pitch_kick=0.0, elbow_kick=0.0, shoulder_kick=0.0, breath=0.0):
+        set_q("mixamorig:RightShoulder", 0.0, -shoulder_kick + 10.0, 12.0)
+        set_q("mixamorig:RightArm", 86.0 - pitch_kick, 19.0, 26.0 - pitch_kick * 0.35)
+        set_q("mixamorig:RightForeArm", 6.0 + elbow_kick, 44.5, 4.0)
+        set_q("mixamorig:RightHand", 0.0, 0.0, -6.0)
+        bpy.context.view_layer.update()
+        rh_w = arm_obj.matrix_world @ pb["mixamorig:RightHand"].head
+        set_q("mixamorig:LeftShoulder", -2.0, 16.0, 6.0)
+        bpy.context.view_layer.update()
+        target_lh = Vector((rh_w.x + 0.068, rh_w.y + 0.042, rh_w.z - 0.064 + 0.005 * breath))
+        solve_two_bone_ik_arm("Left", target_lh, Vector((0.55, -0.15, -0.82)), fl_beam_in_lf, Vector((0.0, -1.0, -0.02)))
+        des_beam = Vector((0.0, -1.0, -0.02)).normalized()
+        lh = pb["mixamorig:LeftHand"]
+        lh_w = (arm_obj.matrix_world @ lh.matrix).to_3x3()
+        z_w = (lh_w @ fl_beam_in_lh).normalized()
+        rot_q = z_w.rotation_difference(des_beam)
+        lh_new_w = rot_q.to_matrix() @ lh_w
+        p = lh.parent
+        base_w = (arm_obj.matrix_world @ p.matrix).to_3x3() @ (p.bone.matrix_local.inverted() @ lh.bone.matrix_local).to_3x3()
+        lh.rotation_mode = 'QUATERNION'
+        lh.rotation_quaternion = (base_w.inverted() @ lh_new_w).to_quaternion()
         bpy.context.view_layer.update()
 
     def pose_arms_relaxed(sway_r=0.0, sway_l=0.0, crouch=False):
@@ -406,11 +443,24 @@ def bake_protagonist_animations(arm_obj, mesh_obj):
             set_q("mixamorig:RightHand", 0.0, 0.0, -6.0)
             align_left_flashlight((-2.0, 2.0, 6.0), (0.28, -0.14 + sway_l, -0.95), (-0.28, -0.84 + sway_l, -0.46), (0.0, -0.92, -0.38))
         else:
-            set_q("mixamorig:RightShoulder", 3.0, 4.0, -6.0)
-            aim_bone_y_and_roll("mixamorig:RightArm", Vector((-0.26, -0.20 + sway_r, -0.94)), Vector((0, 0, 1)), Vector((0.40, -0.90, 0.0)))
-            aim_bone_y_and_roll("mixamorig:RightForeArm", Vector((-0.12, -0.84 + sway_r, -0.52)), Vector((0, 0, 1)), Vector((0.75, -0.60, 0.0)))
+            set_q("mixamorig:RightShoulder", 4.0, 2.0, -10.0)
+            aim_bone_y_and_roll("mixamorig:RightArm", Vector((-0.12, 0.14 + sway_r, -0.98)), Vector((0, 0, 1)), Vector((0.35, -0.92, 0.0)))
+            aim_bone_y_and_roll("mixamorig:RightForeArm", Vector((0.10, -0.84 + sway_r, -0.53)), Vector((0, 0, 1)), Vector((0.80, -0.55, 0.0)))
             set_q("mixamorig:RightHand", 0.0, 0.0, -6.0)
-            align_left_flashlight((-2.0, 6.0, 4.0), (0.34, -0.34 + sway_l, -0.88), (-0.38, -0.86 + sway_l, -0.34), (0.0, -0.94, -0.34))
+            align_left_flashlight((-2.0, 4.0, 4.0), (0.16, 0.08 + sway_l, -0.98), (-0.28, -0.88 + sway_l, -0.38), (0.0, -0.95, -0.30))
+
+    all_verts_step = list(range(0, len(mesh_obj.data.vertices), 8))
+
+    def ground_hips_all(target_z=0.01):
+        bpy.context.view_layer.update()
+        dg = bpy.context.evaluated_depsgraph_get()
+        eo = mesh_obj.evaluated_get(dg)
+        em = eo.to_mesh()
+        emw = eo.matrix_world
+        mz = min((emw @ em.vertices[i].co).z for i in all_verts_step)
+        eo.to_mesh_clear()
+        pb["mixamorig:Hips"].location.y += (target_z - mz) / arm_obj.scale.x
+        bpy.context.view_layer.update()
 
     def create_fresh_action(name):
         old = bpy.data.actions.get(name)
@@ -452,94 +502,203 @@ def bake_protagonist_animations(arm_obj, mesh_obj):
         ground_hips(0.0)
         key_all(f)
 
-    # 2. Crouch_Idle
+    # 2. Crouch_Idle (agachamento compacto natural igual referencia 'AGACHAR')
     act_crouch = create_fresh_action("Crouch_Idle")
     for f in range(0, 49, 6):
         t = 2.0 * math.pi * (f / 48.0)
         br = math.sin(t)
         reset_pose()
-        set_q("mixamorig:Hips", 14.0 + 0.6 * br, -4.0, 0.0)
-        set_q("mixamorig:Spine", 8.0 + 0.5 * br, 1.5, 0.0)
-        set_q("mixamorig:Spine1", 7.0 + 0.9 * br, 1.5, 0.0)
-        set_q("mixamorig:Spine2", 4.0 + 1.0 * br, 1.0, 0.0)
-        set_q("mixamorig:Neck", -14.0 - 0.8 * br, 0.0, 0.0)
-        set_q("mixamorig:Head", -14.0 - 0.8 * br, 1.5 * math.sin(t), 0.0)
-        set_q("mixamorig:LeftUpLeg", -78.0 - 1.0 * br, -12.0, -4.0)
-        set_q("mixamorig:LeftLeg", 94.0 + 1.5 * br, 0.0, 0.0)
-        set_q("mixamorig:LeftFoot", -27.0 - 0.5 * br, 0.0, 3.0)
-        set_q("mixamorig:RightUpLeg", -56.0 - 1.0 * br, 12.0, 4.0)
-        set_q("mixamorig:RightLeg", 104.0 + 1.5 * br, 0.0, 0.0)
-        set_q("mixamorig:RightFoot", -50.0 - 0.5 * br, 0.0, -3.0)
+        set_q("mixamorig:Hips", 22.0 + 0.8 * br, -6.0, 0.0)
+        set_q("mixamorig:Spine", 12.0 + 0.5 * br, 2.0, 0.0)
+        set_q("mixamorig:Spine1", 10.0 + 0.8 * br, 2.0, 0.0)
+        set_q("mixamorig:Spine2", 6.0 + 1.0 * br, 2.0, 0.0)
+        set_q("mixamorig:Neck", -22.0 - 0.8 * br, 0.0, 0.0)
+        set_q("mixamorig:Head", -22.0 - 0.8 * br, 1.5 * math.sin(t), 0.0)
+        set_q("mixamorig:LeftUpLeg", -98.0 - 1.0 * br, -6.0, -3.5)
+        set_q("mixamorig:LeftLeg", 112.0 + 1.5 * br, 0.0, 0.0)
+        set_q("mixamorig:LeftFoot", -34.0 - 0.5 * br, 0.0, 2.5)
+        set_q("mixamorig:RightUpLeg", -62.0 - 1.0 * br, 6.0, 3.5)
+        set_q("mixamorig:RightLeg", 124.0 + 1.5 * br, 0.0, 0.0)
+        set_q("mixamorig:RightFoot", -58.0 - 0.5 * br, 0.0, -2.5)
         pose_arms_relaxed(0.01 * br, -0.01 * br, True)
         ground_hips(0.0)
         key_all(f)
 
-    # 3. Crouch_Walk
+    # 3. Crouch_Walk (caminhada cautelosa agachada natural)
     act_cwalk = create_fresh_action("Crouch_Walk")
     for f in range(0, 37, 3):
         t = 2.0 * math.pi * (f / 36.0)
         s, c = math.sin(t), math.cos(t)
         bob = abs(s)
         reset_pose()
-        set_q("mixamorig:Hips", 16.0 + 1.5 * bob, 6.0 * s, 2.0 * s)
-        set_q("mixamorig:Spine", 8.0, -2.5 * s, -1.0 * s)
-        set_q("mixamorig:Spine1", 6.0, -2.5 * s, -1.0 * s)
-        set_q("mixamorig:Spine2", 4.0, -1.5 * s, 0.0)
-        set_q("mixamorig:Neck", -14.0, 1.5 * s, 0.0)
-        set_q("mixamorig:Head", -14.0, 1.0 * s, 0.0)
+        set_q("mixamorig:Hips", 20.0 + 2.0 * bob, 6.5 * s, 2.2 * s)
+        set_q("mixamorig:Spine", 11.0, -3.0 * s, -1.0 * s)
+        set_q("mixamorig:Spine1", 8.0, -2.5 * s, -1.0 * s)
+        set_q("mixamorig:Spine2", 5.0, -1.5 * s, 0.0)
+        set_q("mixamorig:Neck", -20.0, 1.5 * s, 0.0)
+        set_q("mixamorig:Head", -18.0, 1.0 * s, 0.0)
         l_lift, r_lift = max(0.0, s), max(0.0, -s)
-        set_q("mixamorig:LeftUpLeg", -66.0 - 22.0 * c - 14.0 * l_lift, -10.0, -4.0)
-        set_q("mixamorig:LeftLeg", 92.0 + 14.0 * c + 18.0 * l_lift, 0.0, 0.0)
-        set_q("mixamorig:LeftFoot", -34.0 + 8.0 * c - 6.0 * l_lift, 0.0, 3.0)
-        set_q("mixamorig:RightUpLeg", -66.0 + 22.0 * c - 14.0 * r_lift, 10.0, 4.0)
-        set_q("mixamorig:RightLeg", 92.0 - 14.0 * c + 18.0 * r_lift, 0.0, 0.0)
-        set_q("mixamorig:RightFoot", -34.0 - 8.0 * c - 6.0 * r_lift, 0.0, -3.0)
-        pose_arms_relaxed(0.05 * s, -0.03 * s, True)
+        set_q("mixamorig:LeftUpLeg", -70.0 - 24.0 * c - 14.0 * l_lift, -6.0, -3.5)
+        set_q("mixamorig:LeftLeg", 92.0 + 18.0 * c + 20.0 * l_lift, 0.0, 0.0)
+        set_q("mixamorig:LeftFoot", -36.0 + 10.0 * c - 8.0 * l_lift, 0.0, 2.5)
+        set_q("mixamorig:RightUpLeg", -70.0 + 24.0 * c - 14.0 * r_lift, 6.0, 3.5)
+        set_q("mixamorig:RightLeg", 92.0 - 18.0 * c + 20.0 * r_lift, 0.0, 0.0)
+        set_q("mixamorig:RightFoot", -36.0 - 10.0 * c - 8.0 * r_lift, 0.0, -2.5)
+        pose_arms_relaxed(0.14 * c, -0.10 * c, True)
         ground_hips(0.0)
         key_all(f)
 
-    # 4. Aim_Idle
+    # 4. Aim_Idle (Harries duas maos: lanterna colada sob o punho da pistola!)
     act_aim = create_fresh_action("Aim_Idle")
     for f in range(0, 49, 6):
         t = 2.0 * math.pi * (f / 48.0)
         br = math.sin(t)
         reset_pose()
-        set_q("mixamorig:Hips", 3.0, -10.0, 0.0)
-        set_q("mixamorig:Spine", 1.0 + 0.3 * br, 4.0, 0.0)
-        set_q("mixamorig:Spine1", 1.5 + 0.5 * br, 4.0, 0.0)
-        set_q("mixamorig:Spine2", 1.0 + 0.6 * br, 3.0, 0.0)
-        set_q("mixamorig:Neck", -1.5 - 0.5 * br, -1.0, 0.0)
-        set_q("mixamorig:Head", -1.0 - 0.5 * br, 0.0, 0.0)
-        set_q("mixamorig:LeftUpLeg", -14.0, -6.0, -2.5)
+        set_q("mixamorig:Hips", 4.0, -14.0, 0.0)
+        set_q("mixamorig:Spine", 1.5 + 0.3 * br, 5.0, 0.0)
+        set_q("mixamorig:Spine1", 2.0 + 0.5 * br, 5.0, 0.0)
+        set_q("mixamorig:Spine2", 1.5 + 0.6 * br, 4.0, 0.0)
+        set_q("mixamorig:Neck", -2.0 - 0.5 * br, -1.0, 0.0)
+        set_q("mixamorig:Head", -1.5 - 0.5 * br, 1.0, 0.0)
+        set_q("mixamorig:LeftUpLeg", -16.0, -5.0, -2.0)
         set_q("mixamorig:LeftLeg", 22.0, 0.0, 0.0)
-        set_q("mixamorig:LeftFoot", -10.0, 0.0, 2.0)
-        set_q("mixamorig:RightUpLeg", 8.0, 8.0, 2.5)
-        set_q("mixamorig:RightLeg", 14.0, 0.0, 0.0)
+        set_q("mixamorig:LeftFoot", -8.0, 0.0, 2.0)
+        set_q("mixamorig:RightUpLeg", 12.0, 8.0, 2.5)
+        set_q("mixamorig:RightLeg", 12.0, 0.0, 0.0)
         set_q("mixamorig:RightFoot", -20.0, 0.0, -2.0)
-        align_right_pistol_aim(0.6 * br, 0.0, 0.0)
-        align_left_flashlight((-3.0, 8.0, 4.0 + 0.5 * br), (0.32, -0.60, -0.73), (-0.78, -0.58, 0.22 + 0.015 * br), (0.0, -1.0, -0.04))
+        pose_harries_close_aim(0.6 * br, 0.0, 0.0, br)
         ground_hips(0.0)
         key_all(f)
 
     # 5. Shoot_Recoil
     act_recoil = create_fresh_action("Shoot_Recoil")
-    for f, pk, ek, sk, spk in [(0,0,0,0,0), (2,18.0,12.5,8.0,-4.5), (5,6.0,4.5,2.5,-1.5), (8,-1.2,0,0,0.5), (12,0,0,0,0)]:
+    for f, pk, ek, sk, spk in [(0,0,0,0,0), (2,17.0,11.0,7.5,-4.0), (5,5.5,4.0,2.2,-1.4), (8,-1.0,0,0,0.4), (12,0,0,0,0)]:
         reset_pose()
-        set_q("mixamorig:Hips", 3.0, -10.0, 0.0)
-        set_q("mixamorig:Spine", 1.0 + spk * 0.3, 4.0, 0.0)
-        set_q("mixamorig:Spine1", 1.5 + spk * 0.4, 4.0, 0.0)
-        set_q("mixamorig:Spine2", 1.0 + spk * 0.6, 3.0 - sk * 0.4, 0.0)
-        set_q("mixamorig:Neck", -1.5 - spk * 0.5, -1.0, 0.0)
-        set_q("mixamorig:Head", -1.0 - spk * 0.5, 0.0, 0.0)
-        set_q("mixamorig:LeftUpLeg", -14.0, -6.0, -2.5)
+        set_q("mixamorig:Hips", 4.0, -14.0, 0.0)
+        set_q("mixamorig:Spine", 1.5 + spk * 0.3, 5.0, 0.0)
+        set_q("mixamorig:Spine1", 2.0 + spk * 0.4, 5.0, 0.0)
+        set_q("mixamorig:Spine2", 1.5 + spk * 0.6, 4.0 - sk * 0.35, 0.0)
+        set_q("mixamorig:Neck", -2.0 - spk * 0.5, -1.0, 0.0)
+        set_q("mixamorig:Head", -1.5 - spk * 0.5, 1.0, 0.0)
+        set_q("mixamorig:LeftUpLeg", -16.0, -5.0, -2.0)
         set_q("mixamorig:LeftLeg", 22.0, 0.0, 0.0)
-        set_q("mixamorig:LeftFoot", -10.0, 0.0, 2.0)
-        set_q("mixamorig:RightUpLeg", 8.0, 8.0, 2.5)
-        set_q("mixamorig:RightLeg", 14.0, 0.0, 0.0)
+        set_q("mixamorig:LeftFoot", -8.0, 0.0, 2.0)
+        set_q("mixamorig:RightUpLeg", 12.0, 8.0, 2.5)
+        set_q("mixamorig:RightLeg", 12.0, 0.0, 0.0)
         set_q("mixamorig:RightFoot", -20.0, 0.0, -2.0)
-        align_right_pistol_aim(pk, ek, sk)
-        align_left_flashlight((-3.0, 8.0, 4.0), (0.32, -0.60, -0.73), (-0.78, -0.58, 0.22), (0.0, -1.0, -0.04))
+        pose_harries_close_aim(pk, ek, sk, 0.0)
         ground_hips(0.0)
+        key_all(f)
+
+    # 6. Reload_Pistol
+    act_reload = create_fresh_action("Reload_Pistol")
+    for f, r_tilt, l_off in [
+        (0, 0.0, None),
+        (6, 1.0, Vector((0.14, 0.12, -0.26))),
+        (13, 1.0, Vector((0.02, 0.02, -0.08))),
+        (18, 0.8, Vector((0.01, -0.02, 0.03))),
+        (24, 0.0, None),
+    ]:
+        reset_pose()
+        set_q("mixamorig:Hips", 4.0, -14.0, 0.0)
+        set_q("mixamorig:Spine", 2.0 + 3.0 * r_tilt, 5.0, 0.0)
+        set_q("mixamorig:Spine1", 2.0 + 3.0 * r_tilt, 5.0, 0.0)
+        set_q("mixamorig:Spine2", 1.5 + 2.0 * r_tilt, 4.0, 0.0)
+        set_q("mixamorig:Neck", -2.0 + 8.0 * r_tilt, -1.0, 0.0)
+        set_q("mixamorig:Head", -1.5 + 10.0 * r_tilt, 2.0 * r_tilt, 0.0)
+        set_q("mixamorig:LeftUpLeg", -16.0, -5.0, -2.0)
+        set_q("mixamorig:LeftLeg", 22.0, 0.0, 0.0)
+        set_q("mixamorig:LeftFoot", -8.0, 0.0, 2.0)
+        set_q("mixamorig:RightUpLeg", 12.0, 8.0, 2.5)
+        set_q("mixamorig:RightLeg", 12.0, 0.0, 0.0)
+        set_q("mixamorig:RightFoot", -20.0, 0.0, -2.0)
+        if r_tilt <= 0.01:
+            pose_harries_close_aim()
+        else:
+            set_q("mixamorig:RightShoulder", 0.0, 12.0, 6.0)
+            set_q("mixamorig:RightArm", 58.0, 24.0, 24.0)
+            set_q("mixamorig:RightForeArm", 48.0, 32.0, 32.0)
+            set_q("mixamorig:RightHand", -12.0, 10.0, -10.0)
+            bpy.context.view_layer.update()
+            rh_w = arm_obj.matrix_world @ pb["mixamorig:RightHand"].head
+            set_q("mixamorig:LeftShoulder", -2.0, 12.0, 4.0)
+            bpy.context.view_layer.update()
+            solve_two_bone_ik_arm("Left", rh_w + l_off, Vector((0.55, -0.10, -0.82)), fl_beam_in_lf, Vector((0.0, -1.0, -0.15)))
+            set_q("mixamorig:LeftHand", 0.0, 0.0, 0.0)
+        ground_hips(0.0)
+        key_all(f)
+
+    # 7. Hit_Bite (reacao a mordida do zumbi)
+    act_bite = create_fresh_action("Hit_Bite")
+    for f, rb, hp, hsb, ht, rcl, lsh in [
+        (0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0),
+        (4, 1.0, 0.2, -24.0, 18.0, 0.4, 0.9),
+        (11, 0.8, 0.9, 12.0, -8.0, 1.0, 0.5),
+        (18, 0.4, 0.5, 6.0, -4.0, 0.6, 0.2),
+        (24, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0),
+    ]:
+        reset_pose()
+        set_q("mixamorig:Hips", 6.0 * hp - 6.0 * rb, -12.0 * rb, 6.0 * rb)
+        set_q("mixamorig:Spine", -12.0 * rb + 18.0 * hp, 6.0 * rb, -4.0 * rb)
+        set_q("mixamorig:Spine1", -10.0 * rb + 14.0 * hp, 8.0 * rb, -3.0 * rb)
+        set_q("mixamorig:Spine2", -6.0 * rb + 10.0 * hp, 8.0 * rb, 0.0)
+        set_q("mixamorig:Neck", hsb * 0.4, ht * 0.4, -8.0 * rb)
+        set_q("mixamorig:Head", hsb * 0.6, ht * 0.6, -6.0 * rb)
+        set_q("mixamorig:LeftUpLeg", -18.0 - 16.0 * hp, -6.0, -3.0)
+        set_q("mixamorig:LeftLeg", 28.0 + 22.0 * hp, 0.0, 0.0)
+        set_q("mixamorig:LeftFoot", -10.0 - 6.0 * hp, 0.0, 2.0)
+        set_q("mixamorig:RightUpLeg", 12.0 - 10.0 * hp, 6.0, 3.0)
+        set_q("mixamorig:RightLeg", 16.0 + 24.0 * hp, 0.0, 0.0)
+        set_q("mixamorig:RightFoot", -24.0 - 12.0 * hp, 0.0, -2.0)
+        set_q("mixamorig:RightShoulder", 4.0 * rcl, 14.0 * rcl, -4.0)
+        aim_bone_y_and_roll("mixamorig:RightArm", Vector((-0.20 + 0.15 * rcl, -0.35 - 0.30 * rcl, -0.90 + 0.35 * rcl)), Vector((0, 0, 1)), Vector((0.4, -0.9, 0.0)))
+        aim_bone_y_and_roll("mixamorig:RightForeArm", Vector((0.78 * rcl - 0.1 * (1 - rcl), -0.45, 0.45 * rcl - 0.85 * (1 - rcl))), Vector((0, 0, 1)), Vector((0.5, -0.7, 0.4)))
+        set_q("mixamorig:LeftShoulder", -6.0 * lsh, 18.0 * lsh, 8.0 * lsh)
+        aim_bone_y_and_roll("mixamorig:LeftArm", Vector((0.25, -0.20 - 0.72 * lsh, -0.92 + 0.72 * lsh)), Vector((0, 0, 1)), Vector((-0.5, -0.8, 0.0)))
+        aim_bone_y_and_roll("mixamorig:LeftForeArm", Vector((-0.15, -0.85 - 0.12 * lsh, -0.45 + 0.55 * lsh)), fl_beam_in_lf, Vector((0.0, -1.0, 0.0)))
+        ground_hips(0.0)
+        key_all(f)
+
+    # 8. Death_Fall (cai de joelhos e tomba no chao na 3a mordida)
+    act_death = create_fresh_action("Death_Fall")
+    for f, hp, hr, sf, lt, lk, rt, rk, full_ground in [
+        (0, 4.0, 0.0, 2.0, -12.0, 18.0, 6.0, 14.0, False),
+        (10, 14.0, -6.0, 26.0, -46.0, 72.0, -32.0, 68.0, False),
+        (22, 26.0, -10.0, 34.0, -88.0, 128.0, -78.0, 132.0, True),
+        (34, 68.0, -45.0, 20.0, -45.0, 65.0, -25.0, 45.0, True),
+        (42, 84.0, -78.0, 8.0, -18.0, 28.0, -6.0, 14.0, True),
+    ]:
+        reset_pose()
+        set_q("mixamorig:Hips", hp, -10.0 * (f / 42.0), hr)
+        set_q("mixamorig:Spine", sf * 0.45, 0.0, 0.0)
+        set_q("mixamorig:Spine1", sf * 0.35, 0.0, 0.0)
+        set_q("mixamorig:Spine2", sf * 0.25, 0.0, 0.0)
+        set_q("mixamorig:Neck", -sf * 0.3 if f < 30 else 8.0, 14.0 * (f / 42.0), 0.0)
+        set_q("mixamorig:Head", -sf * 0.25 if f < 30 else 10.0, 18.0 * (f / 42.0), 0.0)
+        set_q("mixamorig:LeftUpLeg", lt, -6.0, -4.0)
+        set_q("mixamorig:LeftLeg", lk, 0.0, 0.0)
+        set_q("mixamorig:LeftFoot", -min(40.0, lk * 0.35), 0.0, 0.0)
+        set_q("mixamorig:RightUpLeg", rt, 6.0, 4.0)
+        set_q("mixamorig:RightLeg", rk, 0.0, 0.0)
+        set_q("mixamorig:RightFoot", -min(40.0, rk * 0.35), 0.0, 0.0)
+        if f <= 22:
+            set_q("mixamorig:RightShoulder", 4.0, 10.0, -6.0)
+            set_q("mixamorig:RightArm", 35.0, 20.0, 52.0)
+            set_q("mixamorig:RightForeArm", 65.0, 20.0, 35.0)
+            set_q("mixamorig:LeftShoulder", 4.0, -10.0, 6.0)
+            set_q("mixamorig:LeftArm", 45.0, -15.0, -52.0)
+            set_q("mixamorig:LeftForeArm", 55.0, -15.0, -25.0)
+        else:
+            set_q("mixamorig:RightShoulder", 0.0, 6.0, -12.0)
+            set_q("mixamorig:RightArm", 18.0, 10.0, 65.0)
+            set_q("mixamorig:RightForeArm", 24.0, 10.0, 12.0)
+            set_q("mixamorig:LeftShoulder", 0.0, -6.0, 12.0)
+            set_q("mixamorig:LeftArm", 26.0, -10.0, -55.0)
+            set_q("mixamorig:LeftForeArm", 28.0, -10.0, -18.0)
+        if full_ground:
+            ground_hips_all(0.01)
+        else:
+            ground_hips(0.0)
         key_all(f)
 
     # 6 & 7. Walk_Female & Run_Female (refinados da base Mixamo)
@@ -624,6 +783,9 @@ def bake_protagonist_animations(arm_obj, mesh_obj):
         ("Crouch_Walk", act_cwalk),
         ("Aim_Idle", act_aim),
         ("Shoot_Recoil", act_recoil),
+        ("Reload_Pistol", act_reload),
+        ("Hit_Bite", act_bite),
+        ("Death_Fall", act_death),
     ]:
         tr = arm_obj.animation_data.nla_tracks.new()
         tr.name = name

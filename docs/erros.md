@@ -271,6 +271,20 @@ Todo novo erro adicionado a este arquivo deve seguir exatamente os campos abaixo
 
 ---
 
+### `ERR-025` — `Control` raiz engolindo cliques de tiro/mira (`MOUSE_FILTER_STOP`), rotação fora de mira e saltos de pose em 1 frame (`PG-PS1-05`)
+- **Data:** `2026-12-08`
+- **Categoria:** `Input/UI + Animação 3D (Godot 4.4)`
+- **Sintoma:** No jogo aberto no PC, clicar com o botão esquerdo não disparava e segurar o botão direito não acionava a mira; além disso, Miriam virava automaticamente para o cursor do mouse mesmo parada fora de mira, e alternar entre `Idle`, `Crouch`, `Walk` e `Aim` dava cortes rápidos ("gatilhos robóticos").
+- **Causa Raiz:** Em Godot 4, o nó raiz `main.gd` (`extends Control` com `PRESET_FULL_RECT`) nasce com `mouse_filter = Control.MOUSE_FILTER_STOP`, consumindo todos os eventos `InputEventMouseButton` antes que cheguem em `_unhandled_input(event)`. Fora de mira, o código mirava `model_root` para `aim_world_point`, e o `AnimationPlayer` manual sobrescrevia ossos de uma pose para outra sem amortecimento contínuo.
+- **Solução:**
+  1. Configurar `mouse_filter = Control.MOUSE_FILTER_IGNORE` no `Control` raiz, no `TextureRect` e em todos os painéis HUD não interativos, tratando `MOUSE_BUTTON_RIGHT`, `MOUSE_BUTTON_LEFT` e `KEY_SPACE` em `_input(event)`.
+  2. Implantar modelo **Project Zomboid**: fora de mira, `_facing_yaw` só muda com `WASD` (Miriam permanece virada exatamente para onde foi deixada e a câmera fica estável sem seguir o mouse); segurando Botão Direito (ou `Q`), gira suavemente para o cursor com retículo no chão (`ZomboidAimReticle`) e leve *look-ahead*.
+  3. Adicionar `_smooth_skeleton_pose()` (slerp exponencial de caminho curto `dot >= 0` em todos os ossos + lerp em `Hips`) e `_aim_blend` com *smoothstep* cúbico (`0.24 s`), eliminando estalos entre estados.
+  4. Validar `InputEventMouseButton` real (`mouse_shoot_ok`), persistência de direção (`zomboid_facing_ok`), proximidade *Harries* (`<= 0.22 m`) e sequência de **3 mordidas Zumbi ↔ Miriam** (`bite_3x_ok`) no `--headless --self-check` e em `testes/rodar_testes.py`.
+- **Prevenção:** Nunca depender de `_unhandled_input()` para eventos de mouse quando a cena raiz é um `Control` full-rect; sempre incluir teste headless disparando `InputEventMouseButton` real pelo handler de input da cena.
+
+---
+
 ## Registro de Rodadas de Build, Testes e CI
 
 > Preencher abaixo a cada rodada de implementação em `preview/` ou `src/`, mesmo quando houver apenas warnings relevantes.
@@ -295,5 +309,6 @@ Todo novo erro adicionado a este arquivo deve seguir exatamente os campos abaixo
 | `PS1-R02 — 2026-12-08` | **Mãos Esculpidas + BlendShapes (`GripRight`/`GripLeft`) + Caminhada Feminina + Agachar/Mirar/Atirar/Recarregar + Foley WAV** | **`PG-PS1-02` APROVADO (`9.6 / 10`)**; `20/20` em `testes/rodar_testes.py` (0 erros/warnings/leaks Godot `4.4.1`) | `ERR-022` resolvido (dedos curvados + 2 Morph Targets glTF 2.0, limpeza de FX/áudio no `_exit_tree()`, reset `base_db` em `_play_sfx()`, recarga validada no `--self-check` e atalho 2 cliques `JOGAR_PREVIEW_3D.bat`). |
 | `PS1-R03 — 2026-12-08` | **Mãos Quad no Blender 5.3 + Correção Pernas Cruzadas + Zumbi Mancando com Braços à Frente (`zombie.glb` + `zombie_ps1.gd`)** | **`PG-PS1-03` APROVADO (`9.7 / 10`)**; `20/20` em `testes/rodar_testes.py` (0 erros/warnings/leaks Godot `4.4.1`) | `ERR-023` resolvido (mãos quad limpas `1207 KB`, lanterna/pistola centradas no punho, `walk/run_min_foot_sep = 0.10/0.07 m`, zumbi `2369 KB` mancando com braços `+0.50 m` e combate completo). |
 | `PS1-R04 — 2026-12-08` | **Protagonista Refinada ao Vivo no Blender 5.3 MCP (Mãos Bissetores Sem Emenda + 7 Animações NLA + Postura Harries + Compensação Agachada)** | **`PG-PS1-04` APROVADO (`9.6 / 10`)**; `20/20` em `testes/rodar_testes.py` (0 erros/warnings/leaks Godot `4.4.1`) | `ERR-024` resolvido (`protagonist.glb` `1362 KB`, 7 animações nativas, `aim(P/L)=1.00/1.00`, `walk/run_min_foot_sep=0.13/0.09 m`, compensação `-28°` agachada, `_recoil_just_fired` e slide gunmetal fosco). |
+| `PS1-R05 — 2026-12-08` | **Controles Project Zomboid + Correção Disparo Mouse + Crouch Natural + Harries Duas Mãos + Transições Suaves + 3 Mordidas Zumbi ↔ Miriam (`10` Anims NLA, `6` WAVs)** | **`PG-PS1-05` APROVADO (`9.8 / 10`)**; `20/20` em `testes/rodar_testes.py` (0 erros/warnings/leaks Godot `4.4.1`) | `ERR-025` resolvido (`MOUSE_FILTER_IGNORE` + `_input()`, `mouse_shoot_ok=true`, `zomboid_facing_ok=true`, `Harries=0.18 m`, `crouch=-0.38 m` natural, `_smooth_skeleton_pose`, `bite_3x_ok=true`, `protag=1427 KB`, 6 renders OpenGL3). |
 
-*(Adicione novos blocos `ERR-025`... acima desta tabela sempre que surgir um defeito real durante o desenvolvimento ou CI.)*
+*(Adicione novos blocos `ERR-026`... acima desta tabela sempre que surgir um defeito real durante o desenvolvimento ou CI.)*

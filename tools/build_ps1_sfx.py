@@ -85,6 +85,45 @@ def make_reload_click(rng: np.random.Generator) -> np.ndarray:
     return sig * 0.60
 
 
+def make_zombie_bite(rng: np.random.Generator) -> np.ndarray:
+    """Rosnado gutural + estalo organico de mordida do zumbi."""
+    dur = 0.44
+    t = np.linspace(0.0, dur, int(SR * dur), endpoint=False)
+    noise = rng.standard_normal(len(t))
+    # Rosnado grave modulado (70-115 Hz)
+    growl = (
+        np.sin(2.0 * np.pi * (88.0 - 24.0 * t) * t + 2.2 * np.sin(2.0 * np.pi * 26.0 * t))
+        * np.exp(-t * 4.8)
+        * 0.52
+    )
+    # Estalo seco + rasgo da mordida em t=0.06s
+    dt = np.maximum(t - 0.055, 0.0)
+    m = (t >= 0.055).astype(np.float64)
+    k = np.exp(-np.linspace(0, 3.0, 11))
+    k /= k.sum()
+    crunch = m * np.convolve(noise, k, mode="same") * np.exp(-dt * 28.0) * 0.95
+    snap = m * noise * np.exp(-dt * 95.0) * 0.65
+    sig = growl + crunch + snap
+    sig /= max(np.max(np.abs(sig)), 1e-4)
+    return sig * 0.80
+
+
+def make_miriam_hurt(rng: np.random.Generator) -> np.ndarray:
+    """Impacto abafado + suspiro agudo de dor de Miriam ao ser mordida."""
+    dur = 0.28
+    t = np.linspace(0.0, dur, int(SR * dur), endpoint=False)
+    noise = rng.standard_normal(len(t))
+    k = np.exp(-np.linspace(0, 4.0, 21))
+    k /= k.sum()
+    thump = np.convolve(noise, k, mode="same") * np.exp(-t * 22.0) * 0.72
+    # Formante vocal curto descendente (suspiro de dor)
+    f0 = 320.0 * np.exp(-t * 2.2) + 190.0
+    breath = (np.sin(2.0 * np.pi * f0 * t) * 0.45 + np.sin(2.0 * np.pi * (f0 * 2.1) * t) * 0.22) * (1.0 - np.exp(-t * 55.0)) * np.exp(-t * 9.5)
+    sig = thump + breath * 0.70
+    sig /= max(np.max(np.abs(sig)), 1e-4)
+    return sig * 0.72
+
+
 def main() -> None:
     repo = Path(__file__).resolve().parent.parent
     out_dir = repo / "preview/ps1_3d_preview/assets/sfx"
@@ -93,7 +132,9 @@ def main() -> None:
     write_wav(out_dir / "footstep_concrete.wav", make_footstep(rng))
     write_wav(out_dir / "flashlight_click.wav", make_flashlight_click(rng))
     write_wav(out_dir / "reload_click.wav", make_reload_click(rng))
-    print(f"[build_ps1_sfx] 4 WAVs gerados em {out_dir}")
+    write_wav(out_dir / "zombie_bite.wav", make_zombie_bite(rng))
+    write_wav(out_dir / "miriam_hurt.wav", make_miriam_hurt(rng))
+    print(f"[build_ps1_sfx] 6 WAVs gerados em {out_dir}")
 
 
 if __name__ == "__main__":
