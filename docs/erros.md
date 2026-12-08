@@ -162,6 +162,16 @@ Todo novo erro adicionado a este arquivo deve seguir exatamente os campos abaixo
 - **Solução:** Separar `build` (export Godot + `upload-pages-artifact@v3`) e `deploy` (`needs: build` + `deploy-pages@v4`) em dois jobs distintos em `.github/workflows/deploy-web.yml`, seguindo o padrão oficial do GitHub Pages.
 - **Prevenção:** Sempre manter `build` e `deploy` como jobs separados com `needs: build` em workflows de GitHub Pages.
 
+### `ERR-015` — `Identifier "IsoMath" / "PixelArtFactory" / "AimCombat" not declared` ao rodar após clone limpo
+- **Data:** `2026-12-08`
+- **Categoria:** `Godot4.4/Resources`
+- **Sintoma:** Após `git clone`, executar diretamente `Godot_v4.4.1 --path "$PWD\src"` sem abrir o editor ou importar antes exibe erros de parse `Identifier "IsoMath" not declared in the current scope`, `Could not find type "ReceptionWorld"` e `Identifier "PixelArtFactory" not declared`.
+- **Causa Raiz:** `src/.godot/` é ignorado no Git (`.gitignore`); sem uma primeira importação, o cache `src/.godot/global_script_class_cache.cfg` (que mapeia todos os `class_name`) e os `.ctex` em `src/.godot/imported/` ainda não existem no disco.
+- **Solução:** Rodar **uma única vez** após clonar o repositório:
+  `Godot_v4.4.1-stable_win64.exe --headless --path "$PWD\src" --import --quit`
+  antes de abrir o jogo com `--path "$PWD\src"`.
+- **Prevenção:** Documentar o passo único `--import --quit` no `README.md` e em toda instrução de primeira execução local após clone.
+
 ---
 
 ## Registro de Rodadas de Build, Testes e CI
@@ -177,6 +187,7 @@ Todo novo erro adicionado a este arquivo deve seguir exatamente os campos abaixo
 | `R05 — 2026-12-08` | Correções pós-`RG-01` + revalidação `--headless` | **PASSOU (0 erros, 0 warnings)**; `RG-02` (`9.5 / 10`) | `ERR-012` resolvido e coberto por novas asserções no *smoke test*. |
 | `R06 — 2026-12-08` | Pipeline Protagonista Flow → `64×64` + Preview Gate `PG-03` | **APROVADO (`9.4 / 10`)** + polimento `HAIR_HI`/`JACKET_HI` (`0.81%` órfãos) | Zero regressões; 3 polimentos recomendados no `PG-03` aplicados antes da promoção. |
 | `R07 — 2026-12-08` | Promoção Protagonista `src/` + Normal Map 2.5D + Testes Headless | **PASSOU (`45/45` headless, 0 erros, 0 warnings)**; `RG-03` (`9.5 / 10`) | `ERR-013` prevenido (`PointLight2D.height > 0`, `include_filter="*.json"`, import Lossless sem `fix_alpha_border`) e `AudioSynth.stop_all()`/`_exit_tree()` zerou warning de saída. |
-| `R08 — 2026-12-08` | CI GitHub Pages (`deploy-web.yml`) | Corrigido (jobs `build` e `deploy` separados) | `ERR-014` (`Found 0 artifact(s)` por race condition no mesmo job). |
+| `R08 — 2026-12-08` | CI GitHub Pages (`deploy-web.yml`) | **VERDE (`run 48034698451`)** — publicado em `oliveira846.github.io/limiar2/` | `ERR-014` (`Found 0 artifact(s)` resolvido separando jobs `build` e `deploy`). |
+| `R09 — 2026-12-08` | Execução local Windows após clone limpo | Diagnosticado e reproduzido | `ERR-015` (necessidade de `--headless --import --quit` 1× após `git clone`). |
 
-*(Adicione novos blocos `ERR-015`... acima desta tabela sempre que surgir um defeito real durante o desenvolvimento ou CI.)*
+*(Adicione novos blocos `ERR-016`... acima desta tabela sempre que surgir um defeito real durante o desenvolvimento ou CI.)*

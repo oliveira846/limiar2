@@ -55,6 +55,14 @@ Este projeto segue governança rígida definida em [`AGENTS.md`](AGENTS.md) e [`
 
 ## Executar Localmente (Godot `4.4.1-stable` no Windows / PowerShell)
 
+Na **primeira vez após `git clone`** (ou após baixar novas texturas), gere o cache `.godot/` uma única vez dentro da pasta `limiar2`:
+
+```powershell
+& "C:\Users\deoli\AppData\Local\Microsoft\WinGet\Packages\GodotEngine.GodotEngine_Microsoft.Winget.Source_8wekyb3d8bbwe\Godot_v4.4.1-stable_win64.exe" --headless --path "$PWD\src" --import --quit
+```
+
+Depois, rode normalmente:
+
 ```powershell
 & "C:\Users\deoli\AppData\Local\Microsoft\WinGet\Packages\GodotEngine.GodotEngine_Microsoft.Winget.Source_8wekyb3d8bbwe\Godot_v4.4.1-stable_win64.exe" --path "$PWD\src"
 ```
