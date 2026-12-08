@@ -48,22 +48,27 @@ var _sfx_step: AudioStreamPlayer
 var _sfx_click: AudioStreamPlayer
 var _sfx_reload: AudioStreamPlayer
 
-# BlendShapes esculpidos no .glb (dedos relaxados -> empunhadura fechada real!)
+# BlendShapes reconstruidos no Blender 5.3 (Basis -> GripRight pistola / GripLeft lanterna)
 var _bs_grip_right: int = -1
 var _bs_grip_left: int = -1
 var _grip_r_val: float = 0.0
 var _grip_l_val: float = 1.0
 
+# 7 animacoes nativas gravadas no Blender 5.3 dentro de protagonist.glb
+var _idle_anim_name: String = ""
 var _walk_anim_name: String = ""
 var _run_anim_name: String = ""
+var _crouch_idle_anim_name: String = ""
+var _crouch_walk_anim_name: String = ""
+var _aim_idle_anim_name: String = ""
+var _shoot_recoil_anim_name: String = ""
+var _active_anim: String = ""
+var _recoil_anim_timer: float = 0.0
+var _recoil_just_fired: bool = false
 
-# Indices dos 22 ossos Mixamo resolvidos (compativel com ':' e '_')
+# Indices dos ossos Mixamo resolvidos (compativel com ':' e '_')
 var _hips_idx: int = -1
-var _spine_idx: int = -1
-var _spine1_idx: int = -1
 var _spine2_idx: int = -1
-var _neck_idx: int = -1
-var _head_idx: int = -1
 var _l_shoulder_idx: int = -1
 var _r_shoulder_idx: int = -1
 var _l_arm_idx: int = -1
@@ -73,20 +78,14 @@ var _r_forearm_idx: int = -1
 var _l_hand_idx: int = -1
 var _r_hand_idx: int = -1
 var _l_upleg_idx: int = -1
-var _l_leg_idx: int = -1
-var _l_foot_idx: int = -1
-var _r_upleg_idx: int = -1
 var _r_leg_idx: int = -1
-var _r_foot_idx: int = -1
+var _upper_aim_bones: Array[int] = []
 
-var _hips_rest_pos: Vector3 = Vector3(0.35, 97.67, -2.87)
-var _idle_time: float = 0.0
-var _crouch_blend: float = 0.0
-var _crouch_walk_phase: float = 0.0
+# Poses de bracos amostradas diretamente de Aim_Idle e Shoot_Recoil do Blender (para mirar andando/agachada!)
+var _aim_upper_quats: Dictionary = {}
+var _recoil_upper_quats: Dictionary = {}
+
 var _step_half_prev: int = 0
-var _is_moving_anim: bool = false
-
-# Combate: recuo de disparo, clarao e recarga
 var _fire_timer: float = 0.0
 var _recoil_kick: float = 0.0
 var _muzzle_flash_timer: float = 0.0
@@ -112,7 +111,7 @@ func _ready() -> void:
 	model_root.name = "ModelRoot"
 	add_child(model_root)
 
-	# Carrega o modelo 3D otimizado PS1 (.glb com maos esculpidas + BlendShapes GripRight/GripLeft)
+	# Carrega o modelo 3D otimizado PS1 (.glb com maos quad Blender 5.3 + 7 animacoes nativas + 2 BlendShapes)
 	var glb_res: PackedScene = load("res://assets/models/protagonist.glb")
 	if glb_res:
 		model_instance = glb_res.instantiate()
@@ -190,16 +189,14 @@ func _setup_animations_and_skeleton(root: Node) -> void:
 	if char_mesh:
 		_bs_grip_right = char_mesh.find_blend_shape_by_name("GripRight")
 		_bs_grip_left = char_mesh.find_blend_shape_by_name("GripLeft")
+		if _bs_grip_right >= 0:
+			char_mesh.set_blend_shape_value(_bs_grip_right, 0.0)
 		if _bs_grip_left >= 0:
 			char_mesh.set_blend_shape_value(_bs_grip_left, 1.0)
 
 	if skeleton:
 		_hips_idx = _find_mixamo_bone("Hips")
-		_spine_idx = _find_mixamo_bone("Spine")
-		_spine1_idx = _find_mixamo_bone("Spine1")
 		_spine2_idx = _find_mixamo_bone("Spine2")
-		_neck_idx = _find_mixamo_bone("Neck")
-		_head_idx = _find_mixamo_bone("Head")
 		_l_shoulder_idx = _find_mixamo_bone("LeftShoulder")
 		_r_shoulder_idx = _find_mixamo_bone("RightShoulder")
 		_l_arm_idx = _find_mixamo_bone("LeftArm")
@@ -209,33 +206,74 @@ func _setup_animations_and_skeleton(root: Node) -> void:
 		_l_hand_idx = _find_mixamo_bone("LeftHand")
 		_r_hand_idx = _find_mixamo_bone("RightHand")
 		_l_upleg_idx = _find_mixamo_bone("LeftUpLeg")
-		_l_leg_idx = _find_mixamo_bone("LeftLeg")
-		_l_foot_idx = _find_mixamo_bone("LeftFoot")
-		_r_upleg_idx = _find_mixamo_bone("RightUpLeg")
 		_r_leg_idx = _find_mixamo_bone("RightLeg")
-		_r_foot_idx = _find_mixamo_bone("RightFoot")
-		if _hips_idx >= 0:
-			_hips_rest_pos = skeleton.get_bone_rest(_hips_idx).origin
+		_upper_aim_bones = [
+			_l_shoulder_idx, _l_arm_idx, _l_forearm_idx, _l_hand_idx,
+			_r_shoulder_idx, _r_arm_idx, _r_forearm_idx, _r_hand_idx,
+		]
 
 	if anim_player:
-		# Controle manual garante sobreposicao deterministica da caminhada feminina, agachar e recuo de tiro!
+		# Avanco manual permite sobrepor mira superior do Blender de forma 100% deterministica!
 		anim_player.callback_mode_process = AnimationMixer.ANIMATION_CALLBACK_MODE_PROCESS_MANUAL
 		var anims := anim_player.get_animation_list()
 		for aname in anims:
+			var sname := String(aname)
+			var low := sname.to_lower()
 			var anim := anim_player.get_animation(aname)
 			if anim:
-				anim.loop_mode = Animation.LOOP_LINEAR
-			var low := String(aname).to_lower()
-			if "walk" in low:
-				_walk_anim_name = String(aname)
+				if "recoil" in low or "shoot" in low:
+					anim.loop_mode = Animation.LOOP_NONE
+				else:
+					anim.loop_mode = Animation.LOOP_LINEAR
+			if "crouch_walk" in low:
+				_crouch_walk_anim_name = sname
+			elif "crouch_idle" in low or ("crouch" in low and _crouch_idle_anim_name == ""):
+				_crouch_idle_anim_name = sname
+			elif "aim" in low:
+				_aim_idle_anim_name = sname
+			elif "recoil" in low or "shoot" in low:
+				_shoot_recoil_anim_name = sname
+			elif "idle" in low:
+				_idle_anim_name = sname
+			elif "walk" in low:
+				_walk_anim_name = sname
 			elif "run" in low:
-				_run_anim_name = String(aname)
-		if _walk_anim_name == "" and anims.size() > 0:
-			_walk_anim_name = String(anims[0])
+				_run_anim_name = sname
+
+		if _idle_anim_name == "" and anims.size() > 0:
+			_idle_anim_name = String(anims[0])
+		if _walk_anim_name == "":
+			_walk_anim_name = _idle_anim_name
 		if _run_anim_name == "":
 			_run_anim_name = _walk_anim_name
-		anim_player.stop()
-		_apply_procedural_pose(0.0, false)
+		if _crouch_idle_anim_name == "":
+			_crouch_idle_anim_name = _idle_anim_name
+		if _crouch_walk_anim_name == "":
+			_crouch_walk_anim_name = _crouch_idle_anim_name
+		if _aim_idle_anim_name == "":
+			_aim_idle_anim_name = _idle_anim_name
+
+		# Amostra as rotacoes exatas de bracos de Aim_Idle e do pico de Shoot_Recoil (frame 2) no Blender!
+		_cache_upper_body_aim_poses()
+		_play_native_anim(_idle_anim_name, 0.0, true)
+
+
+func _cache_upper_body_aim_poses() -> void:
+	if not anim_player or not skeleton:
+		return
+	if _aim_idle_anim_name != "":
+		anim_player.play(_aim_idle_anim_name, 0.0)
+		anim_player.seek(0.0, true)
+		for bidx in _upper_aim_bones:
+			if bidx >= 0:
+				_aim_upper_quats[bidx] = skeleton.get_bone_pose_rotation(bidx)
+	if _shoot_recoil_anim_name != "":
+		anim_player.play(_shoot_recoil_anim_name, 0.0)
+		# Frame 2 @ 30fps = 0.0667s (pico do recuo de 9mm!)
+		anim_player.seek(0.067, true)
+		for bidx in _upper_aim_bones:
+			if bidx >= 0:
+				_recoil_upper_quats[bidx] = skeleton.get_bone_pose_rotation(bidx)
 
 
 func _compute_skeleton_inv_scale() -> float:
@@ -262,7 +300,8 @@ func _attach_hand_equipment() -> void:
 	body_mat.roughness = 0.65
 	body_mat.metallic = 0.35
 
-	# Mao Esquerda: Lanterna tatica assentada NO CENTRO EXATO da cavidade do punho fechado (medido no Blender!)
+	# Mao Esquerda: Lanterna tatica no eixo anatomico real da palma (polegar -> mindinho = +Z local!)
+	# Posicao e Basis medidos com precisao milimetrica no Blender 5.3!
 	if _l_hand_idx >= 0:
 		var l_attach := BoneAttachment3D.new()
 		l_attach.name = "LeftHandAttachment"
@@ -271,9 +310,13 @@ func _attach_hand_equipment() -> void:
 
 		hand_flashlight_node = Node3D.new()
 		hand_flashlight_node.name = "HandFlashlight"
-		hand_flashlight_node.scale = Vector3.ONE * inv_s
-		# Centro exato medido em Blender para GripLeft: (+0.014, +0.070, +0.008) -> tubo 100% dentro dos dedos!
-		hand_flashlight_node.position = Vector3(0.014 * inv_s, 0.070 * inv_s, 0.008 * inv_s)
+		var fl_basis := Basis(
+			Vector3(-0.03007,  0.99460,  0.09937),
+			Vector3(-0.78030,  0.03877, -0.62421),
+			Vector3(-0.62469, -0.09631,  0.77491)
+		).orthonormalized()
+		hand_flashlight_node.position = Vector3(0.01914, 0.07395, 0.00990) * inv_s
+		hand_flashlight_node.basis = fl_basis.scaled(Vector3.ONE * inv_s)
 		l_attach.add_child(hand_flashlight_node)
 
 		var fl_body_mat := StandardMaterial3D.new()
@@ -283,31 +326,33 @@ func _attach_hand_equipment() -> void:
 
 		var tube := MeshInstance3D.new()
 		var cm := CylinderMesh.new()
-		cm.top_radius = 0.021
-		cm.bottom_radius = 0.017
+		cm.top_radius = 0.0165
+		cm.bottom_radius = 0.0155
 		cm.height = 0.172
-		cm.radial_segments = 8
+		cm.radial_segments = 10
 		tube.mesh = cm
 		tube.material_override = fl_body_mat
+		tube.rotation_degrees = Vector3(90.0, 0.0, 0.0)
 		hand_flashlight_node.add_child(tube)
 
 		var bezel := MeshInstance3D.new()
 		var bzm := CylinderMesh.new()
-		bzm.top_radius = 0.028
-		bzm.bottom_radius = 0.023
+		bzm.top_radius = 0.024
+		bzm.bottom_radius = 0.019
 		bzm.height = 0.032
-		bzm.radial_segments = 8
+		bzm.radial_segments = 10
 		bezel.mesh = bzm
 		bezel.material_override = fl_body_mat
-		bezel.position = Vector3(0.0, 0.086, 0.0)
+		bezel.position = Vector3(0.0, 0.0, 0.084)
+		bezel.rotation_degrees = Vector3(90.0, 0.0, 0.0)
 		hand_flashlight_node.add_child(bezel)
 
 		var lens := MeshInstance3D.new()
 		var lm := CylinderMesh.new()
-		lm.top_radius = 0.025
-		lm.bottom_radius = 0.023
-		lm.height = 0.016
-		lm.radial_segments = 8
+		lm.top_radius = 0.021
+		lm.bottom_radius = 0.020
+		lm.height = 0.014
+		lm.radial_segments = 10
 		var lens_mat := StandardMaterial3D.new()
 		lens_mat.albedo_color = Color(1.0, 0.94, 0.72)
 		lens_mat.emission_enabled = true
@@ -315,15 +360,17 @@ func _attach_hand_equipment() -> void:
 		lens_mat.emission_energy_multiplier = 4.2
 		lens.mesh = lm
 		lens.material_override = lens_mat
-		lens.position = Vector3(0.0, 0.104, 0.0)
+		lens.position = Vector3(0.0, 0.0, 0.100)
+		lens.rotation_degrees = Vector3(90.0, 0.0, 0.0)
 		hand_flashlight_node.add_child(lens)
 
 		flashlight_tip = Marker3D.new()
 		flashlight_tip.name = "FlashlightTip"
-		flashlight_tip.position = Vector3(0.0, 0.125, 0.0)
+		flashlight_tip.position = Vector3(0.0, 0.0, 0.118)
 		hand_flashlight_node.add_child(flashlight_tip)
 
-	# Mao Direita: Pistola tatica compacta encaixada dentro da empunhadura fechada (GripRight=1.0)
+	# Mao Direita: Pistola tatica 9mm no eixo anatomico real da palma (+Z = cano a frente, +Y = ferrolho/polegar!)
+	# Posicao e Basis medidos com precisao milimetrica no Blender 5.3!
 	if _r_hand_idx >= 0:
 		var r_attach := BoneAttachment3D.new()
 		r_attach.name = "RightHandAttachment"
@@ -332,60 +379,66 @@ func _attach_hand_equipment() -> void:
 
 		pistol_node = Node3D.new()
 		pistol_node.name = "HandPistol"
-		pistol_node.scale = Vector3.ONE * inv_s
-		# Centro exato da empunhadura GripRight medido no Blender: (-0.0222, +0.0803, +0.0134)
-		# Como o cabo (grip) fica em (-0.036, +0.016, 0) local de pistol_node, posicionar em (+0.012, +0.064, +0.013)
-		# coloca o cabo 100% envolvido no meio do punho fechado!
-		pistol_node.position = Vector3(0.012 * inv_s, 0.072 * inv_s, 0.013 * inv_s)
-		pistol_node.rotation_degrees = Vector3(0.0, 34.0, 0.0)
+		var p_basis := Basis(
+			Vector3(-0.78426, -0.03128,  0.61964),
+			Vector3( 0.62014, -0.07003,  0.78136),
+			Vector3( 0.01895,  0.99705,  0.07432)
+		).orthonormalized()
+		pistol_node.position = Vector3(-0.02369, 0.08425, 0.01494) * inv_s
+		pistol_node.basis = p_basis.scaled(Vector3.ONE * inv_s)
 		pistol_node.visible = false
 		r_attach.add_child(pistol_node)
 
 		var gun_mat := StandardMaterial3D.new()
-		gun_mat.albedo_color = Color(0.35, 0.40, 0.48)
-		gun_mat.roughness = 0.42
-		gun_mat.metallic = 0.55
+		gun_mat.albedo_color = Color(0.16, 0.19, 0.24)
+		gun_mat.roughness = 0.72
+		gun_mat.metallic = 0.25
 
+		# Cabo da pistola exatamente centrado em (0, 0, 0) dentro dos 3 dedos fechados!
+		var grip := MeshInstance3D.new()
+		var gb := BoxMesh.new()
+		gb.size = Vector3(0.024, 0.090, 0.032)
+		grip.mesh = gb
+		grip.material_override = body_mat
+		grip.position = Vector3(0.0, -0.002, 0.0)
+		grip.rotation_degrees = Vector3(10.0, 0.0, 0.0)
+		pistol_node.add_child(grip)
+
+		# Ferrolho (slide) acima do polegar apontando reto para +Z!
 		var slide := MeshInstance3D.new()
 		var sb := BoxMesh.new()
-		sb.size = Vector3(0.032, 0.175, 0.026)
+		sb.size = Vector3(0.024, 0.030, 0.175)
 		slide.mesh = sb
 		slide.material_override = gun_mat
-		slide.position = Vector3(0.022, 0.082, 0.0)
+		slide.position = Vector3(0.0, 0.046, 0.058)
 		pistol_node.add_child(slide)
 
+		# Armacao inferior + guarda-mato
 		var frame_lower := MeshInstance3D.new()
 		var flb := BoxMesh.new()
-		flb.size = Vector3(0.020, 0.145, 0.022)
+		flb.size = Vector3(0.020, 0.018, 0.142)
 		frame_lower.mesh = flb
 		frame_lower.material_override = body_mat
-		frame_lower.position = Vector3(0.002, 0.072, 0.0)
+		frame_lower.position = Vector3(0.0, 0.026, 0.048)
 		pistol_node.add_child(frame_lower)
 
+		# Boca do cano
 		var barrel := MeshInstance3D.new()
 		var bm := CylinderMesh.new()
-		bm.top_radius = 0.008
-		bm.bottom_radius = 0.008
-		bm.height = 0.028
+		bm.top_radius = 0.0075
+		bm.bottom_radius = 0.0075
+		bm.height = 0.026
 		bm.radial_segments = 8
 		barrel.mesh = bm
 		barrel.material_override = body_mat
-		barrel.position = Vector3(0.024, 0.174, 0.0)
+		barrel.position = Vector3(0.0, 0.048, 0.152)
+		barrel.rotation_degrees = Vector3(90.0, 0.0, 0.0)
 		pistol_node.add_child(barrel)
-
-		var grip := MeshInstance3D.new()
-		var gb := BoxMesh.new()
-		gb.size = Vector3(0.095, 0.040, 0.024)
-		grip.mesh = gb
-		grip.material_override = body_mat
-		grip.position = Vector3(-0.036, 0.016, 0.0)
-		grip.rotation_degrees = Vector3(0.0, 0.0, -14.0)
-		pistol_node.add_child(grip)
 
 		# Modulo de mira laser sob o cano
 		var diode := MeshInstance3D.new()
 		var dm := BoxMesh.new()
-		dm.size = Vector3(0.015, 0.048, 0.018)
+		dm.size = Vector3(0.016, 0.014, 0.046)
 		var dmat := StandardMaterial3D.new()
 		dmat.albedo_color = Color(0.95, 0.14, 0.18)
 		dmat.emission_enabled = true
@@ -393,15 +446,15 @@ func _attach_hand_equipment() -> void:
 		dmat.emission_energy_multiplier = 3.5
 		diode.mesh = dm
 		diode.material_override = dmat
-		diode.position = Vector3(-0.002, 0.136, 0.0)
+		diode.position = Vector3(0.0, 0.018, 0.104)
 		pistol_node.add_child(diode)
 
 		pistol_muzzle = Marker3D.new()
 		pistol_muzzle.name = "PistolMuzzle"
-		pistol_muzzle.position = Vector3(-0.002, 0.168, 0.0)
+		pistol_muzzle.position = Vector3(0.0, 0.018, 0.132)
 		pistol_node.add_child(pistol_muzzle)
 
-		# Clarao 3D estrelado estilo PS1 / Resident Evil (nucleo brilhante + 3 raios cruzados afiados!)
+		# Clarao 3D estrelado estilo PS1 / Resident Evil projetando-se reto a frente (+Z)!
 		muzzle_flash_mesh = MeshInstance3D.new()
 		muzzle_flash_mesh.name = "MuzzleFlashMesh"
 		var core_m := CylinderMesh.new()
@@ -418,7 +471,8 @@ func _attach_hand_equipment() -> void:
 		fmat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
 		muzzle_flash_mesh.mesh = core_m
 		muzzle_flash_mesh.material_override = fmat
-		muzzle_flash_mesh.position = Vector3(0.024, 0.245, 0.0)
+		muzzle_flash_mesh.position = Vector3(0.0, 0.048, 0.225)
+		muzzle_flash_mesh.rotation_degrees = Vector3(90.0, 0.0, 0.0)
 		muzzle_flash_mesh.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		muzzle_flash_mesh.visible = false
 		pistol_node.add_child(muzzle_flash_mesh)
@@ -443,7 +497,7 @@ func _attach_hand_equipment() -> void:
 
 		muzzle_flash_light = OmniLight3D.new()
 		muzzle_flash_light.name = "MuzzleFlashLight"
-		muzzle_flash_light.position = Vector3(0.024, 0.25, 0.0)
+		muzzle_flash_light.position = Vector3(0.0, 0.048, 0.235)
 		muzzle_flash_light.light_color = Color(1.0, 0.76, 0.34)
 		muzzle_flash_light.light_energy = 5.4
 		muzzle_flash_light.omni_range = 7.8
@@ -586,21 +640,23 @@ func try_shoot() -> bool:
 	ammo -= 1
 	_fire_timer = FIRE_COOLDOWN
 	_recoil_kick = 1.0
+	_recoil_anim_timer = 0.36
+	_recoil_just_fired = true
 	_muzzle_flash_timer = 0.065
 
 	if muzzle_flash_mesh:
 		muzzle_flash_mesh.visible = true
-		muzzle_flash_mesh.rotation.y = randf() * TAU
+		muzzle_flash_mesh.rotation.z = randf() * TAU
 		muzzle_flash_mesh.scale = Vector3(randf_range(0.85, 1.25), randf_range(0.9, 1.3), randf_range(0.85, 1.25))
 	if muzzle_flash_light:
 		muzzle_flash_light.visible = true
 
 	_play_sfx(_sfx_shot, 0.94, 1.06)
 
-	# Raycast 3D real da boca da pistola para detectar impacto em zumbi (camada 4) ou cenario (camada 1)!
+	# Raycast 3D real da boca da pistola (+Z local de pistol_node) em zumbi (camada 4) ou cenario (camada 1)!
 	var muzzle_pos := pistol_muzzle.global_position if (pistol_muzzle and pistol_muzzle.is_inside_tree()) else (global_position + Vector3(0.0, 1.25, 0.0))
-	var shoot_dir := pistol_node.global_basis.y.normalized() if (pistol_node and pistol_node.is_inside_tree()) else (model_root.global_basis * Vector3(0.0, 0.0, 1.0)).normalized()
-	shoot_dir.y = clampf(shoot_dir.y, -0.05, 0.05)
+	var shoot_dir := pistol_node.global_basis.z.normalized() if (pistol_node and pistol_node.is_inside_tree()) else (model_root.global_basis * Vector3(0.0, 0.0, 1.0)).normalized()
+	shoot_dir.y = clampf(shoot_dir.y, -0.08, 0.08)
 	shoot_dir = shoot_dir.normalized()
 
 	var hit_pos := muzzle_pos + shoot_dir * 12.0
@@ -700,7 +756,7 @@ func _update_blend_shapes(delta: float) -> void:
 	if not char_mesh:
 		return
 	var t_r := 1.0 if is_aiming else 0.0
-	var t_l := 1.0 if flashlight_on else 0.25
+	var t_l := 1.0 if flashlight_on else 0.20
 	var rate := clampf(14.0 * delta, 0.0, 1.0)
 	_grip_r_val = lerpf(_grip_r_val, t_r, rate)
 	_grip_l_val = lerpf(_grip_l_val, t_l, rate)
@@ -710,181 +766,82 @@ func _update_blend_shapes(delta: float) -> void:
 		char_mesh.set_blend_shape_value(_bs_grip_left, _grip_l_val)
 
 
-func _rotate_bone_skeleton_space(bone_idx: int, delta_q: Quaternion, use_current_pose: bool = false) -> void:
-	if not skeleton or bone_idx < 0:
+func _play_native_anim(anim_name: String, blend_sec: float = 0.14, reset_pos: bool = false) -> void:
+	if not anim_player or anim_name == "":
 		return
-	var parent_idx := skeleton.get_bone_parent(bone_idx)
-	var parent_g := skeleton.get_bone_global_pose(parent_idx).basis if parent_idx >= 0 else Basis.IDENTITY
-	var base_local := Basis(skeleton.get_bone_pose_rotation(bone_idx)) if use_current_pose else skeleton.get_bone_rest(bone_idx).basis
-	var new_local := parent_g.inverse() * Basis(delta_q) * parent_g * base_local
-	skeleton.set_bone_pose_rotation(bone_idx, new_local.orthonormalized().get_rotation_quaternion())
+	if reset_pos or _active_anim != anim_name or not anim_player.is_playing():
+		_active_anim = anim_name
+		anim_player.play(anim_name, 0.0 if reset_pos else blend_sec)
+		if reset_pos:
+			anim_player.seek(0.0, true)
 
 
-func _apply_arm_poses(horiz_speed: float = 0.0, sprinting: bool = false, walk_phase: float = 0.0) -> void:
-	if not skeleton:
+func _apply_upper_body_aim_overlay(recoil_weight: float = 0.0, reload_dip_frac: float = 0.0) -> void:
+	if not skeleton or _aim_upper_quats.is_empty():
 		return
+	for bidx in _upper_aim_bones:
+		if not _aim_upper_quats.has(bidx):
+			continue
+		var q: Quaternion = _aim_upper_quats[bidx]
+		if recoil_weight > 0.01 and _recoil_upper_quats.has(bidx):
+			q = q.slerp(_recoil_upper_quats[bidx], clampf(recoil_weight, 0.0, 1.0))
+		if reload_dip_frac > 0.01 and (bidx == _r_arm_idx or bidx == _r_forearm_idx):
+			q = q * Quaternion(Vector3.RIGHT, reload_dip_frac * 0.45)
+		skeleton.set_bone_pose_rotation(bidx, q.normalized())
 
-	# Curva elastica de recuo da pistola ao atirar + leve inclinacao durante recarga
-	var recoil_up := _recoil_kick * 0.26
-	var reload_dip := sin(clampf(_reload_timer / RELOAD_DURATION, 0.0, 1.0) * PI) * 0.48 if _reload_timer > 0.0 else 0.0
-
-	if is_aiming:
-		# Braco esquerdo: cotovelo dobrado ~90 deg segurando lanterna tatica com dedos fechados (GripLeft=1.0)
-		_rotate_bone_skeleton_space(_l_shoulder_idx, Quaternion(Vector3.BACK, -0.06))
-		_rotate_bone_skeleton_space(_l_arm_idx, Quaternion(Vector3.UP, 0.14) * Quaternion(Vector3.BACK, -1.28))
-		_rotate_bone_skeleton_space(_l_forearm_idx, Quaternion(Vector3.UP, 0.20) * Quaternion(Vector3.RIGHT, -1.52))
-
-		# Braco direito: estendido firme mirando pistola + recuo real no disparo + mergulho suave na recarga!
-		_rotate_bone_skeleton_space(_r_shoulder_idx, Quaternion(Vector3.UP, 0.22 - _recoil_kick * 0.08))
-		_rotate_bone_skeleton_space(_r_arm_idx, Quaternion(Vector3.RIGHT, -0.06 - recoil_up + reload_dip) * Quaternion(Vector3.UP, 1.24))
-		_rotate_bone_skeleton_space(_r_forearm_idx, Quaternion(Vector3.UP, 0.04) * Quaternion(Vector3.RIGHT, -recoil_up * 0.45 - reload_dip * 0.5))
-		_rotate_bone_skeleton_space(_r_hand_idx, Quaternion(Vector3.RIGHT, -0.06 - recoil_up * 0.25))
-		if _recoil_kick > 0.01:
-			_rotate_bone_skeleton_space(_spine2_idx, Quaternion(Vector3.RIGHT, -_recoil_kick * 0.06), true)
-	else:
-		# Braco esquerdo: carrega lanterna suavemente a frente, acompanhando o ritmo da caminhada/corrida
-		var l_bob := sin(walk_phase) * (0.10 if sprinting else (0.05 if horiz_speed > 0.2 else 0.015))
-		_rotate_bone_skeleton_space(_l_shoulder_idx, Quaternion(Vector3.BACK, -0.05))
-		_rotate_bone_skeleton_space(_l_arm_idx, Quaternion(Vector3.UP, -0.22) * Quaternion(Vector3.BACK, -1.24) * Quaternion(Vector3.RIGHT, l_bob))
-		_rotate_bone_skeleton_space(_l_forearm_idx, Quaternion(Vector3.RIGHT, -0.82 - absf(l_bob) * 0.3) * Quaternion(Vector3.UP, -0.08))
-
-		# Braco direito: quando parado usa pose feminina relaxada; quando andando/correndo deixa o ciclo natural
-		# do Mixamo balancar suavemente sem rigidez mecanica!
-		if horiz_speed <= 0.22:
-			_rotate_bone_skeleton_space(_r_shoulder_idx, Quaternion(Vector3.BACK, 0.06))
-			_rotate_bone_skeleton_space(_r_arm_idx, Quaternion(Vector3.UP, 0.06) * Quaternion(Vector3.BACK, 1.28))
-			_rotate_bone_skeleton_space(_r_forearm_idx, Quaternion(Vector3.RIGHT, -0.20))
-			_rotate_bone_skeleton_space(_r_hand_idx, Quaternion(Vector3.BACK, -0.05))
-
-
-func _apply_feminine_locomotion_layer(phase: float, sprinting: bool) -> void:
-	# Camada biomecanica feminina LIMPA sobre o ciclo base Mixamo:
-	# NUNCA adiciona aducao interna nas coxas (evita 100% o cruzamento de pernas — ERR-023!).
-	# Em fase exata com o apoio de cada pe (walk[3..4]=esquerdo, walk[7..0]=direito):
-	# balanco sutil e elegante de quadril contrarrotacionado pela coluna!
-	var stance := sin(phase - 0.15 * TAU)  # +1 no apoio esquerdo, -1 no apoio direito
-	var yaw_wave := cos(phase - 0.15 * TAU)
-	var hip_shift_x := stance * (0.9 if sprinting else 1.5)
-	var hip_roll := -stance * (0.025 if sprinting else 0.048)
-	var hip_yaw := yaw_wave * (0.040 if sprinting else 0.068)
-
-	if _hips_idx >= 0:
-		var hpos := skeleton.get_bone_pose_position(_hips_idx)
-		# Usa _hips_rest_pos.x + hip_shift_x (absoluto) para NUNCA acumular deslocamento lateral entre frames!
-		skeleton.set_bone_pose_position(_hips_idx, Vector3(_hips_rest_pos.x + hip_shift_x, hpos.y, hpos.z))
-		_rotate_bone_skeleton_space(_hips_idx, Quaternion(Vector3.UP, hip_yaw) * Quaternion(Vector3.BACK, hip_roll), true)
-
-	# Contrarrotacao suave na coluna para manter ombros, peito e cabeca elegantes e estaveis
-	var fwd_lean := 0.10 if sprinting else 0.02
-	_rotate_bone_skeleton_space(_spine_idx, Quaternion(Vector3.RIGHT, fwd_lean * 0.5) * Quaternion(Vector3.UP, -hip_yaw * 0.40) * Quaternion(Vector3.BACK, -hip_roll * 0.50), true)
-	_rotate_bone_skeleton_space(_spine1_idx, Quaternion(Vector3.RIGHT, fwd_lean * 0.5) * Quaternion(Vector3.UP, -hip_yaw * 0.45) * Quaternion(Vector3.BACK, -hip_roll * 0.45), true)
-	_rotate_bone_skeleton_space(_head_idx, Quaternion(Vector3.RIGHT, -fwd_lean * 0.7), true)
-
-	# Na corrida, da uma leve folga externa (+0.02 rad) para os pes nunca encostarem!
-	if sprinting:
-		_rotate_bone_skeleton_space(_l_upleg_idx, Quaternion(Vector3.BACK, 0.022), true)
-		_rotate_bone_skeleton_space(_r_upleg_idx, Quaternion(Vector3.BACK, -0.022), true)
-
-
-func _apply_crouch_pose(walk_speed_ratio: float) -> void:
-	# Cinematica exata de agachamento (L1=34.6cm, L2=39.9cm -> drop=-32.5cm mantem botas plantadas no piso!)
-	skeleton.reset_bone_poses()
-	var breath := sin(_idle_time * 2.5) * 0.015
-	var w_amp := clampf(walk_speed_ratio, 0.0, 1.0)
-	var s := sin(_crouch_walk_phase) * w_amp
-	var c := cos(_crouch_walk_phase) * w_amp
-
-	# Quadril abaixado com leve deslocamento para equilibrio + gingado furtivo ao andar agachada
-	var hip_y_drop := -32.2 + absf(s) * 2.2
-	var hip_x := s * 2.2
-	if _hips_idx >= 0:
-		skeleton.set_bone_pose_position(_hips_idx, _hips_rest_pos + Vector3(hip_x, hip_y_drop, -4.0))
-		_rotate_bone_skeleton_space(_hips_idx, Quaternion(Vector3.UP, c * 0.12) * Quaternion(Vector3.BACK, s * 0.07) * Quaternion(Vector3.RIGHT, 0.12))
-
-	# Tronco inclinado alerta para frente + cabeca nivelada acompanhando a mira
-	_rotate_bone_skeleton_space(_spine_idx, Quaternion(Vector3.RIGHT, 0.18 + breath) * Quaternion(Vector3.BACK, -s * 0.05))
-	_rotate_bone_skeleton_space(_spine1_idx, Quaternion(Vector3.RIGHT, 0.12) * Quaternion(Vector3.UP, -c * 0.09))
-	_rotate_bone_skeleton_space(_neck_idx, Quaternion(Vector3.RIGHT, -0.18))
-	_rotate_bone_skeleton_space(_head_idx, Quaternion(Vector3.RIGHT, -0.14))
-
-	# Pernas: postura furtiva escalonada parada OU passos baixos silenciosos andando agachada
-	var l_thigh := -1.16 + s * 0.38
-	var l_knee := 1.94 + maxf(0.0, -c) * 0.24
-	var l_foot := -(l_thigh + l_knee)
-
-	var r_thigh := -0.88 - s * 0.38
-	var r_knee := 1.86 + maxf(0.0, c) * 0.24
-	var r_foot := -(r_thigh + r_knee)
-
-	_rotate_bone_skeleton_space(_l_upleg_idx, Quaternion(Vector3.RIGHT, l_thigh) * Quaternion(Vector3.BACK, -0.05))
-	_rotate_bone_skeleton_space(_l_leg_idx, Quaternion(Vector3.RIGHT, l_knee))
-	_rotate_bone_skeleton_space(_l_foot_idx, Quaternion(Vector3.RIGHT, l_foot))
-
-	_rotate_bone_skeleton_space(_r_upleg_idx, Quaternion(Vector3.RIGHT, r_thigh) * Quaternion(Vector3.BACK, 0.05))
-	_rotate_bone_skeleton_space(_r_leg_idx, Quaternion(Vector3.RIGHT, r_knee))
-	_rotate_bone_skeleton_space(_r_foot_idx, Quaternion(Vector3.RIGHT, r_foot))
-
-	_apply_arm_poses(w_amp * crouch_speed, false, _crouch_walk_phase)
-
-
-func _apply_procedural_idle_pose() -> void:
-	if not skeleton:
-		return
+	# Quando agachada, o tronco (Hips+Spine+Spine1+Spine2) inclina ~28 deg a frente:
+	# compensa esse pitch no espaco do esqueleto nos ombros/bracos para que pistola E lanterna
+	# apontem retas na horizontal (altura do peito do zumbi) em vez de mirar para o chao!
 	if is_crouching:
-		_apply_crouch_pose(0.0)
+		var comp_q := Quaternion(Vector3.RIGHT, deg_to_rad(-28.0))
+		for arm_bidx in [_r_arm_idx, _l_arm_idx]:
+			if arm_bidx < 0:
+				continue
+			var p_idx := skeleton.get_bone_parent(arm_bidx)
+			var parent_g := skeleton.get_bone_global_pose(p_idx).basis if p_idx >= 0 else Basis.IDENTITY
+			var cur_local := Basis(skeleton.get_bone_pose_rotation(arm_bidx))
+			var fixed_local := parent_g.inverse() * Basis(comp_q) * parent_g * cur_local
+			skeleton.set_bone_pose_rotation(arm_bidx, fixed_local.orthonormalized().get_rotation_quaternion())
+
+
+func play_pose_for_capture(anim_name: String, seek_sec: float, overlay_aim: bool = false, recoil_weight: float = 0.0) -> void:
+	if not anim_player or anim_name == "":
 		return
-
-	# Idle Feminino natural (Contrapposto suave: peso leve no quadril direito, joelho esquerdo destravado!)
-	skeleton.reset_bone_poses()
-	var breath := sin(_idle_time * 2.2) * 0.018
-	var head_sway := sin(_idle_time * 0.95) * 0.032
-
-	if _hips_idx >= 0:
-		skeleton.set_bone_pose_position(_hips_idx, _hips_rest_pos + Vector3(-1.4, -1.0, 0.0))
-		_rotate_bone_skeleton_space(_hips_idx, Quaternion(Vector3.UP, -0.055) * Quaternion(Vector3.BACK, 0.042))
-
-	_rotate_bone_skeleton_space(_spine_idx, Quaternion(Vector3.BACK, -0.022) * Quaternion(Vector3.UP, 0.025))
-	_rotate_bone_skeleton_space(_spine1_idx, Quaternion(Vector3.RIGHT, breath) * Quaternion(Vector3.BACK, -0.022) * Quaternion(Vector3.UP, 0.030))
-	_rotate_bone_skeleton_space(_head_idx, Quaternion(Vector3.UP, head_sway))
-
-	# Perna esquerda suavemente relaxada (contrapposto limpo, sem fechar/cruzar os joelhos)
-	_rotate_bone_skeleton_space(_l_upleg_idx, Quaternion(Vector3.RIGHT, -0.09) * Quaternion(Vector3.BACK, 0.02))
-	_rotate_bone_skeleton_space(_l_leg_idx, Quaternion(Vector3.RIGHT, 0.16))
-	_rotate_bone_skeleton_space(_l_foot_idx, Quaternion(Vector3.RIGHT, -0.07))
-	_rotate_bone_skeleton_space(_r_upleg_idx, Quaternion(Vector3.BACK, -0.02))
-
-	_apply_arm_poses(0.0, false, 0.0)
-
-
-func _apply_procedural_pose(horiz_speed: float, sprinting: bool) -> void:
-	if is_crouching:
-		_apply_crouch_pose(horiz_speed / maxf(crouch_speed, 0.1))
-	elif horiz_speed <= 0.22:
-		_apply_procedural_idle_pose()
+	_active_anim = anim_name
+	anim_player.play(anim_name, 0.0)
+	anim_player.seek(seek_sec, true)
+	if overlay_aim:
+		_apply_upper_body_aim_overlay(recoil_weight, 0.0)
+	_update_blend_shapes(1.0)
 
 
 func sync_equipment_rigs(delta: float = 1.0, instant: bool = false) -> void:
 	var blend := 1.0 if instant else clampf(16.0 * delta, 0.0, 1.0)
 	if flashlight_rig:
 		var fl_origin := global_position + (model_root.basis * Vector3(0.24, 0.78 if is_crouching else 1.10, 0.30))
+		var fl_dir := (model_root.global_basis * Vector3(0.0, -0.20, 1.0)).normalized()
 		if flashlight_tip and flashlight_tip.is_inside_tree():
 			fl_origin = flashlight_tip.global_position
+		if hand_flashlight_node and hand_flashlight_node.is_inside_tree():
+			# Usa a direcao real do cano da lanterna (+Z local) combinada suavemente com o alvo!
+			var hand_fl_dir := hand_flashlight_node.global_basis.z.normalized()
+			var target_y := (0.92 if is_crouching else 1.24) if is_aiming else (0.38 if is_crouching else 0.56)
+			var to_aim := Vector3(aim_world_point.x, target_y, aim_world_point.z) - fl_origin
+			if to_aim.length() > 0.25:
+				fl_dir = hand_fl_dir.slerp(to_aim.normalized(), 0.55 if is_aiming else 0.35).normalized()
+			else:
+				fl_dir = hand_fl_dir
 		flashlight_rig.global_position = fl_origin
-		var target_y := (0.92 if is_crouching else 1.24) if is_aiming else (0.40 if is_crouching else 0.58)
-		var fl_target := Vector3(aim_world_point.x, target_y, aim_world_point.z)
-		var to_fl := fl_target - fl_origin
-		if to_fl.length() > 0.15:
-			var fl_n := to_fl.normalized()
-			if absf(fl_n.dot(Vector3.UP)) < 0.99:
-				var desired_fl := Transform3D().looking_at(fl_n, Vector3.UP).basis
-				flashlight_rig.global_basis = desired_fl if instant else flashlight_rig.global_basis.slerp(desired_fl, blend)
+		if fl_dir.length() > 0.15 and absf(fl_dir.dot(Vector3.UP)) < 0.99:
+			var desired_fl := Transform3D().looking_at(fl_dir, Vector3.UP).basis
+			flashlight_rig.global_basis = desired_fl if instant else flashlight_rig.global_basis.slerp(desired_fl, blend)
 
 	if laser_rig:
 		var muzzle_pos := global_position + (model_root.basis * Vector3(-0.18, 0.96 if is_crouching else 1.30, 0.62))
 		var barrel_dir := (model_root.global_basis * Vector3(0.0, 0.0, 1.0)).normalized()
 		if pistol_muzzle and pistol_muzzle.is_inside_tree() and is_aiming:
 			muzzle_pos = pistol_muzzle.global_position
-			barrel_dir = pistol_node.global_basis.y.normalized()
+			barrel_dir = pistol_node.global_basis.z.normalized()
 			barrel_dir.y = clampf(barrel_dir.y, -0.40, 0.40)
 			barrel_dir = barrel_dir.normalized()
 		laser_rig.global_position = muzzle_pos
@@ -894,11 +851,12 @@ func sync_equipment_rigs(delta: float = 1.0, instant: bool = false) -> void:
 
 
 func step_movement(delta: float, cam_basis: Basis) -> void:
-	# Timers de combate, recuo, clarao e particulas
 	if _fire_timer > 0.0:
 		_fire_timer = maxf(0.0, _fire_timer - delta)
 	if _recoil_kick > 0.0:
-		_recoil_kick = move_toward(_recoil_kick, 0.0, 5.2 * delta)
+		_recoil_kick = move_toward(_recoil_kick, 0.0, 4.8 * delta)
+	if _recoil_anim_timer > 0.0:
+		_recoil_anim_timer = maxf(0.0, _recoil_anim_timer - delta)
 	if _muzzle_flash_timer > 0.0:
 		_muzzle_flash_timer -= delta
 		if _muzzle_flash_timer <= 0.0:
@@ -927,7 +885,6 @@ func step_movement(delta: float, cam_basis: Basis) -> void:
 	if move_dir.length() > 1.0:
 		move_dir = move_dir.normalized()
 
-	# Correr levanta automaticamente do agachamento
 	var sprinting := Input.is_action_pressed("sprint") and (not is_aiming) and move_dir.length() > 0.1
 	if sprinting and is_crouching:
 		set_crouching(false)
@@ -960,45 +917,36 @@ func step_movement(delta: float, cam_basis: Basis) -> void:
 
 
 func _update_animation(delta: float, horiz_speed: float, sprinting: bool) -> void:
-	_idle_time += delta
-	_crouch_blend = move_toward(_crouch_blend, 1.0 if is_crouching else 0.0, 6.0 * delta)
 	if not anim_player:
 		return
 
+	var reload_dip := sin(clampf(_reload_timer / RELOAD_DURATION, 0.0, 1.0) * PI) if _reload_timer > 0.0 else 0.0
+
 	if is_crouching:
-		if _is_moving_anim:
-			anim_player.stop()
-			_is_moving_anim = false
 		if horiz_speed > 0.18:
-			_crouch_walk_phase = fmod(_crouch_walk_phase + delta * (horiz_speed * 4.2), TAU)
-			var half := 0 if _crouch_walk_phase < PI else 1
-			if half != _step_half_prev:
-				_step_half_prev = half
-				_play_sfx(_sfx_step, 0.82, 0.94, -4.5)
-			_apply_crouch_pose(horiz_speed / crouch_speed)
-			current_anim_label = "Mirando Agachada" if is_aiming else "Andando Agachada"
+			_play_native_anim(_crouch_walk_anim_name, 0.14)
+			var spd := clampf(horiz_speed / maxf(crouch_speed, 0.1), 0.65, 1.25)
+			anim_player.advance(delta * spd)
+			_check_step_sfx(0.82, 0.94, -4.5)
+			if is_aiming:
+				_apply_upper_body_aim_overlay(_recoil_kick, reload_dip)
+			current_anim_label = "Recarregando..." if _reload_timer > 0.0 else ("Mirando Agachada" if is_aiming else "Andando Agachada")
 		else:
-			_apply_crouch_pose(0.0)
-			current_anim_label = "Recarregando..." if _reload_timer > 0.0 else ("Mira Agachada" if is_aiming else "Agachada (Furtiva)")
+			_play_native_anim(_crouch_idle_anim_name, 0.14)
+			anim_player.advance(delta)
+			if is_aiming:
+				_apply_upper_body_aim_overlay(_recoil_kick, reload_dip)
+			current_anim_label = "Recarregando..." if _reload_timer > 0.0 else ("Disparando Agachada!" if _recoil_kick > 0.2 else ("Mira Agachada" if is_aiming else "Agachada (Furtiva)"))
 		return
 
 	if horiz_speed > 0.22:
-		_is_moving_anim = true
 		var target_anim := _run_anim_name if sprinting else _walk_anim_name
-		if anim_player.current_animation != target_anim or not anim_player.is_playing():
-			anim_player.play(target_anim, 0.16)
+		_play_native_anim(target_anim, 0.15)
 		var speed_scale := clampf(horiz_speed / (run_speed if sprinting else walk_speed), 0.65, 1.25)
 		anim_player.advance(delta * speed_scale)
-
-		var anim_len := maxf(anim_player.current_animation_length, 0.1)
-		var phase := (anim_player.current_animation_position / anim_len) * TAU
-		var half := 0 if phase < PI else 1
-		if half != _step_half_prev:
-			_step_half_prev = half
-			_play_sfx(_sfx_step, 1.02 if sprinting else 0.94, 1.14 if sprinting else 1.06, 2.0 if sprinting else 0.0)
-
-		_apply_feminine_locomotion_layer(phase, sprinting)
-		_apply_arm_poses(horiz_speed, sprinting, phase)
+		_check_step_sfx(1.02 if sprinting else 0.94, 1.14 if sprinting else 1.06, 2.0 if sprinting else 0.0)
+		if is_aiming:
+			_apply_upper_body_aim_overlay(_recoil_kick, reload_dip)
 		if _reload_timer > 0.0:
 			current_anim_label = "Recarregando..."
 		elif _recoil_kick > 0.2:
@@ -1006,16 +954,31 @@ func _update_animation(delta: float, horiz_speed: float, sprinting: bool) -> voi
 		else:
 			current_anim_label = "Correndo (Feminino)" if sprinting else ("Mirando + Andando" if is_aiming else "Andando (Feminino)")
 	else:
-		if _is_moving_anim:
-			anim_player.stop()
-			_is_moving_anim = false
-		_apply_procedural_idle_pose()
-		if _reload_timer > 0.0:
-			current_anim_label = "Recarregando..."
-		elif _recoil_kick > 0.2:
-			current_anim_label = "Disparando!"
+		if is_aiming:
+			if _recoil_anim_timer > 0.0 and _shoot_recoil_anim_name != "":
+				var restart_recoil := _recoil_just_fired
+				_recoil_just_fired = false
+				_play_native_anim(_shoot_recoil_anim_name, 0.02, restart_recoil)
+				anim_player.advance(delta)
+			else:
+				_play_native_anim(_aim_idle_anim_name, 0.12)
+				anim_player.advance(delta)
+			if reload_dip > 0.01:
+				_apply_upper_body_aim_overlay(0.0, reload_dip)
+			current_anim_label = "Recarregando..." if _reload_timer > 0.0 else ("Disparando!" if _recoil_kick > 0.2 else "Mira Tática")
 		else:
-			current_anim_label = "Mira Tática" if is_aiming else "Parada (Feminina)"
+			_play_native_anim(_idle_anim_name, 0.16)
+			anim_player.advance(delta)
+			current_anim_label = "Parada (Feminina)"
+
+
+func _check_step_sfx(p_min: float, p_max: float, vol_off: float) -> void:
+	var alen := maxf(anim_player.current_animation_length, 0.1)
+	var phase := (anim_player.current_animation_position / alen) * TAU
+	var half := 0 if phase < PI else 1
+	if half != _step_half_prev:
+		_step_half_prev = half
+		_play_sfx(_sfx_step, p_min, p_max, vol_off)
 
 
 func get_diagnostics() -> Dictionary:
@@ -1033,6 +996,11 @@ func get_diagnostics() -> Dictionary:
 		"has_muzzle_flash": muzzle_flash_light != null,
 		"has_hand_flashlight": hand_flashlight_node != null,
 		"bones_resolved": _hips_idx >= 0 and _l_arm_idx >= 0 and _r_arm_idx >= 0 and _r_hand_idx >= 0 and _l_hand_idx >= 0 and _l_upleg_idx >= 0 and _r_leg_idx >= 0,
+		"idle_anim": _idle_anim_name,
 		"walk_anim": _walk_anim_name,
 		"run_anim": _run_anim_name,
+		"crouch_idle_anim": _crouch_idle_anim_name,
+		"crouch_walk_anim": _crouch_walk_anim_name,
+		"aim_idle_anim": _aim_idle_anim_name,
+		"shoot_recoil_anim": _shoot_recoil_anim_name,
 	}

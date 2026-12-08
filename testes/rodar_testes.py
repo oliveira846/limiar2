@@ -387,6 +387,11 @@ def check_ps1_3d_preview(tr: TestRunner) -> None:
         arm_sep = float(diag.get("aim_arm_separation_m", 0.0))
         pistol_off = float(diag.get("pistol_grip_offset_m", 99.0))
         fl_off = float(diag.get("flashlight_grip_offset_m", 99.0))
+        pistol_fwd = float(diag.get("aim_pistol_fwd_z", 0.0))
+        fl_fwd = float(diag.get("aim_flashlight_fwd_z", 0.0))
+        crouch_pz = float(diag.get("crouch_aim_pistol_z", 0.0))
+        crouch_py = abs(float(diag.get("crouch_aim_pistol_y", 9.0)))
+        anim_count = int(diag.get("anim_count", 0))
         crouch_drop = float(diag.get("crouch_hip_drop_m", 0.0))
         walk_fsep = float(diag.get("walk_min_foot_sep_m", 0.0))
         run_fsep = float(diag.get("run_min_foot_sep_m", 0.0))
@@ -399,14 +404,19 @@ def check_ps1_3d_preview(tr: TestRunner) -> None:
             proc.returncode == 0
             and ("RESULTADO:PASSOU" in out)
             and bool(diag.get("bones_resolved", False))
+            and anim_count >= 7
             and bs_count >= 2
             and bool(diag.get("has_grip_right_bs", False))
             and bool(diag.get("has_grip_left_bs", False))
             and arm_sep >= 0.25
             and pistol_off <= 0.10
             and fl_off <= 0.10
+            and pistol_fwd >= 0.85
+            and fl_fwd >= 0.85
+            and crouch_pz >= 0.85
+            and crouch_py <= 0.25
             and walk_fsep >= 0.08
-            and run_fsep >= 0.05
+            and run_fsep >= 0.06
             and crouch_drop >= 0.25
             and shot_ok
             and reload_ok
@@ -415,7 +425,7 @@ def check_ps1_3d_preview(tr: TestRunner) -> None:
         tr.check(
             "Preview 3D PS1 — Godot 4.4.1 --headless --self-check",
             ok_run,
-            f"exit 0, BS={bs_count}, pés(W/R)={walk_fsep:.2f}/{run_fsep:.2f}m, crouch=-{crouch_drop:.2f}m, shot/reload OK, zumbi(braços={zdiag.get('lhand_fwd_z',0)}m/hit) OK"
+            f"exit 0, anims={anim_count}, BS={bs_count}, aim(P/L)={pistol_fwd:.2f}/{fl_fwd:.2f}, crouch_aim(z/y)={crouch_pz:.2f}/{crouch_py:.2f}, pés(W/R)={walk_fsep:.2f}/{run_fsep:.2f}m, crouch=-{crouch_drop:.2f}m, shot/reload/zumbi OK"
             if ok_run
             else out.strip()[:240],
         )

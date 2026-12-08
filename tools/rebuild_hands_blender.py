@@ -1,11 +1,15 @@
 #!/usr/bin/env python3
 """
-Blender 5.3 headless script: reconstroi as duas maos da protagonista com topologia quad limpa
-(estilo PS1 / Signalis / Resident Evil 2 — zero triangulos rasgados ou dedos tortos!)
-e gera 2 Shape Keys (BlendShapes) perfeitas:
-  - Basis: mao feminina relaxada com curvatura suave natural
-  - GripRight: punho fechado limpo ao redor do cabo da pistola + indicador no gatilho
-  - GripLeft: punho fechado limpo envolvendo o cilindro da lanterna tatica
+Blender 5.3 script: reconstroi as duas maos da protagonista com topologia quad suave
+(aneis bissetores 8 lados, nos embutidos sem emenda, anatomia humana real eixo Z polegar->mindinho)
+com Shape Keys (`Basis`, `GripRight`, `GripLeft`) e gera/grava as 7 animacoes limpas em NLA:
+  - Idle_Female (contrapposto feminino + respiracao suave)
+  - Walk_Female (base Mixamo refinada, zero pernas cruzadas, lanterna estavel)
+  - Run_Female (base Mixamo refinada, postura atletica, zero pernas cruzadas)
+  - Crouch_Idle (agachamento furtivo profundo, joelhos alinhados sobre as botas)
+  - Crouch_Walk (passos furtivos agachados com pes no chao)
+  - Aim_Idle (postura tatica estilo Resident Evil / Harries: pistola nivelada + lanterna a frente)
+  - Shoot_Recoil (recuo rapido de 9mm + recuperacao elastica)
 
 Uso:
   blender --background --python tools/rebuild_hands_blender.py -- <input_raw.glb> <output_rebuilt.glb>
@@ -17,90 +21,155 @@ from pathlib import Path
 
 import bmesh
 import bpy
-from mathutils import Matrix, Vector
+from mathutils import Euler, Matrix, Quaternion, Vector
+
+
+KEY_BONES = [
+    "mixamorig:Hips", "mixamorig:Spine", "mixamorig:Spine1", "mixamorig:Spine2",
+    "mixamorig:Neck", "mixamorig:Head",
+    "mixamorig:LeftShoulder", "mixamorig:LeftArm", "mixamorig:LeftForeArm", "mixamorig:LeftHand",
+    "mixamorig:RightShoulder", "mixamorig:RightArm", "mixamorig:RightForeArm", "mixamorig:RightHand",
+    "mixamorig:LeftUpLeg", "mixamorig:LeftLeg", "mixamorig:LeftFoot", "mixamorig:LeftToeBase",
+    "mixamorig:RightUpLeg", "mixamorig:RightLeg", "mixamorig:RightFoot", "mixamorig:RightToeBase",
+]
 
 
 def parse_args():
     argv = sys.argv
-    if "--" in argv:
-        args = argv[argv.index("--") + 1:]
-    else:
-        args = []
+    args = argv[argv.index("--") + 1:] if "--" in argv else []
     repo = Path(__file__).resolve().parent.parent
     src = Path(args[0]) if len(args) > 0 else repo / "raw_models/protagonist_ps1_raw.glb"
     dst = Path(args[1]) if len(args) > 1 else repo / "raw_models/protagonist_hands_rebuilt.glb"
     return src, dst
 
 
-def build_finger_tube_positions(
+def gltf_to_bl(v: Vector) -> Vector:
+    return Vector((v.x, -v.z, v.y))
+
+
+def bl_to_gltf(v: Vector) -> Vector:
+    return Vector((v.x, v.z, -v.y))
+
+
+def build_smooth_finger(
     base_pt: Vector,
     side_sign: float,
     seg_lengths,
     seg_radii,
     angles_deg,
     z_splay_deg: float = 0.0,
-    n_sides: int = 6,
-    is_thumb: bool = False,
+    n_sides: int = 8,
+    embed_depth: float = 0.009,
 ):
-    """
-    Gera aneis limpos (4 ou 5 secoes + ponta fechada) de um dedo/polegar articulado em 3D.
-    Cada anel e perpendicular ao eixo da falange -> ZERO distorcao ou achatamento ao dobrar!
-    """
-    rings = []
-    # Direcao inicial: para dedos = (side_sign, 0, 0) com leve splay em Z
-    # Para polegar = apontando para fora + frente (+Z) + levemente baixo (-Y)
-    if is_thumb:
-        dir_v = Vector((side_sign * 0.76, -0.26, 0.58)).normalized()
-        up_v = Vector((0.0, 0.92, 0.39)).normalized()
-    else:
-        sp = math.radians(z_splay_deg)
-        dir_v = Vector((side_sign * math.cos(sp), 0.0, math.sin(sp))).normalized()
-        up_v = Vector((0.0, 1.0, 0.0))
+    """Tubo de dedo 8 lados com aneis bissetores e raiz embutida na palma (zero achatamento ao dobrar)."""
+    sp = math.radians(z_splay_deg)
+    cur_dir = Vector((side_sign * math.cos(sp), 0.0, math.sin(sp))).normalized()
+    cur_up = Vector((0.0, 1.0, 0.0))
+    bend_axis = Vector((0.0, 0.0, -side_sign))
 
-    if is_thumb:
-        # Eixo que dobra o polegar firmemente para dentro (-Z) e para baixo (-Y) abracando o cabo/lanterna!
-        bend_axis = Vector((0.0, -side_sign * 0.75, -side_sign * 0.66)).normalized()
-    else:
-        bend_axis = Vector((0.0, 0.0, -side_sign))
+    root_pt = base_pt - cur_dir * embed_depth
+    pts = [root_pt, base_pt.copy()]
+    dirs = [cur_dir.copy(), cur_dir.copy()]
+    ups = [cur_up.copy(), cur_up.copy()]
+    rads = [seg_radii[0] * 1.12, seg_radii[0]]
 
     cur = base_pt.copy()
-    cur_dir = dir_v.copy()
-    cur_up = up_v.copy()
-
-    def make_ring(center: Vector, forward: Vector, up_ref: Vector, rx: float, rz: float):
-        f = forward.normalized()
-        u = (up_ref - f * up_ref.dot(f)).normalized()
-        r = f.cross(u).normalized()
-        pts = []
-        for k in range(n_sides):
-            ang = (2.0 * math.pi * k) / n_sides
-            pts.append(center + u * (math.sin(ang) * rx) + r * (math.cos(ang) * rz))
-        return pts
-
-    # Anel 0: base do dedo (encaixado na palma)
-    rings.append(make_ring(cur, cur_dir, cur_up, seg_radii[0] * 0.92, seg_radii[0]))
-
-    for s_idx, (slen, ang_d) in enumerate(zip(seg_lengths, angles_deg)):
+    for i, (slen, ang_d) in enumerate(zip(seg_lengths, angles_deg)):
         rot = Matrix.Rotation(math.radians(ang_d), 3, bend_axis)
         cur_dir = (rot @ cur_dir).normalized()
         cur_up = (rot @ cur_up).normalized()
+        mid = cur + cur_dir * (slen * 0.5)
         cur = cur + cur_dir * slen
-        rad = seg_radii[s_idx + 1]
-        rings.append(make_ring(cur, cur_dir, cur_up, rad * 0.90, rad))
+        r_prev, r_next = seg_radii[i], seg_radii[i + 1]
+        pts.append(mid); dirs.append(cur_dir.copy()); ups.append(cur_up.copy()); rads.append(0.5 * (r_prev + r_next))
+        pts.append(cur.copy()); dirs.append(cur_dir.copy()); ups.append(cur_up.copy()); rads.append(r_next)
 
-    # Ponta arredondada (cap)
-    tip = cur + cur_dir * (seg_radii[-1] * 0.65)
+    rings = []
+    for i in range(len(pts)):
+        if i == 0:
+            f, u = dirs[0], ups[0]
+        elif i == len(pts) - 1:
+            f, u = dirs[-1], ups[-1]
+        else:
+            f = (dirs[i] + dirs[i + 1]).normalized()
+            u = (ups[i] + ups[i + 1]).normalized()
+        u = (u - f * u.dot(f)).normalized()
+        r = f.cross(u).normalized()
+        rad = rads[i]
+        ring = []
+        for k in range(n_sides):
+            ang = 2.0 * math.pi * k / n_sides
+            ring.append(pts[i] + u * (math.sin(ang) * rad * 0.94) + r * (math.cos(ang) * rad))
+        rings.append(ring)
+
+    tip = pts[-1] + dirs[-1] * (seg_radii[-1] * 0.72)
+    return rings, tip
+
+
+def build_smooth_thumb(base_pt: Vector, side_sign: float, pose_name: str, n_sides: int = 8):
+    """Polegar suave com base tenar embutida na palma (zero polegar levantado / joinha)."""
+    if pose_name == "basis":
+        pts = [
+            base_pt + Vector((side_sign * (-0.015),  0.004, -0.009)),
+            base_pt.copy(),
+            base_pt + Vector((side_sign * 0.018, -0.005, 0.014)),
+            base_pt + Vector((side_sign * 0.036, -0.012, 0.025)),
+            base_pt + Vector((side_sign * 0.052, -0.020, 0.031)),
+            base_pt + Vector((side_sign * 0.065, -0.028, 0.034)),
+        ]
+    elif pose_name == "grip_pistol":
+        pts = [
+            base_pt + Vector((side_sign * (-0.015),  0.004, -0.009)),
+            base_pt.copy(),
+            base_pt + Vector((side_sign * 0.016, -0.007, 0.010)),
+            base_pt + Vector((side_sign * 0.035, -0.016, 0.013)),
+            base_pt + Vector((side_sign * 0.052, -0.022, 0.010)),
+            base_pt + Vector((side_sign * 0.065, -0.025, 0.004)),
+        ]
+    else:  # grip_flashlight
+        pts = [
+            base_pt + Vector((side_sign * (-0.015),  0.004, -0.009)),
+            base_pt.copy(),
+            base_pt + Vector((side_sign * 0.015, -0.009, 0.007)),
+            base_pt + Vector((side_sign * 0.032, -0.020, 0.004)),
+            base_pt + Vector((side_sign * 0.045, -0.030, -0.006)),
+            base_pt + Vector((side_sign * 0.052, -0.037, -0.018)),
+        ]
+    rads = [0.0135, 0.0115, 0.0102, 0.0092, 0.0078, 0.0058]
+
+    dirs = []
+    for i in range(len(pts)):
+        if i == 0:
+            d = (pts[1] - pts[0]).normalized()
+        elif i == len(pts) - 1:
+            d = (pts[-1] - pts[-2]).normalized()
+        else:
+            d = ((pts[i] - pts[i - 1]).normalized() + (pts[i + 1] - pts[i]).normalized()).normalized()
+        dirs.append(d)
+
+    rings = []
+    up_ref = Vector((0.0, 1.0, 0.0))
+    for i in range(len(pts)):
+        f = dirs[i]
+        u = up_ref - f * up_ref.dot(f)
+        if u.length < 1e-4:
+            u = Vector((0.0, 0.0, 1.0))
+        u.normalize()
+        r = f.cross(u).normalized()
+        rad = rads[i]
+        ring = []
+        for k in range(n_sides):
+            ang = 2.0 * math.pi * k / n_sides
+            ring.append(pts[i] + u * (math.sin(ang) * rad * 0.92) + r * (math.cos(ang) * rad))
+        rings.append(ring)
+
+    tip = pts[-1] + dirs[-1] * (rads[-1] * 0.72)
     return rings, tip
 
 
 def add_hand_mesh_to_bmesh(bm, uv_layer, skin_uv, side_sign: float, pose_name: str):
-    """
-    Constroi uma mao low-poly PS1 limpa e solida (palma + 4 dedos + polegar) em bmesh
-    na posicao de uma pose especifica (`basis`, `grip_pistol`, `grip_flashlight`).
-    Retorna a lista ordenada de posicoes dos vertices criados (topologia 100% identica entre poses!).
-    """
     verts_created = []
-    n_sides = 6
+    n_sides = 8
 
     def add_quad_tube(rings, tip_pt):
         ring_vs = []
@@ -111,67 +180,66 @@ def add_hand_mesh_to_bmesh(bm, uv_layer, skin_uv, side_sign: float, pose_name: s
                 verts_created.append(v)
                 rvs.append(v)
             ring_vs.append(rvs)
-        # Fecha a base (tampada dentro do pulso/palma)
-        base_center = sum((v.co for v in ring_vs[0]), Vector()) / len(ring_vs[0])
-        v_bc = bm.verts.new(base_center)
+        base_c = sum((v.co for v in ring_vs[0]), Vector()) / len(ring_vs[0])
+        v_bc = bm.verts.new(base_c)
         verts_created.append(v_bc)
         for k in range(n_sides):
             kn = (k + 1) % n_sides
             f = bm.faces.new((v_bc, ring_vs[0][kn], ring_vs[0][k]))
-            for loop in f.loops:
-                loop[uv_layer].uv = skin_uv
-
-        # Paredes laterais em quads limpos
+            f.smooth = True
+            for lp in f.loops:
+                lp[uv_layer].uv = skin_uv
         for r_i in range(len(ring_vs) - 1):
-            r0 = ring_vs[r_i]
-            r1 = ring_vs[r_i + 1]
+            r0, r1 = ring_vs[r_i], ring_vs[r_i + 1]
             for k in range(n_sides):
                 kn = (k + 1) % n_sides
                 f = bm.faces.new((r0[k], r0[kn], r1[kn], r1[k]))
-                for loop in f.loops:
-                    loop[uv_layer].uv = skin_uv
-
-        # Ponta arredondada
+                f.smooth = True
+                for lp in f.loops:
+                    lp[uv_layer].uv = skin_uv
         v_tip = bm.verts.new(tip_pt)
         verts_created.append(v_tip)
         last_r = ring_vs[-1]
         for k in range(n_sides):
             kn = (k + 1) % n_sides
             f = bm.faces.new((last_r[k], last_r[kn], v_tip))
-            for loop in f.loops:
-                loop[uv_layer].uv = skin_uv
+            f.smooth = True
+            for lp in f.loops:
+                lp[uv_layer].uv = skin_uv
 
-    # 1. PALMA (4 secoes retangulares arredondadas de 8 lados do pulso 0.606 ate os nos 0.692)
-    palm_n = 8
+    palm_n = 12
     palm_sections = [
-        # (ax, y_c, z_c, ry_half, rz_half)
-        (0.606, 1.326, -0.044, 0.0155, 0.025),
-        (0.630, 1.328, -0.046, 0.0145, 0.032),
-        (0.662, 1.329, -0.050, 0.0135, 0.037),
-        (0.692, 1.329, -0.052, 0.0115, 0.036),
+        (0.604, 1.326, -0.044, 0.0155, 0.025),
+        (0.628, 1.328, -0.046, 0.0148, 0.032),
+        (0.660, 1.329, -0.050, 0.0138, 0.038),
+        (0.684, 1.329, -0.052, 0.0120, 0.0375),
+        (0.695, 1.328, -0.052, 0.0085, 0.0335),
     ]
     palm_rings = []
     for ax, yc, zc, ry, rz in palm_sections:
         ring_v = []
         for k in range(palm_n):
-            ang = (2.0 * math.pi * k) / palm_n
-            # Leve achatamento anatomico na palma
+            ang = 2.0 * math.pi * k / palm_n
+            knuckle_arc = 0.0
+            if ax > 0.680:
+                knuckle_arc = 0.004 * math.sin(max(-1.0, min(1.0, math.cos(ang))) * math.pi * 0.5 + 0.35)
+                if math.cos(ang) < -0.5:
+                    knuckle_arc -= 0.005 * (-math.cos(ang) - 0.5)
             py = yc + math.sin(ang) * ry
             pz = zc + math.cos(ang) * rz
-            v = bm.verts.new(Vector((side_sign * ax, py, pz)))
+            v = bm.verts.new(Vector((side_sign * (ax + knuckle_arc), py, pz)))
             verts_created.append(v)
             ring_v.append(v)
         palm_rings.append(ring_v)
 
     for r_i in range(len(palm_rings) - 1):
-        r0 = palm_rings[r_i]
-        r1 = palm_rings[r_i + 1]
+        r0, r1 = palm_rings[r_i], palm_rings[r_i + 1]
         for k in range(palm_n):
             kn = (k + 1) % palm_n
             f = bm.faces.new((r0[k], r0[kn], r1[kn], r1[k]))
-            for loop in f.loops:
-                loop[uv_layer].uv = skin_uv
-    # Fecha frente e tras da palma
+            f.smooth = True
+            for lp in f.loops:
+                lp[uv_layer].uv = skin_uv
     for r_cap, rev in [(palm_rings[0], True), (palm_rings[-1], False)]:
         c_pt = sum((v.co for v in r_cap), Vector()) / len(r_cap)
         vc = bm.verts.new(c_pt)
@@ -180,71 +248,51 @@ def add_hand_mesh_to_bmesh(bm, uv_layer, skin_uv, side_sign: float, pose_name: s
             kn = (k + 1) % palm_n
             tri = (vc, r_cap[kn], r_cap[k]) if rev else (vc, r_cap[k], r_cap[kn])
             f = bm.faces.new(tri)
-            for loop in f.loops:
-                loop[uv_layer].uv = skin_uv
+            f.smooth = True
+            for lp in f.loops:
+                lp[uv_layer].uv = skin_uv
 
-    # 2. 4 DEDOS INDEPENDENTES (Indicador, Medio, Anelar, Mindinho)
     finger_specs = [
-        # (name, ax_base, y_base, z_base, lengths, radii, splay_z)
-        ("index",  0.686, 1.329, -0.024, (0.032, 0.022, 0.017), (0.0086, 0.0078, 0.0068, 0.0046),  3.0),
-        ("middle", 0.689, 1.330, -0.043, (0.036, 0.024, 0.018), (0.0088, 0.0080, 0.0070, 0.0047),  0.0),
-        ("ring",   0.687, 1.329, -0.062, (0.033, 0.022, 0.017), (0.0084, 0.0076, 0.0066, 0.0044), -2.5),
-        ("pinky",  0.681, 1.327, -0.079, (0.026, 0.018, 0.014), (0.0074, 0.0066, 0.0056, 0.0038), -5.0),
+        ("index",  0.687, 1.329, -0.025, (0.033, 0.023, 0.017), (0.0088, 0.0079, 0.0069, 0.0049),  2.5),
+        ("middle", 0.691, 1.330, -0.044, (0.037, 0.025, 0.018), (0.0090, 0.0081, 0.0071, 0.0050),  0.0),
+        ("ring",   0.688, 1.329, -0.062, (0.034, 0.023, 0.017), (0.0085, 0.0076, 0.0067, 0.0047), -2.0),
+        ("pinky",  0.682, 1.327, -0.078, (0.028, 0.019, 0.015), (0.0076, 0.0068, 0.0058, 0.0042), -4.5),
     ]
 
     if pose_name == "basis":
-        # Mao feminina naturalmente relaxada e elegante (zero mao tabua reta, zero garra torta!)
         f_angles = {
             "index":  (14.0, 18.0, 12.0),
             "middle": (18.0, 22.0, 14.0),
             "ring":   (22.0, 26.0, 16.0),
             "pinky":  (26.0, 30.0, 18.0),
         }
-        thumb_angles = (10.0, 16.0)
     elif pose_name == "grip_pistol":
-        # Punho tatico fechado no cabo da pistola + indicador curvado no gatilho!
         f_angles = {
-            "index":  (32.0, 54.0, 24.0),
-            "middle": (82.0, 86.0, 38.0),
-            "ring":   (84.0, 88.0, 40.0),
-            "pinky":  (86.0, 88.0, 42.0),
+            "index":  (18.0, 32.0, 18.0),
+            "middle": (72.0, 82.0, 42.0),
+            "ring":   (76.0, 84.0, 44.0),
+            "pinky":  (80.0, 86.0, 44.0),
         }
-        thumb_angles = (34.0, 32.0)
-    else:  # grip_flashlight
-        # Empunhadura cilindrica firme envolvendo o tubo da lanterna!
+    else:
         f_angles = {
-            "index":  (74.0, 80.0, 34.0),
-            "middle": (78.0, 84.0, 36.0),
-            "ring":   (80.0, 86.0, 38.0),
-            "pinky":  (82.0, 86.0, 40.0),
+            "index":  (68.0, 78.0, 38.0),
+            "middle": (72.0, 82.0, 40.0),
+            "ring":   (76.0, 84.0, 42.0),
+            "pinky":  (80.0, 86.0, 42.0),
         }
-        thumb_angles = (32.0, 28.0)
 
     for fname, ax_b, y_b, z_b, lens, rads, sp in finger_specs:
-        base_pt = Vector((side_sign * ax_b, y_b, z_b))
-        rings, tip = build_finger_tube_positions(
-            base_pt, side_sign, lens, rads, f_angles[fname], z_splay_deg=sp, n_sides=n_sides, is_thumb=False
+        rings, tip = build_smooth_finger(
+            Vector((side_sign * ax_b, y_b, z_b)), side_sign, lens, rads, f_angles[fname], sp, n_sides=n_sides
         )
         add_quad_tube(rings, tip)
 
-    # 3. POLEGAR INDEPENDENTE LIMPO (proporcao feminina delicada)
-    thumb_base = Vector((side_sign * 0.640, 1.321, -0.017))
-    t_rings, t_tip = build_finger_tube_positions(
-        thumb_base,
-        side_sign,
-        (0.027, 0.021),
-        (0.0098, 0.0084, 0.0062),
-        thumb_angles,
-        n_sides=n_sides,
-        is_thumb=True,
-    )
+    t_rings, t_tip = build_smooth_thumb(Vector((side_sign * 0.638, 1.322, -0.020)), side_sign, pose_name, n_sides=n_sides)
     add_quad_tube(t_rings, t_tip)
-
     return verts_created
 
 
 def build_pose_coords_only(side_sign: float, pose_name: str):
-    """Cria um bmesh temporario so para extrair as coordenadas exatas na mesma ordem de vertices."""
     tmp_bm = bmesh.new()
     tmp_uv = tmp_bm.loops.layers.uv.new("UVMap")
     vs = add_hand_mesh_to_bmesh(tmp_bm, tmp_uv, Vector((0.5, 0.5)), side_sign, pose_name)
@@ -253,14 +301,339 @@ def build_pose_coords_only(side_sign: float, pose_name: str):
     return coords
 
 
-def gltf_to_bl(v: Vector) -> Vector:
-    """Converte coordenadas glTF Y-up (x, y_up, z_fwd) para Blender Z-up (x, -z_fwd, y_up)."""
-    return Vector((v.x, -v.z, v.y))
+def bake_protagonist_animations(arm_obj, mesh_obj):
+    """Autora e grava todas as 7 animacoes limpas em Blender 5.3 NLA tracks com aterramento exato em z=0."""
+    pb = arm_obj.pose.bones
+    bpy.context.scene.render.fps = 30
+    bpy.context.scene.render.fps_base = 1.0
 
+    if arm_obj.animation_data:
+        for tr in arm_obj.animation_data.nla_tracks:
+            tr.mute = True
+        arm_obj.animation_data.action = None
+    else:
+        arm_obj.animation_data_create()
 
-def bl_to_gltf(v: Vector) -> Vector:
-    """Converte coordenadas Blender Z-up (x, y_back, z_up) para glTF Y-up (x, z_up, -y_back)."""
-    return Vector((v.x, v.z, -v.y))
+    def reset_pose():
+        for b in pb:
+            b.rotation_mode = 'QUATERNION'
+            b.rotation_quaternion = Quaternion((1, 0, 0, 0))
+            b.location = Vector((0, 0, 0))
+            b.scale = Vector((1, 1, 1))
+        bpy.context.view_layer.update()
+
+    reset_pose()
+    mw = mesh_obj.matrix_world
+    sole_verts_idx = [v.index for v in mesh_obj.data.vertices if (mw @ v.co).z < 0.018]
+
+    # Eixo real do facho da lanterna (+Z glTF = -Y Blender) no espaco local de LeftForeArm e LeftHand
+    fl_beam_world_rest = Vector((0.0, -1.0, 0.0))
+    lf_world_rest = (arm_obj.matrix_world @ arm_obj.data.bones["mixamorig:LeftForeArm"].matrix_local).to_3x3()
+    lh_world_rest = (arm_obj.matrix_world @ arm_obj.data.bones["mixamorig:LeftHand"].matrix_local).to_3x3()
+    fl_beam_in_lf = (lf_world_rest.inverted() @ fl_beam_world_rest).normalized()
+    fl_beam_in_lh = (lh_world_rest.inverted() @ fl_beam_world_rest).normalized()
+
+    def get_min_sole_z():
+        dg = bpy.context.evaluated_depsgraph_get()
+        eo = mesh_obj.evaluated_get(dg)
+        em = eo.to_mesh()
+        emw = eo.matrix_world
+        mz = min((emw @ em.vertices[i].co).z for i in sole_verts_idx)
+        eo.to_mesh_clear()
+        return mz
+
+    def ground_hips(target_z=0.0):
+        bpy.context.view_layer.update()
+        mz = get_min_sole_z()
+        pb["mixamorig:Hips"].location.y += (target_z - mz) / arm_obj.scale.x
+        bpy.context.view_layer.update()
+
+    def set_q(bname, deg_x, deg_y, deg_z):
+        b = pb[bname]
+        b.rotation_mode = 'QUATERNION'
+        b.rotation_quaternion = Euler((math.radians(deg_x), math.radians(deg_y), math.radians(deg_z)), 'XYZ').to_quaternion()
+
+    def mul_q(bname, deg_x, deg_y, deg_z):
+        b = pb[bname]
+        b.rotation_mode = 'QUATERNION'
+        b.rotation_quaternion = b.rotation_quaternion @ Euler((math.radians(deg_x), math.radians(deg_y), math.radians(deg_z)), 'XYZ').to_quaternion()
+
+    def aim_bone_y_and_roll(bname, target_y_w, target_ref_local, target_ref_w):
+        b = pb[bname]
+        parent = b.parent
+        bpy.context.view_layer.update()
+        p_pose_w = (arm_obj.matrix_world @ parent.matrix).to_3x3()
+        rel_rest = (parent.bone.matrix_local.inverted() @ b.bone.matrix_local).to_3x3()
+        base_w = p_pose_w @ rel_rest
+        y_des = target_y_w.normalized()
+        ref_w_perp = (target_ref_w - y_des * target_ref_w.dot(y_des)).normalized()
+        ref_l_perp = Vector((target_ref_local.x, 0.0, target_ref_local.z)).normalized()
+        l_x = ref_l_perp; l_y = Vector((0, 1, 0)); l_z = l_x.cross(l_y).normalized()
+        w_x = ref_w_perp; w_y = y_des; w_z = w_x.cross(w_y).normalized()
+        R_des = Matrix((w_x, w_y, w_z)).transposed() @ Matrix((l_x, l_y, l_z)).transposed().inverted()
+        b.rotation_mode = 'QUATERNION'
+        b.rotation_quaternion = (base_w.inverted() @ R_des).to_quaternion()
+        bpy.context.view_layer.update()
+
+    def align_left_flashlight(shoulder_eul, dir_upper, dir_fore, des_beam):
+        set_q("mixamorig:LeftShoulder", *shoulder_eul)
+        aim_bone_y_and_roll("mixamorig:LeftArm", Vector(dir_upper), Vector((0, 0, 1)), Vector((-0.60, -0.76, -0.20)))
+        aim_bone_y_and_roll("mixamorig:LeftForeArm", Vector(dir_fore), fl_beam_in_lf, Vector(des_beam))
+        bpy.context.view_layer.update()
+        lh = pb["mixamorig:LeftHand"]
+        lh_w = (arm_obj.matrix_world @ lh.matrix).to_3x3()
+        z_w = (lh_w @ fl_beam_in_lh).normalized()
+        rot_q = z_w.rotation_difference(Vector(des_beam).normalized())
+        lh_new_w = rot_q.to_matrix() @ lh_w
+        p = lh.parent
+        base_w = (arm_obj.matrix_world @ p.matrix).to_3x3() @ (p.bone.matrix_local.inverted() @ lh.bone.matrix_local).to_3x3()
+        lh.rotation_mode = 'QUATERNION'
+        lh.rotation_quaternion = (base_w.inverted() @ lh_new_w).to_quaternion()
+        bpy.context.view_layer.update()
+
+    def align_right_pistol_aim(pitch_kick=0.0, elbow_kick=0.0, shoulder_kick=0.0):
+        set_q("mixamorig:RightShoulder", 0.0, -shoulder_kick, 14.0)
+        set_q("mixamorig:RightArm", 84.2 - pitch_kick, 23.5, 18.2 - pitch_kick * 0.35)
+        set_q("mixamorig:RightForeArm", 3.9 + elbow_kick, 44.8, 6.0)
+        set_q("mixamorig:RightHand", 0.0, 0.0, 0.0)
+        bpy.context.view_layer.update()
+
+    def pose_arms_relaxed(sway_r=0.0, sway_l=0.0, crouch=False):
+        if not crouch:
+            set_q("mixamorig:RightShoulder", 0.0, 0.0, -8.0)
+            aim_bone_y_and_roll("mixamorig:RightArm", Vector((-0.14, 0.06 + sway_r, -0.985)), Vector((0, 0, 1)), Vector((0.35, -0.92, 0.0)))
+            aim_bone_y_and_roll("mixamorig:RightForeArm", Vector((-0.10, -0.22 + sway_r, -0.97)), Vector((0, 0, 1)), Vector((0.75, -0.65, 0.0)))
+            set_q("mixamorig:RightHand", 0.0, 0.0, -6.0)
+            align_left_flashlight((-2.0, 2.0, 6.0), (0.28, -0.14 + sway_l, -0.95), (-0.28, -0.84 + sway_l, -0.46), (0.0, -0.92, -0.38))
+        else:
+            set_q("mixamorig:RightShoulder", 3.0, 4.0, -6.0)
+            aim_bone_y_and_roll("mixamorig:RightArm", Vector((-0.26, -0.20 + sway_r, -0.94)), Vector((0, 0, 1)), Vector((0.40, -0.90, 0.0)))
+            aim_bone_y_and_roll("mixamorig:RightForeArm", Vector((-0.12, -0.84 + sway_r, -0.52)), Vector((0, 0, 1)), Vector((0.75, -0.60, 0.0)))
+            set_q("mixamorig:RightHand", 0.0, 0.0, -6.0)
+            align_left_flashlight((-2.0, 6.0, 4.0), (0.34, -0.34 + sway_l, -0.88), (-0.38, -0.86 + sway_l, -0.34), (0.0, -0.94, -0.34))
+
+    def create_fresh_action(name):
+        old = bpy.data.actions.get(name)
+        if old:
+            bpy.data.actions.remove(old)
+        act = bpy.data.actions.new(name=name)
+        arm_obj.animation_data.action = act
+        if hasattr(act, "slots"):
+            slot = act.slots.new(id_type='OBJECT', name="Armature")
+            arm_obj.animation_data.action_slot = slot
+        return act
+
+    def key_all(frame):
+        pb["mixamorig:Hips"].keyframe_insert(data_path="location", frame=frame)
+        for bname in KEY_BONES:
+            b = pb[bname]
+            b.rotation_mode = 'QUATERNION'
+            b.keyframe_insert(data_path="rotation_quaternion", frame=frame)
+
+    # 1. Idle_Female
+    act_idle = create_fresh_action("Idle_Female")
+    for f in range(0, 61, 5):
+        t = 2.0 * math.pi * (f / 60.0)
+        br = math.sin(t)
+        reset_pose()
+        set_q("mixamorig:Hips", 2.0, -4.5 + 0.6 * br, -2.0)
+        set_q("mixamorig:Spine", -1.5 + 0.4 * br, 2.2, 1.6)
+        set_q("mixamorig:Spine1", -1.0 + 0.8 * br, 2.2, 0.8)
+        set_q("mixamorig:Spine2", 0.5 + 1.0 * br, 1.0, 0.0)
+        set_q("mixamorig:Neck", 1.0 - 0.8 * br, -1.0, 0.0)
+        set_q("mixamorig:Head", 1.5 - 0.6 * br, 1.5 * math.sin(t), 1.0 * math.cos(t))
+        set_q("mixamorig:RightUpLeg", 2.0, 4.0, 0.5)
+        set_q("mixamorig:RightLeg", 4.0, 0.0, 0.0)
+        set_q("mixamorig:RightFoot", -6.0, 0.0, -1.0)
+        set_q("mixamorig:LeftUpLeg", -7.0, -5.0, -1.5)
+        set_q("mixamorig:LeftLeg", 13.0, 0.0, 0.0)
+        set_q("mixamorig:LeftFoot", -6.0, 0.0, 1.5)
+        pose_arms_relaxed(0.015 * br, -0.012 * br, False)
+        ground_hips(0.0)
+        key_all(f)
+
+    # 2. Crouch_Idle
+    act_crouch = create_fresh_action("Crouch_Idle")
+    for f in range(0, 49, 6):
+        t = 2.0 * math.pi * (f / 48.0)
+        br = math.sin(t)
+        reset_pose()
+        set_q("mixamorig:Hips", 14.0 + 0.6 * br, -4.0, 0.0)
+        set_q("mixamorig:Spine", 8.0 + 0.5 * br, 1.5, 0.0)
+        set_q("mixamorig:Spine1", 7.0 + 0.9 * br, 1.5, 0.0)
+        set_q("mixamorig:Spine2", 4.0 + 1.0 * br, 1.0, 0.0)
+        set_q("mixamorig:Neck", -14.0 - 0.8 * br, 0.0, 0.0)
+        set_q("mixamorig:Head", -14.0 - 0.8 * br, 1.5 * math.sin(t), 0.0)
+        set_q("mixamorig:LeftUpLeg", -78.0 - 1.0 * br, -12.0, -4.0)
+        set_q("mixamorig:LeftLeg", 94.0 + 1.5 * br, 0.0, 0.0)
+        set_q("mixamorig:LeftFoot", -27.0 - 0.5 * br, 0.0, 3.0)
+        set_q("mixamorig:RightUpLeg", -56.0 - 1.0 * br, 12.0, 4.0)
+        set_q("mixamorig:RightLeg", 104.0 + 1.5 * br, 0.0, 0.0)
+        set_q("mixamorig:RightFoot", -50.0 - 0.5 * br, 0.0, -3.0)
+        pose_arms_relaxed(0.01 * br, -0.01 * br, True)
+        ground_hips(0.0)
+        key_all(f)
+
+    # 3. Crouch_Walk
+    act_cwalk = create_fresh_action("Crouch_Walk")
+    for f in range(0, 37, 3):
+        t = 2.0 * math.pi * (f / 36.0)
+        s, c = math.sin(t), math.cos(t)
+        bob = abs(s)
+        reset_pose()
+        set_q("mixamorig:Hips", 16.0 + 1.5 * bob, 6.0 * s, 2.0 * s)
+        set_q("mixamorig:Spine", 8.0, -2.5 * s, -1.0 * s)
+        set_q("mixamorig:Spine1", 6.0, -2.5 * s, -1.0 * s)
+        set_q("mixamorig:Spine2", 4.0, -1.5 * s, 0.0)
+        set_q("mixamorig:Neck", -14.0, 1.5 * s, 0.0)
+        set_q("mixamorig:Head", -14.0, 1.0 * s, 0.0)
+        l_lift, r_lift = max(0.0, s), max(0.0, -s)
+        set_q("mixamorig:LeftUpLeg", -66.0 - 22.0 * c - 14.0 * l_lift, -10.0, -4.0)
+        set_q("mixamorig:LeftLeg", 92.0 + 14.0 * c + 18.0 * l_lift, 0.0, 0.0)
+        set_q("mixamorig:LeftFoot", -34.0 + 8.0 * c - 6.0 * l_lift, 0.0, 3.0)
+        set_q("mixamorig:RightUpLeg", -66.0 + 22.0 * c - 14.0 * r_lift, 10.0, 4.0)
+        set_q("mixamorig:RightLeg", 92.0 - 14.0 * c + 18.0 * r_lift, 0.0, 0.0)
+        set_q("mixamorig:RightFoot", -34.0 - 8.0 * c - 6.0 * r_lift, 0.0, -3.0)
+        pose_arms_relaxed(0.05 * s, -0.03 * s, True)
+        ground_hips(0.0)
+        key_all(f)
+
+    # 4. Aim_Idle
+    act_aim = create_fresh_action("Aim_Idle")
+    for f in range(0, 49, 6):
+        t = 2.0 * math.pi * (f / 48.0)
+        br = math.sin(t)
+        reset_pose()
+        set_q("mixamorig:Hips", 3.0, -10.0, 0.0)
+        set_q("mixamorig:Spine", 1.0 + 0.3 * br, 4.0, 0.0)
+        set_q("mixamorig:Spine1", 1.5 + 0.5 * br, 4.0, 0.0)
+        set_q("mixamorig:Spine2", 1.0 + 0.6 * br, 3.0, 0.0)
+        set_q("mixamorig:Neck", -1.5 - 0.5 * br, -1.0, 0.0)
+        set_q("mixamorig:Head", -1.0 - 0.5 * br, 0.0, 0.0)
+        set_q("mixamorig:LeftUpLeg", -14.0, -6.0, -2.5)
+        set_q("mixamorig:LeftLeg", 22.0, 0.0, 0.0)
+        set_q("mixamorig:LeftFoot", -10.0, 0.0, 2.0)
+        set_q("mixamorig:RightUpLeg", 8.0, 8.0, 2.5)
+        set_q("mixamorig:RightLeg", 14.0, 0.0, 0.0)
+        set_q("mixamorig:RightFoot", -20.0, 0.0, -2.0)
+        align_right_pistol_aim(0.6 * br, 0.0, 0.0)
+        align_left_flashlight((-3.0, 8.0, 4.0 + 0.5 * br), (0.32, -0.60, -0.73), (-0.78, -0.58, 0.22 + 0.015 * br), (0.0, -1.0, -0.04))
+        ground_hips(0.0)
+        key_all(f)
+
+    # 5. Shoot_Recoil
+    act_recoil = create_fresh_action("Shoot_Recoil")
+    for f, pk, ek, sk, spk in [(0,0,0,0,0), (2,18.0,12.5,8.0,-4.5), (5,6.0,4.5,2.5,-1.5), (8,-1.2,0,0,0.5), (12,0,0,0,0)]:
+        reset_pose()
+        set_q("mixamorig:Hips", 3.0, -10.0, 0.0)
+        set_q("mixamorig:Spine", 1.0 + spk * 0.3, 4.0, 0.0)
+        set_q("mixamorig:Spine1", 1.5 + spk * 0.4, 4.0, 0.0)
+        set_q("mixamorig:Spine2", 1.0 + spk * 0.6, 3.0 - sk * 0.4, 0.0)
+        set_q("mixamorig:Neck", -1.5 - spk * 0.5, -1.0, 0.0)
+        set_q("mixamorig:Head", -1.0 - spk * 0.5, 0.0, 0.0)
+        set_q("mixamorig:LeftUpLeg", -14.0, -6.0, -2.5)
+        set_q("mixamorig:LeftLeg", 22.0, 0.0, 0.0)
+        set_q("mixamorig:LeftFoot", -10.0, 0.0, 2.0)
+        set_q("mixamorig:RightUpLeg", 8.0, 8.0, 2.5)
+        set_q("mixamorig:RightLeg", 14.0, 0.0, 0.0)
+        set_q("mixamorig:RightFoot", -20.0, 0.0, -2.0)
+        align_right_pistol_aim(pk, ek, sk)
+        align_left_flashlight((-3.0, 8.0, 4.0), (0.32, -0.60, -0.73), (-0.78, -0.58, 0.22), (0.0, -1.0, -0.04))
+        ground_hips(0.0)
+        key_all(f)
+
+    # 6 & 7. Walk_Female & Run_Female (refinados da base Mixamo)
+    def bake_mocap(src_name, dst_name, n_frames, outward_deg, is_run):
+        src_act = bpy.data.actions[src_name]
+        f0, f1 = src_act.frame_range
+        arm_obj.animation_data.action = src_act
+        if hasattr(src_act, "slots") and len(src_act.slots) > 0:
+            arm_obj.animation_data.action_slot = src_act.slots[0]
+        snaps = []
+        for i in range(n_frames + 1):
+            frac = 0.0 if i == n_frames else (i / float(n_frames))
+            sf = f0 + frac * (f1 - f0)
+            bpy.context.scene.frame_set(int(sf), subframe=sf - int(sf))
+            bpy.context.view_layer.update()
+            snap = {"hips_loc": pb["mixamorig:Hips"].location.copy()}
+            for bn in KEY_BONES:
+                snap[bn] = pb[bn].rotation_quaternion.copy()
+            snaps.append(snap)
+
+        # Primeira passagem: aplica polimento e encontra menor sole_z do ciclo
+        baked = []
+        min_all_z = 99.0
+        for snap in snaps:
+            reset_pose()
+            pb["mixamorig:Hips"].location = Vector((0.0, snap["hips_loc"].y, 0.0))
+            for bn in KEY_BONES:
+                pb[bn].rotation_quaternion = snap[bn].copy()
+            bpy.context.view_layer.update()
+            lf_y = (arm_obj.matrix_world @ pb["mixamorig:LeftFoot"].head).y
+            rf_y = (arm_obj.matrix_world @ pb["mixamorig:RightFoot"].head).y
+            ss = max(-1.0, min(1.0, (rf_y - lf_y) / 0.35))
+            mul_q("mixamorig:LeftUpLeg", 0.0, 0.0, -outward_deg)
+            mul_q("mixamorig:RightUpLeg", 0.0, 0.0, +outward_deg)
+            if not is_run:
+                mul_q("mixamorig:Hips", 0.0, 4.2 * ss, -2.6 * ss)
+                mul_q("mixamorig:Spine", -1.5, -2.2 * ss, 1.5 * ss)
+                mul_q("mixamorig:Spine1", -1.0, -2.2 * ss, 1.2 * ss)
+                mul_q("mixamorig:Spine2", 0.5, -1.2 * ss, 0.5 * ss)
+                mul_q("mixamorig:Neck", 1.5, 0.8 * ss, 0.0)
+                mul_q("mixamorig:Head", 1.0, 0.6 * ss, 0.0)
+                align_left_flashlight((-2.0, 3.0, 5.0), (0.30, -0.18 - 0.06 * ss, -0.94), (-0.28, -0.84 - 0.05 * ss, -0.46), (0.0, -0.93, -0.36))
+            else:
+                mul_q("mixamorig:Spine", 3.0, -1.5 * ss, 0.8 * ss)
+                mul_q("mixamorig:Spine1", 2.0, -1.5 * ss, 0.6 * ss)
+                mul_q("mixamorig:Neck", -3.0, 0.8 * ss, 0.0)
+                mul_q("mixamorig:Head", -2.5, 0.5 * ss, 0.0)
+                align_left_flashlight((-3.0, 5.0, 4.0), (0.34, -0.26 - 0.12 * ss, -0.90), (-0.34, -0.86 - 0.08 * ss, -0.36), (0.0, -0.95, -0.30))
+            bpy.context.view_layer.update()
+            min_all_z = min(min_all_z, get_min_sole_z())
+            baked.append({
+                "hips_loc": pb["mixamorig:Hips"].location.copy(),
+                **{bn: pb[bn].rotation_quaternion.copy() for bn in KEY_BONES},
+            })
+
+        dst_act = create_fresh_action(dst_name)
+        dz_shift = -min_all_z / arm_obj.scale.x
+        for i, bpose in enumerate(baked):
+            pb["mixamorig:Hips"].location = bpose["hips_loc"].copy()
+            pb["mixamorig:Hips"].location.y += dz_shift
+            for bn in KEY_BONES:
+                pb[bn].rotation_mode = 'QUATERNION'
+                pb[bn].rotation_quaternion = bpose[bn]
+            key_all(i)
+        return dst_act
+
+    act_walk = bake_mocap("Walking", "Walk_Female", 24, 1.0, False)
+    act_run = bake_mocap("Running", "Run_Female", 16, 2.8, True)
+
+    for tr in list(arm_obj.animation_data.nla_tracks):
+        arm_obj.animation_data.nla_tracks.remove(tr)
+    for raw_name in ["Walking", "Running"]:
+        ra = bpy.data.actions.get(raw_name)
+        if ra:
+            bpy.data.actions.remove(ra)
+
+    for name, act in [
+        ("Idle_Female", act_idle),
+        ("Walk_Female", act_walk),
+        ("Run_Female", act_run),
+        ("Crouch_Idle", act_crouch),
+        ("Crouch_Walk", act_cwalk),
+        ("Aim_Idle", act_aim),
+        ("Shoot_Recoil", act_recoil),
+    ]:
+        tr = arm_obj.animation_data.nla_tracks.new()
+        tr.name = name
+        tr.mute = False
+        st = tr.strips.new(name, 0, act)
+        if hasattr(st, "action_slot") and hasattr(act, "slots") and len(act.slots) > 0:
+            st.action_slot = act.slots[0]
+
+    reset_pose()
+    arm_obj.animation_data.action = None
 
 
 def main():
@@ -292,29 +665,18 @@ def main():
     mw = mesh_obj.matrix_world.copy()
     mw_inv = mw.inverted()
 
-    # Inspeciona bounds reais em glTF Y-up para confirmar orientacao
-    rh_pts_g = []
     skin_uvs = []
     to_delete = []
     for v in bm.verts:
-        wco_bl = mw @ v.co
-        wco = bl_to_gltf(wco_bl)  # agora em glTF Y-up: x=left/right, y=altura(~1.33), z=frente(-0.09..+0.03)!
+        wco = bl_to_gltf(mw @ v.co)
         ax = abs(wco.x)
         dvert = v[deform_layer]
         is_hand = (vg_r.index in dvert and dvert[vg_r.index] > 0.05) or (vg_l.index in dvert and dvert[vg_l.index] > 0.05)
-        if is_hand and wco.x < 0:
-            rh_pts_g.append(wco)
         if is_hand and 0.635 <= ax <= 0.690 and 1.29 <= wco.y <= 1.37:
             for loop in v.link_loops:
                 skin_uvs.append(loop[uv_layer].uv.copy())
-        if is_hand and ax > 0.610 and 1.25 <= wco.y <= 1.40:
+        if is_hand and ax > 0.608 and 1.25 <= wco.y <= 1.40:
             to_delete.append(v)
-
-    if rh_pts_g:
-        xs = [p.x for p in rh_pts_g]
-        ys = [p.y for p in rh_pts_g]
-        zs = [p.z for p in rh_pts_g]
-        print(f"  RightHand glTF bounds: x={min(xs):.3f}..{max(xs):.3f}, y={min(ys):.3f}..{max(ys):.3f}, z={min(zs):.3f}..{max(zs):.3f}")
 
     if skin_uvs:
         us = sorted(uv.x for uv in skin_uvs)
@@ -322,13 +684,10 @@ def main():
         skin_uv = Vector((us[len(us) // 2], vs_u[len(vs_u) // 2]))
     else:
         skin_uv = Vector((0.5, 0.5))
-    print(f"  Removendo {len(to_delete)} vertices antigos da mao aberta; UV de pele mediana = ({skin_uv.x:.4f}, {skin_uv.y:.4f})")
 
     bmesh.ops.delete(bm, geom=to_delete, context="VERTS")
     bm.verts.ensure_lookup_table()
-    n_body_verts = len(bm.verts)
 
-    # Constroi as duas maos limpas em coordenadas glTF Y-up, converte para Blender Z-up e espaco local da mesh!
     r_verts = add_hand_mesh_to_bmesh(bm, uv_layer, skin_uv, side_sign=-1.0, pose_name="basis")
     l_verts = add_hand_mesh_to_bmesh(bm, uv_layer, skin_uv, side_sign=+1.0, pose_name="basis")
 
@@ -342,7 +701,6 @@ def main():
     new_faces = [f for f in bm.faces if any(v in r_verts or v in l_verts for v in f.verts)]
     bmesh.ops.recalc_face_normals(bm, faces=new_faces)
 
-    # Atualiza e captura os indices EXATOS de cada vertice antes de converter para Mesh!
     bm.verts.index_update()
     r_indices = [v.index for v in r_verts]
     l_indices = [v.index for v in l_verts]
@@ -354,53 +712,47 @@ def main():
         poly.use_smooth = True
     mesh.update()
 
-    # Cria as Shape Keys (Basis, GripRight, GripLeft) usando os indices EXATOS capturados do bmesh!
     sk_basis = mesh_obj.shape_key_add(name="Basis", from_mix=False)
     sk_r = mesh_obj.shape_key_add(name="GripRight", from_mix=False)
     sk_l = mesh_obj.shape_key_add(name="GripLeft", from_mix=False)
+    sk_r.value = 0.0
+    sk_l.value = 0.0
 
-    r_grip_gltf = build_pose_coords_only(side_sign=-1.0, pose_name="grip_pistol")
-    l_grip_gltf = build_pose_coords_only(side_sign=+1.0, pose_name="grip_flashlight")
-
-    n_r = len(r_indices)
-    n_l = len(l_indices)
-    assert len(r_grip_gltf) == n_r and len(l_grip_gltf) == n_l
+    r_grip_gltf = build_pose_coords_only(-1.0, "grip_pistol")
+    l_grip_gltf = build_pose_coords_only(+1.0, "grip_flashlight")
+    assert len(r_grip_gltf) == len(r_indices) and len(l_grip_gltf) == len(l_indices)
 
     for v_idx, gco in zip(r_indices, r_grip_gltf):
         sk_r.data[v_idx].co = mw_inv @ gltf_to_bl(gco)
     for v_idx, gco in zip(l_indices, l_grip_gltf):
         sk_l.data[v_idx].co = mw_inv @ gltf_to_bl(gco)
 
-    # Sanidade obrigatoria: nenhum vertice de Shape Key pode deslocar mais de 12 cm no mundo!
     max_dr = max(((mw @ sk_r.data[idx].co) - (mw @ sk_basis.data[idx].co)).length for idx in r_indices)
     max_dl = max(((mw @ sk_l.data[idx].co) - (mw @ sk_basis.data[idx].co)).length for idx in l_indices)
     print(f"  ShapeKey sanity: max_delta_GripRight={max_dr:.4f}m, max_delta_GripLeft={max_dl:.4f}m")
     if max_dr > 0.14 or max_dl > 0.14:
         raise RuntimeError(f"Delta de ShapeKey invalido: R={max_dr:.3f}m, L={max_dl:.3f}m")
 
-    # Calcula o centro exato da cavidade fechada do punho em espaco local dos ossos RightHand / LeftHand!
-    for bname, grip_center_gltf in [
-        ("mixamorig:RightHand", Vector((-0.668, 1.300, -0.052))),
-        ("mixamorig:LeftHand",  Vector((+0.668, 1.300, -0.052))),
-    ]:
-        bone = arm_obj.data.bones.get(bname)
-        if bone:
-            bm_w = arm_obj.matrix_world @ bone.matrix_local
-            local_m = bm_w.inverted() @ gltf_to_bl(grip_center_gltf)
-            sc = arm_obj.scale.x
-            print(f"  GRIP_CENTER {bname}: bone_local=({local_m.x:.3f}, {local_m.y:.3f}, {local_m.z:.3f}) | meters=({local_m.x*sc:.4f}, {local_m.y*sc:.4f}, {local_m.z*sc:.4f})")
+    bake_protagonist_animations(arm_obj, mesh_obj)
 
     dst_path.parent.mkdir(parents=True, exist_ok=True)
+    bpy.ops.object.select_all(action='DESELECT')
+    arm_obj.select_set(True)
+    mesh_obj.select_set(True)
+    bpy.context.view_layer.objects.active = arm_obj
     bpy.ops.export_scene.gltf(
         filepath=str(dst_path),
         export_format="GLB",
+        use_selection=True,
         export_skins=True,
         export_morph=True,
         export_morph_normal=True,
         export_animations=True,
+        export_animation_mode="NLA_TRACKS",
+        export_nla_strips=True,
         export_yup=True,
     )
-    print(f"[rebuild_hands_blender] OK -> {dst_path} ({dst_path.stat().st_size/1024:.1f} KB, verts={len(mesh.vertices)}, r_hand={n_r}, l_hand={n_l})")
+    print(f"[rebuild_hands_blender] OK -> {dst_path} ({dst_path.stat().st_size/1024:.1f} KB, verts={len(mesh.vertices)}, 7 animations)")
 
 
 if __name__ == "__main__":

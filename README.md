@@ -2,7 +2,7 @@
 
 *Survival horror* isométrico 2D em **Hi-Bit HD Pixel Art** (`960×540` *full-bleed* próximo, tiles `144×72`, protagonista `160×160` com `150 px` úteis e paleta fixa de `64` cores, Godot `4.4.1-stable`, `gl_compatibility`, Web Single-Threaded + PC + Mobile), estruturado com o **Kit de Workflow Multi-IA** (`AGENTS.md`, `CLAUDE.md`, `.agents/`, `.claude/`, `DOCUMENTOS/`, `testes/`).
 
-> **Estado Atual:** **Fase 0 — Direção de Arte (`preview/`)** com o **Preview 3D Low-Poly PS1 / Signalis jogável** (`preview/ps1_3d_preview/`, aprovado no `PG-PS1-03`: **`9.7/10`** — mãos quad reconstruídas no Blender 5.3, caminhada feminina sem cruzamento, agachar, mirar, atirar, recarregar e **Zumbi mancando com braços à frente**) e o **Estúdio 2D Hi-Bit HD (`960×540`)** (`preview/art_bible_preview.html`, `PG-V3-01`: **`9.8/10`**), com **`20/20` testes passando**.  
+> **Estado Atual:** **Fase 0 — Direção de Arte (`preview/`)** com o **Preview 3D Low-Poly PS1 / Signalis jogável** (`preview/ps1_3d_preview/`, aprovado no `PG-PS1-04`: **`9.6/10`** — protagonista refinada no Blender 5.3 MCP com mãos quad sem emenda, 7 animações NLA nativas, postura tática Harries com pistola + lanterna paralelas à frente e **Zumbi mancando com braços à frente**) e o **Estúdio 2D Hi-Bit HD (`960×540`)** (`preview/art_bible_preview.html`, `PG-V3-01`: **`9.8/10`**), com **`20/20` testes passando**.  
 > Nenhum código de jogo em `src/` será criado até a aprovação visual do criador.  
 > *(O estado anterior do repositório está arquivado na tag `archive/legacy-v1`.)*
 
@@ -35,7 +35,7 @@
   - [`PASSAGEM.md`](DOCUMENTOS/PASSAGEM.md) (estado atual, pronto e próximos passos — **leia primeiro**),
   - [`CONTEXTO_IA.md`](DOCUMENTOS/CONTEXTO_IA.md) (identidade, regras numeradas e changelog),
   - [`DOCUMENTO_DO_JOGO.md`](DOCUMENTOS/DOCUMENTO_DO_JOGO.md) (aprovado vs. em discussão),
-  - [`LICOES_E_ERROS.md`](DOCUMENTOS/LICOES_E_ERROS.md) (23 lições que não podem voltar),
+  - [`LICOES_E_ERROS.md`](DOCUMENTOS/LICOES_E_ERROS.md) (24 lições que não podem voltar),
   - [`prompts/`](DOCUMENTOS/prompts/) (`PROMPTS_ARTE.md` e `PROMPTS_SONS.md`).
 - [`preview/`](preview/README.md) — Preview 3D PS1/Signalis jogável (`ps1_3d_preview/`), Bíblia de Arte 2D (`art_bible_spec.md`), estúdio interativo (`art_bible_preview.html`) e `62` PNGs auditados (`assets/`).
 - [`raw_videos/`](raw_videos/) — Vídeos 1080p Chroma Blue originais da protagonista (Google Flow).

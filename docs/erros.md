@@ -258,6 +258,19 @@ Todo novo erro adicionado a este arquivo deve seguir exatamente os campos abaixo
 
 ---
 
+### `ERR-024` — Achatamento de dedos em dobras 90°, empunhadura fora do eixo Z da palma e mira apontando para o chão ao agachar (`PG-PS1-04`)
+- **Data:** `2026-12-08`
+- **Categoria:** `Modelagem/Animação 3D (Blender 5.3 + Godot 4.4)`
+- **Sintoma:** Na reconstrução ao vivo das mãos e das 7 animações da protagonista no Blender 5.3 via MCP: (1) tubos de dedo sem anéis bissetores pinçavam em dobras de ~85°; (2) `shape_key_add()` no Blender 5.3 criava Shape Keys com `value=1.0`; (3) posicionar a lanterna ao longo do eixo Y do braço em vez do eixo anatômico Z da palma (polegar→mindinho) deixava a lanterna apontando para cima na mira; e (4) sobrepor as rotações de braço de `Aim_Idle` diretamente sobre o tronco inclinado de `Crouch_Idle` fazia a pistola apontar ~28° para baixo.
+- **Causa Raiz:** Falta de anel intermediário/bissetor por falange, confusão entre eixo longitudinal do braço e eixo real da empunhadura fechada na palma, valor inicial `1.0` de Shape Keys no Blender 5.3 e ausência de compensação do pitch do tronco no espaço do esqueleto ao combinar mira com agachamento.
+- **Solução:**
+  1. Reconstruir dedos com **anéis bissetores de 8 lados + raiz embutida `-9 mm` na palma + base tenar fluida** (`tools/rebuild_hands_blender.py`) e zerar explicitamente `GripRight.value = 0.0` e `GripLeft.value = 0.0` antes de exportar o `.glb`.
+  2. Gravar as **7 animações nativas em NLA** (`Idle_Female`, `Walk_Female`, `Run_Female`, `Crouch_Idle`, `Crouch_Walk`, `Aim_Idle` postura Harries com lanterna paralela à frente, e `Shoot_Recoil`) aterradas em `z = 0.000 m`.
+  3. Montar `HandPistol` e `HandFlashlight` no Godot usando a `Basis` exata medida no osso do Blender, compensar `-28°` em `RightArm`/`LeftArm` no espaço do esqueleto quando `is_crouching`, usar `_recoil_just_fired` booleano para reset seguro de `Shoot_Recoil` em qualquer FPS e validar `aim_pistol_fwd_z`, `aim_flashlight_fwd_z` e `crouch_aim_pistol_y` no `--self-check` e em `testes/rodar_testes.py`.
+- **Prevenção:** Sempre auditar close-ups no Blender MCP (`look`) e nos 5 prints reais do Godot antes de fechar a entrega, mantendo asserções diretas de direção de pistola/lanterna em pé e agachada no `--self-check`.
+
+---
+
 ## Registro de Rodadas de Build, Testes e CI
 
 > Preencher abaixo a cada rodada de implementação em `preview/` ou `src/`, mesmo quando houver apenas warnings relevantes.
@@ -281,5 +294,6 @@ Todo novo erro adicionado a este arquivo deve seguir exatamente os campos abaixo
 | `PS1-R01 — 2026-12-08` | **Preview 3D PS1 / Signalis Jogável (`preview/ps1_3d_preview/`, `.glb` Mixamo otimizado + depósito 3D)** | R1 `8.1` → **R2 `PG-PS1-01` APROVADO (`9.5 / 10`)**; `20/20` em `testes/rodar_testes.py` (0 erros/warnings Godot `4.4.1`) | `ERR-020` (`SubViewport` independente + `TextureRect NEAREST`) e `ERR-021` (ossos `mixamorig_*`, `inv_scale`, zero *candy-wrapper* + laser colinear + asserções de rig no `--self-check`). |
 | `PS1-R02 — 2026-12-08` | **Mãos Esculpidas + BlendShapes (`GripRight`/`GripLeft`) + Caminhada Feminina + Agachar/Mirar/Atirar/Recarregar + Foley WAV** | **`PG-PS1-02` APROVADO (`9.6 / 10`)**; `20/20` em `testes/rodar_testes.py` (0 erros/warnings/leaks Godot `4.4.1`) | `ERR-022` resolvido (dedos curvados + 2 Morph Targets glTF 2.0, limpeza de FX/áudio no `_exit_tree()`, reset `base_db` em `_play_sfx()`, recarga validada no `--self-check` e atalho 2 cliques `JOGAR_PREVIEW_3D.bat`). |
 | `PS1-R03 — 2026-12-08` | **Mãos Quad no Blender 5.3 + Correção Pernas Cruzadas + Zumbi Mancando com Braços à Frente (`zombie.glb` + `zombie_ps1.gd`)** | **`PG-PS1-03` APROVADO (`9.7 / 10`)**; `20/20` em `testes/rodar_testes.py` (0 erros/warnings/leaks Godot `4.4.1`) | `ERR-023` resolvido (mãos quad limpas `1207 KB`, lanterna/pistola centradas no punho, `walk/run_min_foot_sep = 0.10/0.07 m`, zumbi `2369 KB` mancando com braços `+0.50 m` e combate completo). |
+| `PS1-R04 — 2026-12-08` | **Protagonista Refinada ao Vivo no Blender 5.3 MCP (Mãos Bissetores Sem Emenda + 7 Animações NLA + Postura Harries + Compensação Agachada)** | **`PG-PS1-04` APROVADO (`9.6 / 10`)**; `20/20` em `testes/rodar_testes.py` (0 erros/warnings/leaks Godot `4.4.1`) | `ERR-024` resolvido (`protagonist.glb` `1362 KB`, 7 animações nativas, `aim(P/L)=1.00/1.00`, `walk/run_min_foot_sep=0.13/0.09 m`, compensação `-28°` agachada, `_recoil_just_fired` e slide gunmetal fosco). |
 
-*(Adicione novos blocos `ERR-024`... acima desta tabela sempre que surgir um defeito real durante o desenvolvimento ou CI.)*
+*(Adicione novos blocos `ERR-025`... acima desta tabela sempre que surgir um defeito real durante o desenvolvimento ou CI.)*

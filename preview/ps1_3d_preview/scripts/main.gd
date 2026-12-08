@@ -332,7 +332,7 @@ func _process_capture_sequence(_delta: float) -> void:
 	DirAccess.make_dir_recursive_absolute(shots_dir)
 
 	if _capture_stage == 0:
-		# Cena 1: Visao 3/4 Signalis (protagonista + zumbi mancando no deposito iluminado pela lanterna!)
+		# Cena 1: Visao 3/4 Signalis (protagonista em Idle_Female nativo do Blender + zumbi mancando!)
 		if _capture_frame == 1:
 			_closeup_cam = false
 			_dither_on = true
@@ -343,8 +343,7 @@ func _process_capture_sequence(_delta: float) -> void:
 			player.current_anim_label = "Parada (Feminina)"
 			player.set_aim_target(Vector3(1.85, 0.85, -1.2))
 			player.model_root.rotation.y = atan2(2.75, -0.9)
-			player._apply_procedural_idle_pose()
-			player._update_blend_shapes(1.0)
+			player.play_pose_for_capture(player._idle_anim_name, 0.25, false, 0.0)
 			if zombie:
 				zombie.position = Vector3(1.75, 0.0, -1.25)
 				var to_p := player.position - zombie.position
@@ -363,7 +362,7 @@ func _process_capture_sequence(_delta: float) -> void:
 			_capture_stage = 1
 			_capture_frame = 0
 	elif _capture_stage == 1:
-		# Cena 2: Close-up EXATO das maos quad Blender 5.3 fechadas na pistola e na lanterna!
+		# Cena 2: Close-up EXATO das maos quad Blender 5.3 em Aim_Idle (Harries: pistola + lanterna a frente!)
 		if _capture_frame == 1:
 			_closeup_cam = true
 			_dither_on = true
@@ -375,10 +374,9 @@ func _process_capture_sequence(_delta: float) -> void:
 			player.set_aim_target(aim_pt)
 			var look_v := aim_pt - player.global_position
 			player.model_root.rotation.y = atan2(look_v.x, look_v.z)
-			player._apply_procedural_idle_pose()
-			player._update_blend_shapes(1.0)
-			camera.position = player.global_position + Vector3(-0.75, 1.92, 2.85)
-			camera.look_at(player.global_position + Vector3(-0.08, 1.18, 0.08), Vector3.UP)
+			player.play_pose_for_capture(player._aim_idle_anim_name, 0.0, false, 0.0)
+			camera.position = player.global_position + Vector3(-0.75, 1.88, 2.72)
+			camera.look_at(player.global_position + Vector3(-0.08, 1.22, 0.08), Vector3.UP)
 			_refresh_hud_text(true)
 		if _capture_frame == 3:
 			player.sync_equipment_rigs(1.0, true)
@@ -388,7 +386,7 @@ func _process_capture_sequence(_delta: float) -> void:
 			_capture_stage = 2
 			_capture_frame = 0
 	elif _capture_stage == 2:
-		# Cena 3: Caminhada Feminina LIMPA (sem cruzamento de pernas) em 480x270 PS1 Classico!
+		# Cena 3: Walk_Female nativo do Blender (sem cruzamento de pernas) em 480x270 PS1 Classico!
 		if _capture_frame == 1:
 			_closeup_cam = false
 			_dither_on = true
@@ -396,14 +394,7 @@ func _process_capture_sequence(_delta: float) -> void:
 			player.set_crouching(false)
 			player.set_aiming(false)
 			player.current_anim_label = "Andando (Feminino)"
-			if player.anim_player and player._walk_anim_name != "":
-				player.anim_player.play(player._walk_anim_name)
-				player.anim_player.seek(0.45, true)
-				var alen := maxf(player.anim_player.current_animation_length, 0.1)
-				var ph := (0.45 / alen) * TAU
-				player._apply_feminine_locomotion_layer(ph, false)
-				player._apply_arm_poses(player.walk_speed, false, ph)
-			player._update_blend_shapes(1.0)
+			player.play_pose_for_capture(player._walk_anim_name, 0.35, false, 0.0)
 			player.set_aim_target(Vector3(2.4, 0.60, 1.6))
 			player.model_root.rotation.y = atan2(2.6, 1.5)
 			_snap_camera_immediately()
@@ -416,13 +407,11 @@ func _process_capture_sequence(_delta: float) -> void:
 			_capture_stage = 3
 			_capture_frame = 0
 	elif _capture_stage == 3:
-		# Cena 4: Close-up Agachada Mirando & Atirando!
+		# Cena 4: Close-up Crouch_Idle do Blender + Mira Tatica + Disparo real!
 		if _capture_frame == 1:
 			_closeup_cam = true
 			_dither_on = true
 			_apply_resolution_preset(1)
-			if player.anim_player:
-				player.anim_player.stop()
 			player.set_crouching(true)
 			player.set_aiming(true)
 			player.current_anim_label = "Disparando Agachada!"
@@ -430,8 +419,7 @@ func _process_capture_sequence(_delta: float) -> void:
 			player.set_aim_target(aim_pt)
 			var look_v := aim_pt - player.global_position
 			player.model_root.rotation.y = atan2(look_v.x, look_v.z)
-			player._apply_crouch_pose(0.0)
-			player._update_blend_shapes(1.0)
+			player.play_pose_for_capture(player._crouch_idle_anim_name, 0.0, true, 0.0)
 			camera.position = player.global_position + Vector3(-0.95, 1.55, 2.75)
 			camera.look_at(player.global_position + Vector3(-0.08, 0.85, 0.08), Vector3.UP)
 			_refresh_hud_text(true)
@@ -439,7 +427,7 @@ func _process_capture_sequence(_delta: float) -> void:
 			player.sync_equipment_rigs(1.0, true)
 			player.try_shoot()
 			player.current_anim_label = "Disparando Agachada!"
-			player._apply_crouch_pose(0.0)
+			player.play_pose_for_capture(player._crouch_idle_anim_name, 0.0, true, 0.85)
 			_refresh_hud_text(true)
 		if _capture_frame == 6:
 			player.sync_equipment_rigs(1.0, true)
@@ -459,7 +447,7 @@ func _process_capture_sequence(_delta: float) -> void:
 			player.position = Vector3(-0.8, 0.0, 0.4)
 			player.set_aim_target(Vector3(1.4, 1.15, -1.1))
 			player.model_root.rotation.y = atan2(2.2, -1.5)
-			player._apply_procedural_idle_pose()
+			player.play_pose_for_capture(player._idle_anim_name, 0.0, false, 0.0)
 			if zombie:
 				zombie.reset_zombie()
 				zombie.position = Vector3(1.25, 0.0, -0.95)
@@ -482,17 +470,19 @@ func _process_capture_sequence(_delta: float) -> void:
 
 
 func _run_headless_self_check() -> void:
-	# Valida maos Blender (GripR/L), zero cruzamento de pernas em 12 frames (Walk & Run),
-	# agachamento, disparo, recarga E o Zumbi mancando com bracos a frente!
+	# Valida maos Blender (GripR/L), 7 animacoes nativas, direcao de pistola & lanterna em Aim_Idle,
+	# zero cruzamento de pernas em 12 frames (Walk_Female & Run_Female), agachamento, disparo, recarga e Zumbi!
+	player.model_root.rotation.y = 0.0
 	player.set_crouching(false)
 	player.set_aiming(true)
-	player._apply_procedural_idle_pose()
-	player._update_blend_shapes(1.0)
+	player.play_pose_for_capture(player._aim_idle_anim_name, 0.0, false, 0.0)
 
 	var diag := player.get_diagnostics()
 	var arm_sep := 0.0
 	var pistol_dist := 99.0
 	var fl_dist := 99.0
+	var pistol_fwd_z := 0.0
+	var fl_fwd_z := 0.0
 	var crouch_drop_m := 0.0
 	var shot_ok := false
 	var walk_min_fsep := 99.0
@@ -502,24 +492,29 @@ func _run_headless_self_check() -> void:
 		var sk := player.skeleton
 		var l_hand := sk.find_bone("mixamorig_LeftHand")
 		var r_hand := sk.find_bone("mixamorig_RightHand")
-		var r_fore := sk.find_bone("mixamorig_RightForeArm")
 		var hips := sk.find_bone("mixamorig_Hips")
 		var l_foot := sk.find_bone("mixamorig_LeftFoot")
 		var r_foot := sk.find_bone("mixamorig_RightFoot")
 		var stand_hips_y := sk.to_global(sk.get_bone_global_pose(hips).origin).y if hips >= 0 else 0.97
 
-		if l_hand >= 0 and r_fore >= 0:
+		if l_hand >= 0 and r_hand >= 0:
 			var lh_w := sk.to_global(sk.get_bone_global_pose(l_hand).origin)
-			var rf_w := sk.to_global(sk.get_bone_global_pose(r_fore).origin)
-			arm_sep = lh_w.distance_to(rf_w)
-		if r_hand >= 0 and player.pistol_node:
 			var rh_w := sk.to_global(sk.get_bone_global_pose(r_hand).origin)
+			arm_sep = lh_w.distance_to(rh_w)
+
+		if r_hand >= 0 and player.pistol_node:
 			var inv_s := player._compute_skeleton_inv_scale()
 			pistol_dist = (player.pistol_node.position / maxf(inv_s, 0.001)).length()
-			diag["rhand_aim_z"] = snappedf((rh_w - player.global_position).z, 0.01)
+			# Calcula direcao real da pistola no mundo (com skeleton atualizado em Aim_Idle!)
+			var rh_g := sk.global_transform * sk.get_bone_global_pose(r_hand)
+			var p_basis_g := (rh_g.basis * player.pistol_node.basis).orthonormalized()
+			pistol_fwd_z = p_basis_g.z.normalized().z
 		if l_hand >= 0 and player.hand_flashlight_node:
 			var inv_s2 := player._compute_skeleton_inv_scale()
 			fl_dist = (player.hand_flashlight_node.position / maxf(inv_s2, 0.001)).length()
+			var lh_g := sk.global_transform * sk.get_bone_global_pose(l_hand)
+			var fl_basis_g := (lh_g.basis * player.hand_flashlight_node.basis).orthonormalized()
+			fl_fwd_z = fl_basis_g.z.normalized().z
 
 		# Testa disparo real + recarga
 		var ammo_before := player.ammo
@@ -529,21 +524,19 @@ func _run_headless_self_check() -> void:
 		player.step_movement(PlayerPS1.RELOAD_DURATION + 0.05, Basis.IDENTITY)
 		diag["reload_ok"] = reload_started and (player.ammo == PlayerPS1.MAG_SIZE)
 
-		# Testa separacao minima dos pes em 12 frames de Walking e Running (garante ZERO pernas cruzadas!)
+		# Testa separacao minima dos pes em 12 frames de Walk_Female e Run_Female (garante ZERO pernas cruzadas!)
 		player.set_aiming(false)
 		player.set_crouching(false)
 		if player.anim_player and l_foot >= 0 and r_foot >= 0:
 			for mode_info in [[player._walk_anim_name, false], [player._run_anim_name, true]]:
 				var aname: String = mode_info[0]
 				var is_run: bool = mode_info[1]
-				player.anim_player.play(aname)
+				player.anim_player.play(aname, 0.0)
 				var alen := maxf(player.anim_player.get_animation(aname).length, 0.1)
 				var msep := 99.0
 				for i in range(12):
 					var t := alen * float(i) / 12.0
 					player.anim_player.seek(t, true)
-					var ph := (t / alen) * TAU
-					player._apply_feminine_locomotion_layer(ph, is_run)
 					var lfx := sk.get_bone_global_pose(l_foot).origin.x * 0.01
 					var rfx := sk.get_bone_global_pose(r_foot).origin.x * 0.01
 					msep = minf(msep, lfx - rfx)
@@ -552,11 +545,19 @@ func _run_headless_self_check() -> void:
 				else:
 					walk_min_fsep = msep
 
-		# Testa agachamento (quadril cai ~0.32m)
+		# Testa agachamento nativo Crouch_Idle (quadril cai ~0.28m) + mira horizontal agachada!
+		player.model_root.rotation.y = 0.0
 		player.set_crouching(true)
-		player._apply_crouch_pose(0.0)
+		player.set_aiming(true)
+		player.play_pose_for_capture(player._crouch_idle_anim_name, 0.0, true, 0.0)
 		var crouch_hips_y := sk.to_global(sk.get_bone_global_pose(hips).origin).y if hips >= 0 else 0.97
 		crouch_drop_m = stand_hips_y - crouch_hips_y
+		var crouch_p_fwd := Vector3(0.0, 0.0, 1.0)
+		if r_hand >= 0 and player.pistol_node:
+			var rh_cg := sk.global_transform * sk.get_bone_global_pose(r_hand)
+			crouch_p_fwd = (rh_cg.basis * player.pistol_node.basis).orthonormalized().z.normalized()
+		diag["crouch_aim_pistol_z"] = snappedf(crouch_p_fwd.z, 0.02)
+		diag["crouch_aim_pistol_y"] = snappedf(crouch_p_fwd.y, 0.02)
 
 	# Testa Zumbi (24 ossos, bracos estendidos para frente, hit-react, abate em 4 tiros e reset!)
 	var zdiag := zombie.get_diagnostics() if zombie else {}
@@ -571,9 +572,13 @@ func _run_headless_self_check() -> void:
 		zombie.reset_zombie()
 		z_hit_ok = first_hit_ok and death_ok and (not zombie.is_dead) and (zombie.hp == zombie.max_hp)
 
+	var anim_count := (diag.get("animations", []) as Array).size()
+	diag["anim_count"] = anim_count
 	diag["aim_arm_separation_m"] = snappedf(arm_sep, 0.01)
 	diag["pistol_grip_offset_m"] = snappedf(pistol_dist, 0.01)
 	diag["flashlight_grip_offset_m"] = snappedf(fl_dist, 0.01)
+	diag["aim_pistol_fwd_z"] = snappedf(pistol_fwd_z, 0.02)
+	diag["aim_flashlight_fwd_z"] = snappedf(fl_fwd_z, 0.02)
 	diag["walk_min_foot_sep_m"] = snappedf(walk_min_fsep, 0.01)
 	diag["run_min_foot_sep_m"] = snappedf(run_min_fsep, 0.01)
 	diag["crouch_hip_drop_m"] = snappedf(crouch_drop_m, 0.02)
@@ -591,16 +596,18 @@ func _run_headless_self_check() -> void:
 		and bool(diag.get("has_grip_left_bs", false))
 		and bool(diag.get("bones_resolved", false))
 		and bool(diag.get("has_anim_player", false))
+		and anim_count >= 7
 		and bool(diag.get("has_flashlight", false))
 		and bool(diag.get("has_pistol", false))
 		and bool(diag.get("has_muzzle_flash", false))
 		and bool(diag.get("has_hand_flashlight", false))
 		and String(diag.get("walk_anim", "")) != ""
-		and arm_sep >= 0.25
 		and pistol_dist <= 0.10
 		and fl_dist <= 0.10
+		and pistol_fwd_z >= 0.85
+		and fl_fwd_z >= 0.85
 		and walk_min_fsep >= 0.08
-		and run_min_fsep >= 0.05
+		and run_min_fsep >= 0.06
 		and crouch_drop_m >= 0.25
 		and shot_ok
 		and bool(diag.get("reload_ok", false))
