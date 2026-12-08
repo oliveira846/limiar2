@@ -172,6 +172,16 @@ Todo novo erro adicionado a este arquivo deve seguir exatamente os campos abaixo
   antes de abrir o jogo com `--path "$PWD\src"`.
 - **Prevenção:** Documentar o passo único `--import --quit` no `README.md` e em toda instrução de primeira execução local após clone.
 
+### `ERR-016` — Tela cinza vazia ao colar `--import --quit` seguido do comando de abrir o jogo no PowerShell (Windows)
+- **Data:** `2026-12-08`
+- **Categoria:** `Windows/PowerShell`
+- **Sintoma:** Ao colar em sequência no PowerShell o comando `& "...Godot_v4.4.1-stable_win64.exe" --headless --path ... --import --quit` e logo abaixo `& "...Godot_v4.4.1-stable_win64.exe" --path ...`, o jogo abre com janela totalmente cinza (`#4D4D4D`) enquanto o terminal ainda exibe `reimport: step 51` / `loading_editor_layout: end`.
+- **Causa Raiz:** No Windows, `Godot_v4.4.1-stable_win64.exe` é um binário do subsistema GUI — o PowerShell **não aguarda** o término de executáveis GUI antes de iniciar a linha seguinte. Assim, a segunda instância abre o projeto antes de `--import` concluir `.godot/global_script_class_cache.cfg` e `.godot/imported/*.ctex`, falhando o parse da cena principal e renderizando apenas a cor de fundo padrão (`#4D4D4D`). Além disso, `preview/warehouse_test/project.godot` ainda não definia `environment/defaults/default_clear_color` escuro (`#06090f`).
+- **Solução:**
+  1. Usar `Start-Process -Wait -NoNewWindow -FilePath "...Godot_v4.4.1-stable_win64.exe" -ArgumentList '--headless','--path',"$PWD\preview\warehouse_test",'--import','--quit'` sempre que encadear `--import` com o lançamento do jogo no PowerShell (ou rodar o comando de abrir separadamente depois que o import terminar).
+  2. Definir `environment/defaults/default_clear_color=Color(0.0235, 0.0353, 0.0588, 1)` (`#06090f`) em `preview/warehouse_test/project.godot`.
+- **Prevenção:** Nunca colar duas chamadas consecutivas a `Godot_v4.4.1-stable_win64.exe` sem `-Wait` no PowerShell, e sempre validar renderização real via `xvfb-run` + `--write-movie` em Godot 4.4.1 OpenGL3 (`gl_compatibility`).
+
 ---
 
 ## Registro de Rodadas de Build, Testes e CI
@@ -189,5 +199,6 @@ Todo novo erro adicionado a este arquivo deve seguir exatamente os campos abaixo
 | `R07 — 2026-12-08` | Promoção Protagonista `src/` + Normal Map 2.5D + Testes Headless | **PASSOU (`45/45` headless, 0 erros, 0 warnings)**; `RG-03` (`9.5 / 10`) | `ERR-013` prevenido (`PointLight2D.height > 0`, `include_filter="*.json"`, import Lossless sem `fix_alpha_border`) e `AudioSynth.stop_all()`/`_exit_tree()` zerou warning de saída. |
 | `R08 — 2026-12-08` | CI GitHub Pages (`deploy-web.yml`) | **VERDE (`run 48034698451`)** — publicado em `oliveira846.github.io/limiar2/` | `ERR-014` (`Found 0 artifact(s)` resolvido separando jobs `build` e `deploy`). |
 | `R09 — 2026-12-08` | Execução local Windows após clone limpo | Diagnosticado e reproduzido | `ERR-015` (necessidade de `--headless --import --quit` 1× após `git clone`). |
+| `R10 — 2026-12-08` | Versão de teste isolada `preview/warehouse_test/` (`PG-04: 9.3/10`) + renderização real OpenGL3 | **PASSOU (`33/33` headless + frame real OpenGL3 validado)** | `ERR-016` (corrida assíncrona no PowerShell sem `Start-Process -Wait` + `default_clear_color` ajustado para `#06090f` + toast/luz solar polidos). |
 
-*(Adicione novos blocos `ERR-016`... acima desta tabela sempre que surgir um defeito real durante o desenvolvimento ou CI.)*
+*(Adicione novos blocos `ERR-017`... acima desta tabela sempre que surgir um defeito real durante o desenvolvimento ou CI.)*

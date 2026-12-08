@@ -32,7 +32,7 @@ func _ready() -> void:
 	_setup_scavenge_and_door()
 	_camera.snap_to(_player.position)
 	SfxSynth.start_ambient()
-	_hud.show_toast("DEPÓSITO (TESTE) — Vasculhe estantes/armário para achar a Chave da Porta Metálica.", Color("#f0c85c"), 4.2)
+	_hud.show_toast("DEPÓSITO — Vasculhe para achar a Chave da Porta Metálica.", Color("#f0c85c"), 4.0)
 
 
 func _build_tree() -> void:
@@ -242,7 +242,7 @@ func _setup_sunbeam_and_warm_light(window_iso: Vector2) -> void:
 	if beam_sh != null:
 		var mat := ShaderMaterial.new()
 		mat.shader = beam_sh
-		mat.set_shader_parameter("beam_color", Color(1.0, 0.84, 0.48, 0.36))
+		mat.set_shader_parameter("beam_color", Color(1.0, 0.84, 0.48, 0.30))
 		_sunbeam_rect = ColorRect.new()
 		_sunbeam_rect.name = "VolumetricSunbeam"
 		_sunbeam_rect.size = Vector2(210.0, 68.0)
@@ -257,9 +257,9 @@ func _setup_sunbeam_and_warm_light(window_iso: Vector2) -> void:
 	_sun_light = PointLight2D.new()
 	_sun_light.name = "SunWindowWarmLight"
 	_sun_light.texture = WarehousePlayer._make_radial_tex(256)
-	_sun_light.texture_scale = 1.65
+	_sun_light.texture_scale = 1.60
 	_sun_light.color = Color("#ffbd66")
-	_sun_light.energy = 1.38
+	_sun_light.energy = 1.05
 	_sun_light.height = 54.0
 	_sun_light.position = window_iso + Vector2(64.0, 12.0)
 	add_child(_sun_light)

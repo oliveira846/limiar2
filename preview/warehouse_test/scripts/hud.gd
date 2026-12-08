@@ -279,14 +279,15 @@ class _HudDraw extends Control:
 		draw_string(_font, Vector2(210, bot_y + 12), "TESTE ISOLADO (preview/warehouse_test)", HORIZONTAL_ALIGNMENT_LEFT, -1, 8, Color("#8aa0bc"))
 		draw_string(_font, Vector2(14, bot_y + 24), "WASD MOVER | SHIFT CORRER | C FURTIVO | RMB MIRAR | LMB TIRO | V FACA | R REC | E PEGAR | TAB INV", HORIZONTAL_ALIGNMENT_LEFT, -1, 7, Color("#c8d4e8"))
 
-		# 6. Toast de feedback
+		# 6. Toast de feedback (centralizado entre a barra de HP e o minimapa, sem sobrepor)
 		if _hud._toast_timer > 0.0 and _hud._toast_text != "":
-			var tw2: float = _font.get_string_size(_hud._toast_text, HORIZONTAL_ALIGNMENT_LEFT, -1, 10).x
-			var tx: float = roundf((vp.x - tw2) * 0.5)
-			var ty: float = 54.0
-			draw_rect(Rect2(tx - 8, ty - 12, tw2 + 16, 17), Color(0.05, 0.07, 0.12, 0.90))
-			draw_rect(Rect2(tx - 8, ty - 12, tw2 + 16, 17), _hud._toast_col, false, 1.0)
-			draw_string(_font, Vector2(tx, ty), _hud._toast_text, HORIZONTAL_ALIGNMENT_LEFT, -1, 10, _hud._toast_col)
+			var tw2: float = _font.get_string_size(_hud._toast_text, HORIZONTAL_ALIGNMENT_LEFT, -1, 8).x
+			var safe_cx: float = (130.0 + (vp.x - 166.0)) * 0.5
+			var tx: float = roundf(safe_cx - tw2 * 0.5)
+			var ty: float = 20.0
+			draw_rect(Rect2(tx - 6, ty - 10, tw2 + 12, 15), Color(0.05, 0.07, 0.12, 0.90))
+			draw_rect(Rect2(tx - 6, ty - 10, tw2 + 12, 15), _hud._toast_col, false, 1.0)
+			draw_string(_font, Vector2(tx, ty), _hud._toast_text, HORIZONTAL_ALIGNMENT_LEFT, -1, 8, _hud._toast_col)
 
 		# 7. Touch UI overlay quando ativado
 		if _hud.touch_ui_enabled:
