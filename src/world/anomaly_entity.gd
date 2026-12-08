@@ -78,7 +78,7 @@ func is_alive() -> bool:
 
 
 func get_hit_center_iso() -> Vector2:
-	return position + Vector2(0.0, -12.0)
+	return position + Vector2(0.0, -15.0)
 
 
 func apply_shot_damage(damage: int, stagger_sec: float) -> Dictionary:

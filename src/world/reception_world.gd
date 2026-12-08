@@ -55,6 +55,7 @@ func _build_scene_tree() -> void:
 
 	_player = PlayerController.new()
 	_player.name = "Miriam"
+	_player.footstep_triggered.connect(_on_player_footstep)
 	_world_ysort.add_child(_player)
 
 	_anomaly = AnomalyEntity.new()
@@ -123,7 +124,7 @@ func _build_map_geometry() -> void:
 				_door_sprite.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
 				_world_ysort.add_child(_door_sprite)
 
-	# Luminária pendente em (9.3, 5.3) com luz quente tungstênio
+	# Luminária pendente em (9.3, 5.3) com luz quente tungstênio (height > 0 para Normal Map 2.5D)
 	var lamp_iso: Vector2 = IsoMath.grid_to_iso(9.3, 5.3)
 	_lamp_sprite = Sprite2D.new()
 	_lamp_sprite.name = "LampadaRecepcao"
@@ -139,7 +140,8 @@ func _build_map_geometry() -> void:
 	_lamp_light.texture = PixelArtFactory.make_radial_light_tex(192)
 	_lamp_light.texture_scale = 1.05
 	_lamp_light.color = Color("#ffaa52")
-	_lamp_light.energy = 1.15
+	_lamp_light.energy = 1.18
+	_lamp_light.height = 46.0
 	_lamp_light.position = lamp_iso + Vector2(0.0, -10.0)
 	add_child(_lamp_light)
 
@@ -489,11 +491,16 @@ func get_interactable_screen_pos(obj: Dictionary) -> Vector2:
 
 
 func get_player_muzzle_screen_pos() -> Vector2:
-	return get_canvas_transform() * (_player.position + Vector2(0.0, -12.0))
+	return get_canvas_transform() * _player.get_aim_origin_world_pos()
 
 
 func get_player_aim_angle() -> float:
 	return _player.aim_angle
+
+
+func _on_player_footstep(world_pos: Vector2) -> void:
+	if _fx_layer != null:
+		_fx_layer.spawn_footstep_dust(world_pos)
 
 
 func _interact_nearest() -> void:
@@ -605,6 +612,15 @@ class _WorldFxLayer extends Node2D:
 				"vel": Vector2(cos(ang) * spd, sin(ang) * spd * 0.7 - 10.0),
 				"life": _rng.randf_range(0.22, 0.55),
 				"col": col_a if (i % 2 == 0) else col_b,
+			})
+
+	func spawn_footstep_dust(origin: Vector2) -> void:
+		for i in range(3):
+			_particles.append({
+				"pos": origin + Vector2(_rng.randf_range(-4.0, 4.0), _rng.randf_range(-1.5, 1.0)),
+				"vel": Vector2(_rng.randf_range(-9.0, 9.0), _rng.randf_range(-10.0, -4.0)),
+				"life": _rng.randf_range(0.24, 0.42),
+				"col": Color(0.76, 0.74, 0.68, 0.55) if (i % 2 == 0) else Color(0.54, 0.58, 0.68, 0.45),
 			})
 
 	func step_fx(delta: float, anchor_pos: Vector2) -> void:

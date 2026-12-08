@@ -86,7 +86,7 @@ static func raycast_iso(origin_iso: Vector2, angle_rad: float, max_dist: float, 
 	var dist: float = 8.0
 	while dist <= max_dist:
 		var sample := origin_iso + dir * dist
-		var g := iso_to_grid(sample + Vector2(0.0, 8.0))
+		var g := iso_to_grid(sample + Vector2(0.0, 14.0))
 		if blocks_projectile(g.x, g.y, door_unlocked):
 			return {
 				"hit_wall": true,

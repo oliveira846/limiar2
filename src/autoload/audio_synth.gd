@@ -31,6 +31,21 @@ func _setup_players() -> void:
 	add_child(_ambient_player)
 
 
+func stop_all() -> void:
+	for p in _players:
+		if is_instance_valid(p):
+			p.stop()
+			p.stream = null
+	if is_instance_valid(_ambient_player):
+		_ambient_player.stop()
+		_ambient_player.stream = null
+
+
+func _exit_tree() -> void:
+	stop_all()
+	_streams.clear()
+
+
 func set_muted(value: bool) -> void:
 	muted = value
 	if _ambient_player:

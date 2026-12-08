@@ -1,6 +1,6 @@
 # Limiar 2 — Documento Mestre de Contexto e Arquitetura (`docs/contexto.md`)
 
-> **Status do Projeto:** Fase 2 — Vertical Slice promovido para `src/` (`PG-02: 9.5 / 10`) com pipeline Web single-threaded.  
+> **Status do Projeto:** Fase 2 — Vertical Slice promovido para `src/` (`PG-02: 9.5 / 10`, `RG-02: 9.5 / 10`) + Protagonista Ruiva `64×64` (paleta Aseprite 22 cores + Normal Map 2.5D) aprovada (`PG-03: 9.4 / 10`, `RG-03: 9.5 / 10`) e integrada em `src/`.  
 > **Engine Alvo:** Godot `4.4.1-stable` (`GL Compatibility`, Web Single-Threaded).  
 > **Resolução Nativa:** `640×360` (16:9 pixel-perfect, filtro `Nearest`).  
 > **Repositório:** `https://github.com/oliveira846/limiar2`  
@@ -10,9 +10,14 @@
 
 ## 1. Visão do Jogo e Universo Narrativo
 
-**Limiar 2** é um *survival horror* isométrico investigativo construído em Godot 4.4.1. Ele expande o universo de *Limiar*, acompanhando **Miriam**, uma restauradora de áudio forense que retorna à cidade abandonada de **Santa Áurea** após receber uma fita cassete anônima contendo a voz de uma irmã que ela não se lembra de ter tido.
+**Limiar 2** é um *survival horror* isométrico investigativo construído em Godot 4.4.1. Ele expande o universo de *Limiar*, acompanhando **Miriam** (jovem sobrevivente ruiva de rabo de cavalo alto, óculos vintage amarelos na testa, cachecol mostarda de tricô, jaqueta militar verde-oliva, mochila de lona marrom com saco de dormir verde enrolado, calça cargo grafite e botas marrons), uma restauradora de áudio forense que retorna à cidade abandonada de **Santa Áurea** após receber uma fita cassete anônima contendo a voz de uma irmã que ela não se lembra de ter tido.
 
 Em Santa Áurea, gravações magnéticas, arquivos clínicos e lembranças humanas contam versões incompatíveis da mesma realidade. Cada fita restaurada revela pistas ambientais e distorce a fronteira entre memória e registro físico.
+
+### Pipeline da Protagonista (`Google Flow -> Pixel Art 64×64`)
+- Extração determinística em [`tools/extract_flow_walk.py`](../tools/extract_flow_walk.py) e auditoria anti-*IA slop* em [`tools/validate_assets.py`](../tools/validate_assets.py) sobre os vídeos Chroma Blue (`1080p`, 30° isométrico).
+- Spritesheet `512×256` (`8×4` células `64×64`, pivô fixo nos pés `(32, 60)`, escala `1:1` sem *mixels*), paleta fixa curada de **22 cores** estilo Aseprite (*sel-out* colorido, zero `#000000` chapado, alfa `0/255`), proporção *Eastward* (`1.12×`), ciclos `walk_front`/`walk_back` sem giro nos frames 7–8 com passos sincronizados em `[1, 5]`, e Normal Map 2.5D (`player_iso_n.png`) via `CanvasTexture` + `PointLight2D.height > 0` + [`src/shaders/hit_flash.gdshader`](../src/shaders/hit_flash.gdshader).
+- Especificação completa em [`preview/protagonist_sprite_spec.md`](../preview/protagonist_sprite_spec.md) e preview interativo em [`preview/protagonist_preview.html`](../preview/protagonist_preview.html).
 
 ### Escopo do Vertical Slice
 O primeiro marco jogável (*Vertical Slice*) concentra-se na **Recepção do Sanatório / Hotel Santa Áurea**:

@@ -143,6 +143,17 @@ Todo novo erro adicionado a este arquivo deve seguir exatamente os campos abaixo
   4. Alinhar `AimCombat.CRIT_THRESHOLD = 0.95` e atualizar referências de `.github/workflows/deploy-web.yml` nos documentos.
 - **Prevenção:** Cobrir projeção mundo→viewport, disparo à queima-roupa e detecção por proximidade de costas nos *smoke tests* headless.
 
+### `ERR-013` — Normal Map 2D escuro (`PointLight2D.height == 0`), `.json` ausente no export Web e `fix_alpha_border` em pixel art
+- **Data:** `2026-12-08`
+- **Categoria:** `Render/PixelArt`
+- **Sintoma:** Ao promover spritesheets `64×64` com `CanvasTexture` (`diffuse_texture` + `normal_texture`) e metadados `player_iso.json` para `src/`, (1) luzes `PointLight2D` com `height = 0.0` deixam o relevo 2.5D chapado ou escuro quando sobrepostas ao centro do sprite; (2) `export_presets.cfg` com `include_filter=""` pode omitir metadados `.json` se carregados via `FileAccess` no pacote Web `.pck`; (3) o import padrão do Godot 4.4 ativa `process/fix_alpha_border=true` e `detect_3d/compress_to=1` em `.png`, podendo alterar pixels transparentes do Normal Map.
+- **Causa Raiz:** No Godot 4 (`GL Compatibility`), o cálculo `dot(normal, light_dir)` usa `PointLight2D.height` como componente `Z` da luz; sem altura positiva, luzes próximas ao pivô têm vetor `Z = 0`. Além disso, `all_resources` só garante inclusão automática de `.json` quando carregado como `Resource` (`JSON`) ou listado em `include_filter`.
+- **Solução:**
+  1. Definir `height > 0` em todas as `PointLight2D` da cena (`PersonalHalo = 34.0`, `FlashlightCone = 24.0`, `MuzzleLight = 24.0`, `LampTungstenLight = 46.0`).
+  2. Carregar `player_iso.json` via `ResourceLoader.load()` (com fallback `FileAccess` e tabela `DEFAULT_ANIMS`) e configurar `include_filter="*.json"` em `src/export_presets.cfg`.
+  3. Configurar `compress/mode=0` (Lossless), `mipmaps/generate=false`, `process/fix_alpha_border=false` e `detect_3d/compress_to=0` em `player_iso.png.import` e `player_iso_n.png.import`.
+- **Prevenção:** Cobrir `has_normal_map()`, `PointLight2D.height > 0`, `include_filter="*.json"` e validação `tools/validate_assets.py` na suíte headless (`src/tests/test_protagonist_and_slice.gd`).
+
 ---
 
 ## Registro de Rodadas de Build, Testes e CI
@@ -155,6 +166,8 @@ Todo novo erro adicionado a este arquivo deve seguir exatamente os campos abaixo
 | `R02 — 2026-12-08` | Correções pós-`PG-01` | Validado em `node --check` e *smoke tests* direcionados | `ERR-009` resolvido; aprovado no `PG-02` (`9.5 / 10`). |
 | `R03 — 2026-12-08` | Promoção `src/` + Godot `4.4.1 --headless` | `--import --quit` OK (0 erros) | `ERR-010` detectado na 1ª importação e corrigido imediatamente. |
 | `R04 — 2026-12-08` | *Smoke test* completo em runtime `--headless` | PASSOU (0 erros, 0 warnings); `RG-01` (`8.9 / 10`) | `ERR-011` resolvido; apontados 4 ajustes em `RG-01`. |
-| `R05 — 2026-12-08` | Correções pós-`RG-01` + revalidação `--headless` | **PASSOU (0 erros, 0 warnings)** | `ERR-012` resolvido e coberto por novas asserções no *smoke test*. |
+| `R05 — 2026-12-08` | Correções pós-`RG-01` + revalidação `--headless` | **PASSOU (0 erros, 0 warnings)**; `RG-02` (`9.5 / 10`) | `ERR-012` resolvido e coberto por novas asserções no *smoke test*. |
+| `R06 — 2026-12-08` | Pipeline Protagonista Flow → `64×64` + Preview Gate `PG-03` | **APROVADO (`9.4 / 10`)** + polimento `HAIR_HI`/`JACKET_HI` (`0.81%` órfãos) | Zero regressões; 3 polimentos recomendados no `PG-03` aplicados antes da promoção. |
+| `R07 — 2026-12-08` | Promoção Protagonista `src/` + Normal Map 2.5D + Testes Headless | **PASSOU (`45/45` headless, 0 erros, 0 warnings)**; `RG-03` (`9.5 / 10`) | `ERR-013` prevenido (`PointLight2D.height > 0`, `include_filter="*.json"`, import Lossless sem `fix_alpha_border`) e `AudioSynth.stop_all()`/_exit_tree() zerou warning de saída. |
 
-*(Adicione novos blocos `ERR-013`... acima desta tabela sempre que surgir um defeito real durante o desenvolvimento ou CI.)*
+*(Adicione novos blocos `ERR-014`... acima desta tabela sempre que surgir um defeito real durante o desenvolvimento ou CI.)*
