@@ -1,7 +1,7 @@
 extends CharacterBody3D
 class_name ZombiePS1
 
-signal hit_taken(hp_left: int)
+signal hit_taken(hp_left: int, was_crit: bool)
 signal bit_target(target_node: Node3D)
 
 @export var base_shamble_speed: float = 0.96
@@ -13,7 +13,7 @@ signal bit_target(target_node: Node3D)
 var hp: int = 4
 var is_dead: bool = false
 var target_node: Node3D
-var spawn_pos: Vector3 = Vector3(2.1, 0.0, -1.5)
+var spawn_pos: Vector3 = Vector3(2.25, 0.0, -1.55)
 
 var model_root: Node3D
 var model_instance: Node3D
@@ -22,6 +22,8 @@ var skeleton: Skeleton3D
 var col_node: CollisionShape3D
 
 var _walk_anim_name: String = ""
+var _death_anim_name: String = ""
+var _death_anim_time: float = 0.0
 var _hips_idx: int = -1
 var _spine_idx: int = -1
 var _spine1_idx: int = -1
@@ -41,9 +43,13 @@ var _r_leg_idx: int = -1
 var _r_foot_idx: int = -1
 var _hips_rest_pos: Vector3 = Vector3(0.0, 93.0, -1.0)
 
+# Suavizador de ossos para transicao natural de Walking -> Zombie_Death sem estalo!
+var _prev_bone_quats: Array[Quaternion] = []
+var _prev_hips_pos: Vector3 = Vector3.ZERO
+var _smoother_ready: bool = false
+
 var _time: float = 0.0
 var _hit_stagger: float = 0.0
-var _death_blend: float = 0.0
 var _respawn_timer: float = 0.0
 var _attack_sway: float = 0.0
 
@@ -151,17 +157,58 @@ func _setup_skeleton_and_anim(root: Node) -> void:
 		anim_player.callback_mode_process = AnimationMixer.ANIMATION_CALLBACK_MODE_PROCESS_MANUAL
 		var anims := anim_player.get_animation_list()
 		for aname in anims:
+			var sname := String(aname)
+			var low := sname.to_lower()
 			var a := anim_player.get_animation(aname)
-			if a:
-				a.loop_mode = Animation.LOOP_LINEAR
-			if "walk" in String(aname).to_lower():
-				_walk_anim_name = String(aname)
+			if "death" in low:
+				_death_anim_name = sname
+				if a:
+					a.loop_mode = Animation.LOOP_NONE
+			elif "walk" in low:
+				_walk_anim_name = sname
+				if a:
+					a.loop_mode = Animation.LOOP_LINEAR
 		if _walk_anim_name == "" and anims.size() > 0:
 			_walk_anim_name = String(anims[0])
 		if _walk_anim_name != "":
 			anim_player.play(_walk_anim_name)
 			anim_player.seek(0.25, true)
 			apply_zombie_shamble_pose(0.25 * TAU)
+			_snapshot_smoother()
+
+
+func _snapshot_smoother() -> void:
+	if not skeleton:
+		return
+	var bc := skeleton.get_bone_count()
+	_prev_bone_quats.resize(bc)
+	for i in range(bc):
+		_prev_bone_quats[i] = skeleton.get_bone_pose_rotation(i)
+	if _hips_idx >= 0:
+		_prev_hips_pos = skeleton.get_bone_pose_position(_hips_idx)
+	_smoother_ready = true
+
+
+func _smooth_pose(delta: float, speed: float = 13.0) -> void:
+	if not skeleton:
+		return
+	if not _smoother_ready or _prev_bone_quats.size() != skeleton.get_bone_count():
+		_snapshot_smoother()
+		return
+	var alpha := 1.0 - exp(-speed * maxf(delta, 0.001))
+	for i in range(skeleton.get_bone_count()):
+		var tq := skeleton.get_bone_pose_rotation(i)
+		var pq := _prev_bone_quats[i]
+		if pq.dot(tq) < 0.0:
+			pq = -pq
+		var bq := pq.slerp(tq, alpha).normalized()
+		skeleton.set_bone_pose_rotation(i, bq)
+		_prev_bone_quats[i] = bq
+	if _hips_idx >= 0:
+		var tp := skeleton.get_bone_pose_position(_hips_idx)
+		var bp := _prev_hips_pos.lerp(tp, alpha)
+		skeleton.set_bone_pose_position(_hips_idx, bp)
+		_prev_hips_pos = bp
 
 
 func _rotate_bone_skeleton_space(bone_idx: int, delta_q: Quaternion, use_current_pose: bool = false) -> void:
@@ -200,7 +247,6 @@ func apply_zombie_shamble_pose(phase: float, bite_lunge_factor: float = 0.0) -> 
 	_rotate_bone_skeleton_space(_r_leg_idx, Quaternion(Vector3.RIGHT, -0.24 * limp_dip), true)
 	_rotate_bone_skeleton_space(_r_foot_idx, Quaternion(Vector3.UP, -0.16), true)
 
-	# Tronco curvado para frente (e avanca forte no bote de mordida!)
 	_rotate_bone_skeleton_space(
 		_spine_idx,
 		Quaternion(Vector3.RIGHT, 0.16 + 0.26 * lunge - stagger_back * 0.5) * Quaternion(Vector3.BACK, 0.12 * limp_dip + 0.05),
@@ -213,7 +259,6 @@ func apply_zombie_shamble_pose(phase: float, bite_lunge_factor: float = 0.0) -> 
 	)
 	_rotate_bone_skeleton_space(_spine2_idx, Quaternion(Vector3.RIGHT, 0.06 + 0.18 * lunge), true)
 
-	# Cabeca tombada de lado -> durante a mordida avanca mordendo o ombro de Miriam!
 	var head_twitch := sin(_time * 2.1) * 0.07
 	_rotate_bone_skeleton_space(
 		_head_idx,
@@ -221,7 +266,6 @@ func apply_zombie_shamble_pose(phase: float, bite_lunge_factor: float = 0.0) -> 
 		true
 	)
 
-	# Bracos estendidos para frente (+Z); no bote fecham PARA DENTRO na altura dos ombros de Miriam (sem erguer acima da cabeca!)
 	var grab_in := lunge * 0.28
 	_rotate_bone_skeleton_space(_l_shoulder_idx, Quaternion(Vector3.UP, -0.18 - grab_in * 0.4))
 	_rotate_bone_skeleton_space(
@@ -244,8 +288,20 @@ func apply_zombie_shamble_pose(phase: float, bite_lunge_factor: float = 0.0) -> 
 	_rotate_bone_skeleton_space(_r_hand_idx, Quaternion(Vector3.RIGHT, 0.56))
 
 
+func play_death_pose_for_capture(t_sec: float = 1.25) -> void:
+	is_dead = true
+	hp = 0
+	if col_node:
+		col_node.disabled = true
+	if anim_player and _death_anim_name != "":
+		var dlen := maxf(anim_player.get_animation(_death_anim_name).length, 0.1)
+		_death_anim_time = clampf(t_sec, 0.0, dlen)
+		anim_player.play(_death_anim_name, 0.0)
+		anim_player.seek(_death_anim_time, true)
+		_snapshot_smoother()
+
+
 func trigger_bite_now() -> bool:
-	"""Dispara imediatamente o bote de mordida (usado no alcance de combate ou atalho de teste B)."""
 	if is_dead or not target_node or not is_instance_valid(target_node):
 		return false
 	if target_node.get("is_dead") == true:
@@ -260,25 +316,29 @@ func trigger_bite_now() -> bool:
 	return true
 
 
-func take_hit(hit_dir: Vector3) -> void:
+func take_hit(hit_dir: Vector3, damage: int = 1, was_crit: bool = false) -> void:
 	if is_dead:
 		return
-	hp -= 1
+	hp = maxi(0, hp - maxi(1, damage))
 	_hit_stagger = 1.0
 	_bite_lunge_timer = 0.0
-	velocity += Vector3(hit_dir.x, 0.0, hit_dir.z).normalized() * 2.4
-	hit_taken.emit(hp)
+	velocity += Vector3(hit_dir.x, 0.0, hit_dir.z).normalized() * (3.0 if was_crit else 2.2)
+	hit_taken.emit(hp, was_crit)
 	if hp <= 0:
 		is_dead = true
-		_respawn_timer = 5.0
+		_death_anim_time = 0.0
+		_respawn_timer = 6.5
 		if col_node:
 			col_node.disabled = true
+		if anim_player and _death_anim_name != "":
+			anim_player.play(_death_anim_name, 0.0)
+			anim_player.seek(0.0, true)
 
 
 func reset_zombie() -> void:
 	is_dead = false
 	hp = max_hp
-	_death_blend = 0.0
+	_death_anim_time = 0.0
 	_hit_stagger = 0.0
 	_respawn_timer = 0.0
 	_bite_lunge_timer = 0.0
@@ -290,6 +350,11 @@ func reset_zombie() -> void:
 	model_root.position.y = 0.0
 	if col_node:
 		col_node.disabled = false
+	if anim_player and _walk_anim_name != "":
+		anim_player.play(_walk_anim_name, 0.0)
+		anim_player.seek(0.25, true)
+		apply_zombie_shamble_pose(0.25 * TAU, 0.0)
+		_snapshot_smoother()
 
 
 func step_zombie(delta: float) -> void:
@@ -299,10 +364,17 @@ func step_zombie(delta: float) -> void:
 	if _bite_cooldown > 0.0:
 		_bite_cooldown = maxf(0.0, _bite_cooldown - delta)
 
+	# ANIMACAO ESQUELETICA REAL DE MORTE (Zombie_Death do Blender 5.3 — ZERO manequim rigido!):
 	if is_dead:
-		_death_blend = move_toward(_death_blend, 1.0, 2.8 * delta)
-		model_root.rotation.x = lerpf(0.0, -1.48, _death_blend)
-		model_root.position.y = lerpf(0.0, 0.14, _death_blend)
+		velocity = velocity.move_toward(Vector3.ZERO, 6.5 * delta)
+		move_and_slide()
+		if anim_player and _death_anim_name != "":
+			var dlen := maxf(anim_player.get_animation(_death_anim_name).length, 0.1)
+			_death_anim_time = minf(_death_anim_time + delta, dlen)
+			if anim_player.current_animation != _death_anim_name:
+				anim_player.play(_death_anim_name, 0.0)
+			anim_player.seek(_death_anim_time, true)
+			_smooth_pose(delta, 14.0)
 		_respawn_timer -= delta
 		if _respawn_timer <= 0.0:
 			reset_zombie()
@@ -321,18 +393,15 @@ func step_zombie(delta: float) -> void:
 			model_root.rotation.y = lerp_angle(model_root.rotation.y, desired_yaw, clampf(turn_speed * delta, 0.0, 1.0))
 
 		if target_dead:
-			# Se Miriam ja caiu (3a mordida), o zumbi permanece curvado ameaçador sobre ela
 			_attack_sway = sin(_time * 2.6) * 0.6
 		elif _bite_lunge_timer > 0.0:
 			_bite_lunge_timer = maxf(0.0, _bite_lunge_timer - delta)
-			# Conecta a mordida no pico do bote (t ~ 0.48s restantes)
 			if (not _bite_applied_this_lunge) and _bite_lunge_timer <= 0.50:
 				_bite_applied_this_lunge = true
 				if target_node.has_method("receive_zombie_bite"):
 					var bit_ok: bool = target_node.call("receive_zombie_bite", global_position)
 					if bit_ok:
 						bit_target.emit(target_node)
-						# Se Miriam ainda esta viva (mordida 1 ou 2), ela empurra o zumbi para ganhar respiro!
 						if not bool(target_node.get("is_dead")) and dist > 0.05:
 							velocity = -to_p.normalized() * 2.2
 		elif dist <= bite_reach_m and _bite_cooldown <= 0.0 and _hit_stagger <= 0.15:
@@ -345,7 +414,7 @@ func step_zombie(delta: float) -> void:
 
 	var phase := 0.0
 	if anim_player and _walk_anim_name != "":
-		if not anim_player.is_playing():
+		if anim_player.current_animation != _walk_anim_name or not anim_player.is_playing():
 			anim_player.play(_walk_anim_name)
 		var alen := maxf(anim_player.current_animation_length, 0.1)
 		var anim_rate := 0.68 if move_dir.length() > 0.1 else 0.14
@@ -365,20 +434,27 @@ func step_zombie(delta: float) -> void:
 
 	var lunge_curve := sin(clampf(_bite_lunge_timer / 0.72, 0.0, 1.0) * PI) if _bite_lunge_timer > 0.0 else (0.35 if target_dead else 0.0)
 	apply_zombie_shamble_pose(phase, lunge_curve)
+	_smooth_pose(delta, 18.0)
 
 
 func get_diagnostics() -> Dictionary:
 	var lhand_z := 0.0
 	var rhand_z := 0.0
+	var head_y := 1.5
 	if skeleton and _l_hand_idx >= 0 and _r_hand_idx >= 0:
 		lhand_z = skeleton.get_bone_global_pose(_l_hand_idx).origin.z * 0.01
 		rhand_z = skeleton.get_bone_global_pose(_r_hand_idx).origin.z * 0.01
+	if skeleton and _head_idx >= 0:
+		head_y = skeleton.to_global(skeleton.get_bone_global_pose(_head_idx).origin).y
 	return {
 		"has_model": model_instance != null,
 		"has_skeleton": skeleton != null,
 		"bone_count": skeleton.get_bone_count() if skeleton else 0,
 		"has_anim_player": anim_player != null,
 		"walk_anim": _walk_anim_name,
+		"death_anim": _death_anim_name,
+		"has_death_anim": _death_anim_name != "",
+		"head_y": snappedf(head_y, 0.02),
 		"lhand_fwd_z": snappedf(lhand_z, 0.01),
 		"rhand_fwd_z": snappedf(rhand_z, 0.01),
 		"arms_forward": lhand_z >= 0.30 and rhand_z >= 0.30,

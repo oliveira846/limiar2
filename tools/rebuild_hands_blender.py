@@ -659,28 +659,32 @@ def bake_protagonist_animations(arm_obj, mesh_obj):
         ground_hips(0.0)
         key_all(f)
 
-    # 8. Death_Fall (cai de joelhos e tomba no chao na 3a mordida)
+    # 8. Death_Fall (cai de joelhos e deita 100% plana de lado/brucos no piso — sem flutuar!)
+    # Usa composicao Quaternion(X, +pitch) @ Quaternion(Y, roll_spine) igual ao Zombie_Death!
     act_death = create_fresh_action("Death_Fall")
-    for f, hp, hr, sf, lt, lk, rt, rk, full_ground in [
+    for f, hp, hroll, sf, lt, lk, rt, rk, full_ground in [
         (0, 4.0, 0.0, 2.0, -12.0, 18.0, 6.0, 14.0, False),
-        (10, 14.0, -6.0, 26.0, -46.0, 72.0, -32.0, 68.0, False),
-        (22, 26.0, -10.0, 34.0, -88.0, 128.0, -78.0, 132.0, True),
-        (34, 68.0, -45.0, 20.0, -45.0, 65.0, -25.0, 45.0, True),
-        (42, 84.0, -78.0, 8.0, -18.0, 28.0, -6.0, 14.0, True),
+        (10, 16.0, -4.0, 26.0, -48.0, 74.0, -34.0, 68.0, False),
+        (22, 32.0, -10.0, 32.0, -86.0, 124.0, -76.0, 126.0, True),
+        (34, 72.0, -18.0, 14.0, -34.0, 52.0, -18.0, 34.0, True),
+        (42, 89.0, -24.0, 4.0, -12.0, 22.0, -4.0, 10.0, True),
     ]:
         reset_pose()
-        set_q("mixamorig:Hips", hp, -10.0 * (f / 42.0), hr)
+        q_pitch = Quaternion((1.0, 0.0, 0.0), math.radians(hp))
+        q_roll = Quaternion((0.0, 1.0, 0.0), math.radians(hroll))
+        pb["mixamorig:Hips"].rotation_mode = 'QUATERNION'
+        pb["mixamorig:Hips"].rotation_quaternion = (q_pitch @ q_roll).normalized()
         set_q("mixamorig:Spine", sf * 0.45, 0.0, 0.0)
         set_q("mixamorig:Spine1", sf * 0.35, 0.0, 0.0)
         set_q("mixamorig:Spine2", sf * 0.25, 0.0, 0.0)
-        set_q("mixamorig:Neck", -sf * 0.3 if f < 30 else 8.0, 14.0 * (f / 42.0), 0.0)
-        set_q("mixamorig:Head", -sf * 0.25 if f < 30 else 10.0, 18.0 * (f / 42.0), 0.0)
+        set_q("mixamorig:Neck", -sf * 0.25 if f < 30 else 4.0, 12.0 * (f / 42.0), 0.0)
+        set_q("mixamorig:Head", -sf * 0.20 if f < 30 else 6.0, 24.0 * (f / 42.0), 0.0)
         set_q("mixamorig:LeftUpLeg", lt, -6.0, -4.0)
         set_q("mixamorig:LeftLeg", lk, 0.0, 0.0)
-        set_q("mixamorig:LeftFoot", -min(40.0, lk * 0.35), 0.0, 0.0)
+        set_q("mixamorig:LeftFoot", -min(36.0, lk * 0.35), 0.0, 0.0)
         set_q("mixamorig:RightUpLeg", rt, 6.0, 4.0)
         set_q("mixamorig:RightLeg", rk, 0.0, 0.0)
-        set_q("mixamorig:RightFoot", -min(40.0, rk * 0.35), 0.0, 0.0)
+        set_q("mixamorig:RightFoot", -min(36.0, rk * 0.35), 0.0, 0.0)
         if f <= 22:
             set_q("mixamorig:RightShoulder", 4.0, 10.0, -6.0)
             set_q("mixamorig:RightArm", 35.0, 20.0, 52.0)
@@ -689,16 +693,21 @@ def bake_protagonist_animations(arm_obj, mesh_obj):
             set_q("mixamorig:LeftArm", 45.0, -15.0, -52.0)
             set_q("mixamorig:LeftForeArm", 55.0, -15.0, -25.0)
         else:
-            set_q("mixamorig:RightShoulder", 0.0, 6.0, -12.0)
-            set_q("mixamorig:RightArm", 18.0, 10.0, 65.0)
-            set_q("mixamorig:RightForeArm", 24.0, 10.0, 12.0)
-            set_q("mixamorig:LeftShoulder", 0.0, -6.0, 12.0)
-            set_q("mixamorig:LeftArm", 26.0, -10.0, -55.0)
-            set_q("mixamorig:LeftForeArm", 28.0, -10.0, -18.0)
+            # Bracos abertos e caidos horizontalmente ao lado do tronco (nao levantam o corpo do chao!)
+            set_q("mixamorig:RightShoulder", 0.0, 4.0, -6.0)
+            set_q("mixamorig:RightArm", -10.0, 18.0, 36.0)
+            set_q("mixamorig:RightForeArm", 6.0, 12.0, 18.0)
+            set_q("mixamorig:LeftShoulder", 0.0, -4.0, 6.0)
+            set_q("mixamorig:LeftArm", -8.0, -22.0, -44.0)
+            set_q("mixamorig:LeftForeArm", 8.0, -14.0, -24.0)
         if full_ground:
             ground_hips_all(0.01)
         else:
             ground_hips(0.0)
+        if f == 42:
+            bpy.context.view_layer.update()
+            head_z = (arm_obj.matrix_world @ pb["mixamorig:Head"].head).z
+            print(f"  Death_Fall final frame 42: head_z={head_z:.3f}m")
         key_all(f)
 
     # 6 & 7. Walk_Female & Run_Female (refinados da base Mixamo)

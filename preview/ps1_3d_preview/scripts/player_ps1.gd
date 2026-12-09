@@ -1,9 +1,10 @@
 extends CharacterBody3D
 class_name PlayerPS1
 
-signal shot_fired(hit_pos: Vector3, kick: float)
+signal shot_fired(hit_pos: Vector3, kick: float, was_crit: bool)
 signal bite_received(bites_taken: int, hp_left: int, is_fatal: bool)
 signal player_died()
+signal hp_changed(hp_now: int, max_hp: int)
 
 @export var walk_speed: float = 2.25
 @export var run_speed: float = 4.35
@@ -21,6 +22,14 @@ const RELOAD_DURATION: float = 0.80
 const BITE_STAGGER_DURATION: float = 0.78
 const BITE_INVULN_DURATION: float = 1.65
 
+# Cone de mira com foco progressivo (estilo The Last of Us / RE2R / Project Zomboid)
+const SPREAD_MAX_DEG: float = 24.0
+const SPREAD_MIN_DEG: float = 2.0
+const FOCUS_RATE_STAND: float = 0.85
+const FOCUS_RATE_CROUCH: float = 1.20
+const FOCUS_MAX_MOVING: float = 0.42
+const FOCUS_CRIT_THRESHOLD: float = 0.90
+
 var flashlight_on: bool = true
 var is_aiming: bool = false
 var is_crouching: bool = false
@@ -28,12 +37,19 @@ var is_dead: bool = false
 var ammo: int = MAG_SIZE
 var hp: int = MAX_HP
 var bites_taken: int = 0
+var aim_focus: float = 0.0
+var last_shot_offset_deg: float = 0.0
+var last_shot_was_crit: bool = false
 var current_anim_label: String = "Parada (Feminina)"
 var aim_world_point: Vector3 = Vector3(1.2, 1.0, 1.0)
 var spawn_pos: Vector3 = Vector3(-0.9, 0.0, -0.3)
 
-# Estilo Project Zomboid: guarda a ultima direcao escolhida (so mira no mouse quando is_aiming=true!)
+# Callback opcional da Maleta RE4: recebe (needed: int) -> retorna quantas balas realmente foram puxadas da maleta!
+var reserve_ammo_provider: Callable = Callable()
+
+# Estilo Project Zomboid: mantem ultima direcao escolhida fora de mira
 var _facing_yaw: float = 0.0
+var _prev_aim_yaw: float = 0.0
 
 var model_root: Node3D
 var model_instance: Node3D
@@ -46,8 +62,14 @@ var col_node: CollisionShape3D
 var flashlight_rig: Node3D
 var flashlight_spot: SpotLight3D
 var personal_spill: OmniLight3D
-var laser_rig: Node3D
-var laser_mesh: MeshInstance3D
+var aim_cone_rig: Node3D
+var aim_cone_fill_mesh: MeshInstance3D
+var aim_cone_edge_mesh: MeshInstance3D
+var _cone_fill_imm: ImmediateMesh
+var _cone_edge_imm: ImmediateMesh
+var _cone_fill_mat: StandardMaterial3D
+var _cone_edge_mat: StandardMaterial3D
+
 var pistol_node: Node3D
 var pistol_muzzle: Marker3D
 var muzzle_flash_mesh: MeshInstance3D
@@ -83,9 +105,12 @@ var _death_fall_anim_name: String = ""
 var _active_anim: String = ""
 var _recoil_anim_timer: float = 0.0
 var _recoil_just_fired: bool = false
+var _death_anim_time: float = 0.0
+var _pending_reload_bullets: int = 0
 
 # Indices dos ossos Mixamo resolvidos (compativel com ':' e '_')
 var _hips_idx: int = -1
+var _head_idx: int = -1
 var _spine2_idx: int = -1
 var _l_shoulder_idx: int = -1
 var _r_shoulder_idx: int = -1
@@ -99,11 +124,10 @@ var _l_upleg_idx: int = -1
 var _r_leg_idx: int = -1
 var _upper_aim_bones: Array[int] = []
 
-# Poses de bracos amostradas diretamente de Aim_Idle e Shoot_Recoil do Blender (Harries duas maos!)
 var _aim_upper_quats: Dictionary = {}
 var _recoil_upper_quats: Dictionary = {}
 
-# Suavizacao continua por osso (elimina 100% os cortes bruscos / "gatilhos" roboticos entre poses!)
+# Suavizacao continua por osso (zero cortes bruscos / gatilhos roboticos!)
 var _prev_bone_quats: Array[Quaternion] = []
 var _prev_hips_pos: Vector3 = Vector3.ZERO
 var _pose_smoother_ready: bool = false
@@ -117,7 +141,6 @@ var _reload_timer: float = 0.0
 var _bite_stagger_timer: float = 0.0
 var _bite_invuln_timer: float = 0.0
 
-# Pool leve de efeitos temporarios (faiscas de impacto, sangue e estojos dourados)
 var _fx_items: Array[Dictionary] = []
 
 
@@ -138,8 +161,8 @@ func _ready() -> void:
 	model_root.name = "ModelRoot"
 	add_child(model_root)
 	_facing_yaw = model_root.rotation.y
+	_prev_aim_yaw = _facing_yaw
 
-	# Carrega o modelo 3D otimizado PS1 (.glb com maos quad Blender 5.3 + 10 animacoes NLA + 2 BlendShapes)
 	var glb_res: PackedScene = load("res://assets/models/protagonist.glb")
 	if glb_res:
 		model_instance = glb_res.instantiate()
@@ -149,7 +172,7 @@ func _ready() -> void:
 		_setup_animations_and_skeleton(model_instance)
 		_attach_hand_equipment()
 
-	_setup_lights()
+	_setup_lights_and_aim_cone()
 	_setup_audio()
 
 
@@ -224,6 +247,7 @@ func _setup_animations_and_skeleton(root: Node) -> void:
 
 	if skeleton:
 		_hips_idx = _find_mixamo_bone("Hips")
+		_head_idx = _find_mixamo_bone("Head")
 		_spine2_idx = _find_mixamo_bone("Spine2")
 		_l_shoulder_idx = _find_mixamo_bone("LeftShoulder")
 		_r_shoulder_idx = _find_mixamo_bone("RightShoulder")
@@ -330,7 +354,6 @@ func _smooth_skeleton_pose(delta: float, smooth_speed: float = 12.0) -> void:
 	for i in range(skeleton.get_bone_count()):
 		var target_q := skeleton.get_bone_pose_rotation(i)
 		var prev_q := _prev_bone_quats[i]
-		# Garante caminho mais curto (dot >= 0) para o slerp nunca girar 360 graus!
 		if prev_q.dot(target_q) < 0.0:
 			prev_q = -prev_q
 		var blended := prev_q.slerp(target_q, alpha).normalized()
@@ -367,7 +390,6 @@ func _attach_hand_equipment() -> void:
 	body_mat.roughness = 0.65
 	body_mat.metallic = 0.35
 
-	# Mao Esquerda: Lanterna tatica no eixo anatomico Z da palma (polegar -> mindinho = +Z local!)
 	if _l_hand_idx >= 0:
 		var l_attach := BoneAttachment3D.new()
 		l_attach.name = "LeftHandAttachment"
@@ -435,7 +457,6 @@ func _attach_hand_equipment() -> void:
 		flashlight_tip.position = Vector3(0.0, 0.0, 0.118)
 		hand_flashlight_node.add_child(flashlight_tip)
 
-	# Mao Direita: Pistola tatica 9mm gunmetal no eixo anatomico Z da palma (+Z = cano, +Y = ferrolho!)
 	if _r_hand_idx >= 0:
 		var r_attach := BoneAttachment3D.new()
 		r_attach.name = "RightHandAttachment"
@@ -565,7 +586,7 @@ func _attach_hand_equipment() -> void:
 		pistol_node.add_child(muzzle_flash_light)
 
 
-func _setup_lights() -> void:
+func _setup_lights_and_aim_cone() -> void:
 	flashlight_rig = Node3D.new()
 	flashlight_rig.name = "FlashlightRig"
 	flashlight_rig.position = Vector3(0.22, 1.08, 0.26)
@@ -583,27 +604,43 @@ func _setup_lights() -> void:
 	flashlight_spot.shadow_bias = 0.04
 	flashlight_rig.add_child(flashlight_spot)
 
-	laser_rig = Node3D.new()
-	laser_rig.name = "LaserRig"
-	laser_rig.position = Vector3(-0.18, 1.32, 0.55)
-	add_child(laser_rig)
+	# CONE DE MIRA 3D FOCAVEL (fecha de +/-24 deg ate +/-2 deg conforme o foco sobe!)
+	aim_cone_rig = Node3D.new()
+	aim_cone_rig.name = "AimConeRig"
+	aim_cone_rig.visible = false
+	add_child(aim_cone_rig)
 
-	laser_mesh = MeshInstance3D.new()
-	var lbm := BoxMesh.new()
-	lbm.size = Vector3(0.008, 0.008, 7.2)
-	var lmat := StandardMaterial3D.new()
-	lmat.albedo_color = Color(1.0, 0.14, 0.18, 0.85)
-	lmat.emission_enabled = true
-	lmat.emission = Color(1.0, 0.12, 0.16)
-	lmat.emission_energy_multiplier = 3.8
-	lmat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-	lmat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-	laser_mesh.mesh = lbm
-	laser_mesh.material_override = lmat
-	laser_mesh.position = Vector3(0.0, 0.0, -3.6)
-	laser_mesh.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	laser_mesh.visible = false
-	laser_rig.add_child(laser_mesh)
+	_cone_fill_imm = ImmediateMesh.new()
+	_cone_fill_mat = StandardMaterial3D.new()
+	_cone_fill_mat.albedo_color = Color(1.0, 0.62, 0.22, 0.16)
+	_cone_fill_mat.emission_enabled = true
+	_cone_fill_mat.emission = Color(1.0, 0.58, 0.18)
+	_cone_fill_mat.emission_energy_multiplier = 1.8
+	_cone_fill_mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	_cone_fill_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	_cone_fill_mat.cull_mode = BaseMaterial3D.CULL_DISABLED
+	aim_cone_fill_mesh = MeshInstance3D.new()
+	aim_cone_fill_mesh.name = "AimConeFill"
+	aim_cone_fill_mesh.mesh = _cone_fill_imm
+	aim_cone_fill_mesh.material_override = _cone_fill_mat
+	aim_cone_fill_mesh.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	aim_cone_rig.add_child(aim_cone_fill_mesh)
+
+	_cone_edge_imm = ImmediateMesh.new()
+	_cone_edge_mat = StandardMaterial3D.new()
+	_cone_edge_mat.albedo_color = Color(1.0, 0.76, 0.28, 0.92)
+	_cone_edge_mat.emission_enabled = true
+	_cone_edge_mat.emission = Color(1.0, 0.68, 0.22)
+	_cone_edge_mat.emission_energy_multiplier = 3.6
+	_cone_edge_mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	_cone_edge_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	_cone_edge_mat.cull_mode = BaseMaterial3D.CULL_DISABLED
+	aim_cone_edge_mesh = MeshInstance3D.new()
+	aim_cone_edge_mesh.name = "AimConeEdges"
+	aim_cone_edge_mesh.mesh = _cone_edge_imm
+	aim_cone_edge_mesh.material_override = _cone_edge_mat
+	aim_cone_edge_mesh.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	aim_cone_rig.add_child(aim_cone_edge_mesh)
 
 	personal_spill = OmniLight3D.new()
 	personal_spill.name = "PersonalSpill"
@@ -613,6 +650,80 @@ func _setup_lights() -> void:
 	personal_spill.omni_range = 3.2
 	personal_spill.omni_attenuation = 1.5
 	model_root.add_child(personal_spill)
+
+
+func _rebuild_aim_cone_geometry(half_angle_deg: float, cone_len: float) -> void:
+	if not _cone_fill_imm or not _cone_edge_imm:
+		return
+	var half_rad := deg_to_rad(clampf(half_angle_deg, 1.5, 32.0))
+	var segs := 14
+
+	# Cor dinamica: Ambar aberto -> Dourado focando -> Vermelho critico travado!
+	var c_wide := Color(1.0, 0.56, 0.16)
+	var c_mid := Color(1.0, 0.88, 0.42)
+	var c_crit := Color(1.0, 0.14, 0.20)
+	var col := c_wide.lerp(c_mid, clampf(aim_focus * 1.4, 0.0, 1.0)) if aim_focus < FOCUS_CRIT_THRESHOLD else c_crit
+	_cone_fill_mat.albedo_color = Color(col.r, col.g, col.b, lerpf(0.14, 0.26, aim_focus))
+	_cone_fill_mat.emission = col
+	_cone_edge_mat.albedo_color = Color(col.r, col.g, col.b, 0.94)
+	_cone_edge_mat.emission = col
+	_cone_edge_mat.emission_energy_multiplier = 4.6 if aim_focus >= FOCUS_CRIT_THRESHOLD else 3.2
+
+	# 1. Leque translucido do cone (em -Z local pois looking_at aponta -Z para frente!)
+	_cone_fill_imm.clear_surfaces()
+	_cone_fill_imm.surface_begin(Mesh.PRIMITIVE_TRIANGLES)
+	var apex := Vector3.ZERO
+	for i in range(segs):
+		var a0 := lerpf(-half_rad, half_rad, float(i) / float(segs))
+		var a1 := lerpf(-half_rad, half_rad, float(i + 1) / float(segs))
+		var p0 := Vector3(sin(a0) * cone_len, 0.0, -cos(a0) * cone_len)
+		var p1 := Vector3(sin(a1) * cone_len, 0.0, -cos(a1) * cone_len)
+		_cone_fill_imm.surface_add_vertex(apex)
+		_cone_fill_imm.surface_add_vertex(p0)
+		_cone_fill_imm.surface_add_vertex(p1)
+	_cone_fill_imm.surface_end()
+
+	# 2. Duas bordas luminosas + arco frontal espesso (faixas em triangulos para ficarem nitidas em 640x360!)
+	_cone_edge_imm.clear_surfaces()
+	_cone_edge_imm.surface_begin(Mesh.PRIMITIVE_TRIANGLES)
+	var w := 0.022 if aim_focus >= FOCUS_CRIT_THRESHOLD else 0.018
+	for side_ang in [-half_rad, half_rad]:
+		var dir_v := Vector3(sin(side_ang), 0.0, -cos(side_ang))
+		var perp := Vector3(cos(side_ang), 0.0, sin(side_ang)) * w
+		var s0 := apex - perp * 0.5
+		var s1 := apex + perp * 0.5
+		var e0 := dir_v * cone_len - perp
+		var e1 := dir_v * cone_len + perp
+		_cone_edge_imm.surface_add_vertex(s0)
+		_cone_edge_imm.surface_add_vertex(e0)
+		_cone_edge_imm.surface_add_vertex(e1)
+		_cone_edge_imm.surface_add_vertex(s0)
+		_cone_edge_imm.surface_add_vertex(e1)
+		_cone_edge_imm.surface_add_vertex(s1)
+	# Arco frontal na extremidade do cone (fecha visualmente a area aleatoria do tiro!)
+	var arc_thick := 0.032
+	for i in range(segs):
+		var a0 := lerpf(-half_rad, half_rad, float(i) / float(segs))
+		var a1 := lerpf(-half_rad, half_rad, float(i + 1) / float(segs))
+		var d0 := Vector3(sin(a0), 0.0, -cos(a0))
+		var d1 := Vector3(sin(a1), 0.0, -cos(a1))
+		var in0 := d0 * (cone_len - arc_thick)
+		var out0 := d0 * cone_len
+		var in1 := d1 * (cone_len - arc_thick)
+		var out1 := d1 * cone_len
+		_cone_edge_imm.surface_add_vertex(in0)
+		_cone_edge_imm.surface_add_vertex(out0)
+		_cone_edge_imm.surface_add_vertex(out1)
+		_cone_edge_imm.surface_add_vertex(in0)
+		_cone_edge_imm.surface_add_vertex(out1)
+		_cone_edge_imm.surface_add_vertex(in1)
+	_cone_edge_imm.surface_end()
+
+
+func get_aim_half_angle_deg() -> float:
+	var t := clampf(aim_focus, 0.0, 1.0)
+	var smooth_t := t * t * (3.0 - 2.0 * t)
+	return lerpf(SPREAD_MAX_DEG, SPREAD_MIN_DEG, smooth_t)
 
 
 func _setup_audio() -> void:
@@ -649,6 +760,7 @@ func set_aim_target(world_pt: Vector3) -> void:
 
 func set_facing_yaw(yaw: float) -> void:
 	_facing_yaw = yaw
+	_prev_aim_yaw = yaw
 	if model_root:
 		model_root.rotation.y = yaw
 
@@ -661,6 +773,16 @@ func get_health_state_label() -> String:
 	if hp == 2:
 		return "Ferida (2/3)"
 	return "Normal (3/3)"
+
+
+func heal_hp(amount: int) -> bool:
+	if is_dead or hp >= MAX_HP or amount <= 0:
+		return false
+	hp = mini(MAX_HP, hp + amount)
+	bites_taken = maxi(0, MAX_HP - hp)
+	_play_sfx(_sfx_click, 1.12, 1.24, -1.0)
+	hp_changed.emit(hp, MAX_HP)
+	return true
 
 
 func toggle_flashlight() -> void:
@@ -692,30 +814,45 @@ func set_crouching(active: bool) -> void:
 func set_aiming(active: bool) -> void:
 	if is_dead and active:
 		return
+	var was_aiming := is_aiming
 	is_aiming = active
-	if laser_mesh:
-		laser_mesh.visible = active and _reload_timer <= 0.0 and not is_dead
+	if active and not was_aiming:
+		# Ao levantar a arma, o cone comeca aberto (~15% de foco) e fecha progressivamente!
+		aim_focus = 0.15
+	elif not active:
+		aim_focus = 0.0
+	if aim_cone_rig:
+		aim_cone_rig.visible = active and _reload_timer <= 0.0 and not is_dead
 	if pistol_node and active:
 		pistol_node.visible = true
 	if flashlight_spot:
 		flashlight_spot.spot_angle = 22.0 if active else 32.0
 		flashlight_spot.light_energy = 6.4 if active else 5.4
 	if not active and model_root:
-		# Ao soltar a mira, preserva EXATAMENTE a direcao onde Miriam foi deixada!
 		_facing_yaw = model_root.rotation.y
 
 
-func start_reload() -> void:
+func start_reload() -> bool:
 	if is_dead or _reload_timer > 0.0 or ammo >= MAG_SIZE:
-		return
+		return false
+	var needed := MAG_SIZE - ammo
+	var got := needed
+	if reserve_ammo_provider.is_valid():
+		got = int(reserve_ammo_provider.call(needed))
+	if got <= 0:
+		_play_sfx(_sfx_click, 0.72, 0.78)
+		return false
+	_pending_reload_bullets = got
 	_reload_timer = RELOAD_DURATION
-	if laser_mesh:
-		laser_mesh.visible = false
+	aim_focus = 0.0
+	if aim_cone_rig:
+		aim_cone_rig.visible = false
 	if pistol_node:
 		pistol_node.visible = true
 	_play_sfx(_sfx_reload, 0.98, 1.03)
 	if _reload_anim_name != "":
 		_play_native_anim(_reload_anim_name, 0.14, true)
+	return true
 
 
 func try_shoot() -> bool:
@@ -732,27 +869,45 @@ func try_shoot() -> bool:
 	_recoil_just_fired = true
 	_muzzle_flash_timer = 0.068
 
+	var half_deg := get_aim_half_angle_deg()
+	var is_crit := aim_focus >= FOCUS_CRIT_THRESHOLD
+	last_shot_was_crit = is_crit
+	# TIRO ALEATORIO DENTRO DA AREA ATUAL DO CONE DE MIRA!
+	var rand_yaw_deg := randf_range(-half_deg, half_deg)
+	var rand_pitch_deg := randf_range(-half_deg * 0.18, half_deg * 0.18)
+	last_shot_offset_deg = rand_yaw_deg
+
+	# Recuo do disparo abre o cone novamente (exigindo cadencia e foco!)
+	aim_focus = maxf(0.0, aim_focus - 0.62)
+
 	if pistol_node:
 		pistol_node.visible = true
 	if muzzle_flash_mesh:
 		muzzle_flash_mesh.visible = true
 		muzzle_flash_mesh.rotation.z = randf() * TAU
-		muzzle_flash_mesh.scale = Vector3(randf_range(0.85, 1.25), randf_range(0.9, 1.3), randf_range(0.85, 1.25))
+		var fsc := 1.25 if is_crit else 1.0
+		muzzle_flash_mesh.scale = Vector3(randf_range(0.85, 1.20) * fsc, randf_range(0.9, 1.25) * fsc, randf_range(0.85, 1.20) * fsc)
 	if muzzle_flash_light:
 		muzzle_flash_light.visible = true
 
-	_play_sfx(_sfx_shot, 0.94, 1.06)
+	_play_sfx(_sfx_shot, 0.94 if not is_crit else 0.86, 1.06 if not is_crit else 0.94, 1.5 if is_crit else 0.0)
 
-	# Raycast 3D real da boca da pistola (+Z local de pistol_node) em zumbi (camada 4) ou cenario (camada 1)!
 	var muzzle_pos := pistol_muzzle.global_position if (pistol_muzzle and pistol_muzzle.is_inside_tree()) else (global_position + Vector3(0.0, 1.25, 0.0))
-	var shoot_dir := pistol_node.global_basis.z.normalized() if (pistol_node and pistol_node.is_inside_tree()) else (model_root.global_basis * Vector3(0.0, 0.0, 1.0)).normalized()
-	# Em mira estilo Zomboid, alinha suavemente o disparo na horizontal em direcao ao alvo do cursor
+	var base_dir := (model_root.global_basis * Vector3(0.0, 0.0, 1.0)).normalized()
 	var to_cursor := Vector3(aim_world_point.x - muzzle_pos.x, 0.0, aim_world_point.z - muzzle_pos.z)
-	if to_cursor.length() > 0.35:
-		shoot_dir = Vector3(shoot_dir.x, 0.0, shoot_dir.z).normalized().slerp(to_cursor.normalized(), 0.72).normalized()
-	else:
-		shoot_dir.y = clampf(shoot_dir.y, -0.06, 0.06)
-		shoot_dir = shoot_dir.normalized()
+	if to_cursor.length() > 0.30:
+		base_dir = to_cursor.normalized()
+	elif pistol_node and pistol_node.is_inside_tree():
+		var pd := pistol_node.global_basis.z
+		pd.y = 0.0
+		if pd.length() > 0.1:
+			base_dir = pd.normalized()
+
+	# Aplica o desvio aleatorio dentro do cone de mira!
+	var shoot_dir := base_dir.rotated(Vector3.UP, deg_to_rad(rand_yaw_deg))
+	var right_axis := shoot_dir.cross(Vector3.UP).normalized()
+	if right_axis.length() > 0.1:
+		shoot_dir = shoot_dir.rotated(right_axis, deg_to_rad(rand_pitch_deg)).normalized()
 
 	var hit_pos := muzzle_pos + shoot_dir * 12.0
 	if get_world_3d() and get_world_3d().direct_space_state:
@@ -764,11 +919,12 @@ func try_shoot() -> bool:
 			var hit_col: Object = res.get("collider")
 			var is_enemy := hit_col != null and hit_col.has_method("take_hit")
 			if is_enemy:
-				hit_col.call("take_hit", shoot_dir)
+				hit_col.call("take_hit", shoot_dir, 2 if is_crit else 1, is_crit)
 			_spawn_impact_sparks(hit_pos, res.get("normal", -shoot_dir), is_enemy)
 
+	_spawn_bullet_tracer(muzzle_pos, hit_pos, is_crit)
 	_spawn_shell_casing(muzzle_pos)
-	shot_fired.emit(hit_pos, 0.085)
+	shot_fired.emit(hit_pos, 0.11 if is_crit else 0.08, is_crit)
 	return true
 
 
@@ -782,7 +938,6 @@ func receive_zombie_bite(attacker_pos: Vector3, force_ignore_invuln: bool = fals
 	hp = maxi(0, MAX_HP - bites_taken)
 	_bite_invuln_timer = BITE_INVULN_DURATION
 
-	# Vira Miriam para encarar o zumbi no instante da mordida e aplica recuo fisico
 	var to_z := attacker_pos - global_position
 	to_z.y = 0.0
 	if to_z.length() > 0.05:
@@ -790,26 +945,33 @@ func receive_zombie_bite(attacker_pos: Vector3, force_ignore_invuln: bool = fals
 		if model_root:
 			model_root.rotation.y = _facing_yaw
 		var push_away := -to_z.normalized()
-		velocity = push_away * (1.8 if hp > 0 else 0.7)
+		velocity = push_away * (1.8 if hp > 0 else 0.5)
 
 	set_aiming(false)
 	set_crouching(false)
 	_reload_timer = 0.0
+	_pending_reload_bullets = 0
 
 	_play_sfx(_sfx_bite, 0.94, 1.06)
 	_play_sfx(_sfx_hurt, 0.96, 1.05)
 	_spawn_impact_sparks(global_position + Vector3(0.0, 1.28, 0.0), (to_z.normalized() if to_z.length() > 0.05 else Vector3.FORWARD), true)
+	hp_changed.emit(hp, MAX_HP)
 
 	if hp <= 0:
 		is_dead = true
+		_death_anim_time = 0.0
 		_bite_stagger_timer = 0.0
 		if pistol_node:
 			pistol_node.visible = false
-		if laser_mesh:
-			laser_mesh.visible = false
+		if aim_cone_rig:
+			aim_cone_rig.visible = false
+		if col_node:
+			col_node.disabled = true
 		current_anim_label = "Morta (3/3 Mordidas)"
-		if _death_fall_anim_name != "":
-			_play_native_anim(_death_fall_anim_name, 0.14, true)
+		if anim_player and _death_fall_anim_name != "":
+			_active_anim = _death_fall_anim_name
+			anim_player.play(_death_fall_anim_name, 0.0)
+			anim_player.seek(0.0, true)
 		bite_received.emit(bites_taken, hp, true)
 		player_died.emit()
 	else:
@@ -822,21 +984,62 @@ func receive_zombie_bite(attacker_pos: Vector3, force_ignore_invuln: bool = fals
 	return true
 
 
+func play_death_pose_for_capture(t_sec: float = 1.40) -> void:
+	is_dead = true
+	hp = 0
+	bites_taken = MAX_HP
+	set_aiming(false)
+	set_crouching(false)
+	if pistol_node:
+		pistol_node.visible = false
+	if aim_cone_rig:
+		aim_cone_rig.visible = false
+	if col_node:
+		col_node.disabled = true
+	current_anim_label = "Morta (3/3 Mordidas)"
+	if anim_player and _death_fall_anim_name != "":
+		var dlen := maxf(anim_player.get_animation(_death_fall_anim_name).length, 0.1)
+		_death_anim_time = clampf(t_sec, 0.0, dlen)
+		_active_anim = _death_fall_anim_name
+		anim_player.play(_death_fall_anim_name, 0.0)
+		anim_player.seek(_death_anim_time, true)
+		_snapshot_pose_smoother()
+
+
+func clear_all_fx() -> void:
+	for it in _fx_items:
+		var n: Variant = it.get("node", null)
+		if is_instance_valid(n):
+			(n as Node).queue_free()
+	_fx_items.clear()
+	_muzzle_flash_timer = 0.0
+	if muzzle_flash_mesh:
+		muzzle_flash_mesh.visible = false
+	if muzzle_flash_light:
+		muzzle_flash_light.visible = false
+
+
 func reset_player() -> void:
+	clear_all_fx()
 	is_dead = false
 	hp = MAX_HP
 	bites_taken = 0
 	ammo = MAG_SIZE
+	aim_focus = 0.0
 	_fire_timer = 0.0
 	_recoil_kick = 0.0
 	_recoil_anim_timer = 0.0
 	_recoil_just_fired = false
+	_death_anim_time = 0.0
 	_reload_timer = 0.0
+	_pending_reload_bullets = 0
 	_bite_stagger_timer = 0.0
 	_bite_invuln_timer = 0.0
 	_aim_blend = 0.0
 	position = spawn_pos
 	velocity = Vector3.ZERO
+	if col_node:
+		col_node.disabled = false
 	set_crouching(false)
 	set_aiming(false)
 	if pistol_node:
@@ -845,6 +1048,37 @@ func reset_player() -> void:
 		_play_native_anim(_idle_anim_name, 0.0, true)
 		_snapshot_pose_smoother()
 	current_anim_label = "Parada (Feminina)"
+	hp_changed.emit(hp, MAX_HP)
+
+
+func _spawn_bullet_tracer(from_pt: Vector3, to_pt: Vector3, is_crit: bool) -> void:
+	var parent_world := get_parent()
+	if not parent_world:
+		return
+	var seg := to_pt - from_pt
+	var dist := seg.length()
+	if dist < 0.08:
+		return
+	var m := MeshInstance3D.new()
+	var bm := BoxMesh.new()
+	bm.size = Vector3(0.016 if is_crit else 0.011, 0.016 if is_crit else 0.011, dist)
+	var tmat := StandardMaterial3D.new()
+	tmat.albedo_color = Color(1.0, 0.42, 0.24, 0.92) if is_crit else Color(1.0, 0.92, 0.56, 0.85)
+	tmat.emission_enabled = true
+	tmat.emission = Color(1.0, 0.34, 0.16) if is_crit else Color(1.0, 0.86, 0.42)
+	tmat.emission_energy_multiplier = 5.5 if is_crit else 4.0
+	tmat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	tmat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	m.mesh = bm
+	m.material_override = tmat
+	m.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	parent_world.add_child(m)
+	var mid := (from_pt + to_pt) * 0.5
+	var dir_n := seg.normalized()
+	m.global_position = mid
+	if absf(dir_n.dot(Vector3.UP)) < 0.99:
+		m.global_basis = Transform3D().looking_at(dir_n, Vector3.UP).basis
+	_fx_items.append({"node": m, "vel": Vector3.ZERO, "life": 0.09, "gravity": 0.0})
 
 
 func _spawn_impact_sparks(pos: Vector3, normal: Vector3, is_blood: bool = false) -> void:
@@ -911,16 +1145,18 @@ func _step_fx(delta: float) -> void:
 				n.queue_free()
 			_fx_items.remove_at(i)
 			continue
-		var v: Vector3 = it["vel"]
-		v.y -= float(it["gravity"]) * delta
-		it["vel"] = v
-		n.global_position += v * delta
-		if n.global_position.y < 0.015:
-			n.global_position.y = 0.015
-			v.y = absf(v.y) * 0.35
-			v.x *= 0.6
-			v.z *= 0.6
+		var grav := float(it["gravity"])
+		if grav > 0.0:
+			var v: Vector3 = it["vel"]
+			v.y -= grav * delta
 			it["vel"] = v
+			n.global_position += v * delta
+			if n.global_position.y < 0.015:
+				n.global_position.y = 0.015
+				v.y = absf(v.y) * 0.35
+				v.x *= 0.6
+				v.z *= 0.6
+				it["vel"] = v
 
 
 func _update_blend_shapes(delta: float) -> void:
@@ -963,7 +1199,6 @@ func _apply_upper_body_aim_overlay(aim_weight: float, recoil_weight: float = 0.0
 			target_q = -target_q
 		skeleton.set_bone_pose_rotation(bidx, cur_q.slerp(target_q, smooth_w).normalized())
 
-	# Quando agachada, compensa suavemente o pitch do tronco (~36 deg no novo agachamento profundo natural!)
 	if is_crouching:
 		var comp_q := Quaternion(Vector3.RIGHT, deg_to_rad(-36.0 * smooth_w))
 		for arm_bidx in [_r_arm_idx, _l_arm_idx]:
@@ -1002,7 +1237,6 @@ func sync_equipment_rigs(delta: float = 1.0, instant: bool = false) -> void:
 		if hand_flashlight_node and hand_flashlight_node.is_inside_tree():
 			var hand_fl_dir := hand_flashlight_node.global_basis.z.normalized()
 			if is_aiming and not is_dead:
-				# Na mira estilo Zomboid, o facho acompanha a mira exatamente junto ao cano da pistola!
 				var target_y := 0.88 if is_crouching else 1.24
 				var to_aim := Vector3(aim_world_point.x, target_y, aim_world_point.z) - fl_origin
 				if to_aim.length() > 0.25:
@@ -1010,25 +1244,31 @@ func sync_equipment_rigs(delta: float = 1.0, instant: bool = false) -> void:
 				else:
 					fl_dir = hand_fl_dir
 			else:
-				# Fora da mira (estilo Zomboid!), a lanterna ilumina PARA ONDE MIRIAM ESTA VIRADA, nunca para o mouse!
 				fl_dir = hand_fl_dir.slerp(body_fwd, 0.45).normalized()
 		flashlight_rig.global_position = fl_origin
 		if fl_dir.length() > 0.15 and absf(fl_dir.dot(Vector3.UP)) < 0.99:
 			var desired_fl := Transform3D().looking_at(fl_dir, Vector3.UP).basis
 			flashlight_rig.global_basis = desired_fl if instant else flashlight_rig.global_basis.slerp(desired_fl, blend)
 
-	if laser_rig:
-		var muzzle_pos := global_position + (model_root.basis * Vector3(-0.10, 0.92 if is_crouching else 1.28, 0.62))
-		var barrel_dir := (model_root.global_basis * Vector3(0.0, 0.0, 1.0)).normalized()
-		if pistol_muzzle and pistol_muzzle.is_inside_tree() and is_aiming and not is_dead:
-			muzzle_pos = pistol_muzzle.global_position
-			barrel_dir = pistol_node.global_basis.z.normalized()
-			barrel_dir.y = clampf(barrel_dir.y, -0.35, 0.35)
-			barrel_dir = barrel_dir.normalized()
-		laser_rig.global_position = muzzle_pos
-		if barrel_dir.length() > 0.15 and absf(barrel_dir.dot(Vector3.UP)) < 0.99:
-			var desired_lz := Transform3D().looking_at(barrel_dir, Vector3.UP).basis
-			laser_rig.global_basis = desired_lz if instant else laser_rig.global_basis.slerp(desired_lz, blend)
+	if aim_cone_rig:
+		var show_cone := is_aiming and _reload_timer <= 0.0 and not is_dead
+		aim_cone_rig.visible = show_cone
+		if show_cone:
+			var muzzle_pos := global_position + (model_root.basis * Vector3(-0.08, 0.86 if is_crouching else 1.24, 0.56))
+			if pistol_muzzle and pistol_muzzle.is_inside_tree():
+				muzzle_pos = pistol_muzzle.global_position
+			# Projeta o cone logo acima do piso (ou na altura da mira) acompanhando exatamente a direcao do cursor!
+			var aim_vec := Vector3(aim_world_point.x - muzzle_pos.x, 0.0, aim_world_point.z - muzzle_pos.z)
+			var cone_len := clampf(aim_vec.length(), 2.4, 7.2)
+			var dir_xz := aim_vec.normalized() if aim_vec.length() > 0.25 else (model_root.global_basis * Vector3(0.0, 0.0, 1.0)).normalized()
+			dir_xz.y = 0.0
+			if dir_xz.length() < 0.05:
+				dir_xz = Vector3(0.0, 0.0, 1.0)
+			dir_xz = dir_xz.normalized()
+			aim_cone_rig.global_position = Vector3(muzzle_pos.x, 0.08 if not is_crouching else 0.06, muzzle_pos.z)
+			var desired_cone := Transform3D().looking_at(dir_xz, Vector3.UP).basis
+			aim_cone_rig.global_basis = desired_cone if instant else aim_cone_rig.global_basis.slerp(desired_cone, clampf(18.0 * delta, 0.0, 1.0))
+			_rebuild_aim_cone_geometry(get_aim_half_angle_deg(), cone_len)
 
 
 func step_movement(delta: float, cam_basis: Basis) -> void:
@@ -1052,20 +1292,25 @@ func step_movement(delta: float, cam_basis: Basis) -> void:
 	if _reload_timer > 0.0:
 		_reload_timer -= delta
 		if _reload_timer <= 0.0:
-			ammo = MAG_SIZE
-			if laser_mesh:
-				laser_mesh.visible = is_aiming and not is_dead
+			var add_b := _pending_reload_bullets if _pending_reload_bullets > 0 else (MAG_SIZE - ammo)
+			ammo = mini(MAG_SIZE, ammo + add_b)
+			_pending_reload_bullets = 0
+			if aim_cone_rig:
+				aim_cone_rig.visible = is_aiming and not is_dead
 
 	_step_fx(delta)
 
-	# Se morta (3a mordida), termina suavemente a animacao Death_Fall no chao!
+	# ANIMACAO REAL DE MORTE DA MIRIAM (controle explicito de _death_anim_time — NUNCA reseta em pe!):
 	if is_dead:
 		velocity = velocity.move_toward(Vector3.ZERO, 8.0 * delta)
 		move_and_slide()
 		if anim_player and _death_fall_anim_name != "":
-			_play_native_anim(_death_fall_anim_name, 0.16)
-			anim_player.advance(delta)
-			_smooth_skeleton_pose(delta, 12.0)
+			var dlen := maxf(anim_player.get_animation(_death_fall_anim_name).length, 0.1)
+			_death_anim_time = minf(_death_anim_time + delta, dlen)
+			if anim_player.current_animation != _death_fall_anim_name:
+				anim_player.play(_death_fall_anim_name, 0.0)
+			anim_player.seek(_death_anim_time, true)
+			_smooth_skeleton_pose(delta, 14.0)
 		_update_blend_shapes(delta)
 		sync_equipment_rigs(delta, false)
 		return
@@ -1096,9 +1341,6 @@ func step_movement(delta: float, cam_basis: Basis) -> void:
 	velocity.y = 0.0
 	move_and_slide()
 
-	# ROTACAO ESTILO PROJECT ZOMBOID:
-	# - Mirando (RMB segurado ou Q): gira suavemente na direcao do mouse!
-	# - Explorando (sem mira): gira APENAS na direcao do WASD; quando para, FICA VIRADA onde foi deixada!
 	if is_aiming and _bite_stagger_timer <= 0.1:
 		var look_vec := aim_world_point - global_position
 		look_vec.y = 0.0
@@ -1110,13 +1352,27 @@ func step_movement(delta: float, cam_basis: Basis) -> void:
 			_facing_yaw = atan2(move_dir.x, move_dir.z)
 		model_root.rotation.y = lerp_angle(model_root.rotation.y, _facing_yaw, clampf(turn_speed * delta, 0.0, 1.0))
 
-	# Transicao suave de levantar/abaixar a arma (0 -> 1 em ~0.24s)
+	# Atualiza foco progressivo do cone de mira (fecha parada/agachada; abre ao andar, girar rapido ou atirar!)
+	var horiz_speed := Vector2(velocity.x, velocity.z).length()
+	if is_aiming and _reload_timer <= 0.0 and _bite_stagger_timer <= 0.0:
+		var yaw_delta := absf(angle_difference(_prev_aim_yaw, model_root.rotation.y))
+		_prev_aim_yaw = model_root.rotation.y
+		var turn_bloom := maxf(0.0, yaw_delta - 0.015) * 1.35
+		if horiz_speed > 0.25:
+			aim_focus = move_toward(aim_focus, FOCUS_MAX_MOVING, 1.15 * delta)
+		else:
+			var f_rate := FOCUS_RATE_CROUCH if is_crouching else FOCUS_RATE_STAND
+			aim_focus = minf(1.0, aim_focus + f_rate * delta)
+		aim_focus = maxf(0.0, aim_focus - turn_bloom)
+	else:
+		aim_focus = move_toward(aim_focus, 0.0, 3.0 * delta)
+		_prev_aim_yaw = model_root.rotation.y
+
 	var aim_target := 1.0 if (is_aiming and _reload_timer <= 0.0 and _bite_stagger_timer <= 0.0) else 0.0
 	_aim_blend = move_toward(_aim_blend, aim_target, 4.2 * delta)
 	if pistol_node:
 		pistol_node.visible = (is_aiming or _aim_blend > 0.12 or _reload_timer > 0.0) and not is_dead
 
-	var horiz_speed := Vector2(velocity.x, velocity.z).length()
 	_update_animation(delta, horiz_speed, sprinting)
 	_update_blend_shapes(delta)
 	sync_equipment_rigs(delta, false)
@@ -1126,7 +1382,6 @@ func _update_animation(delta: float, horiz_speed: float, sprinting: bool) -> voi
 	if not anim_player:
 		return
 
-	# Prioridade 1: Reacao a mordida do zumbi (Hit_Bite nativo do Blender!)
 	if _bite_stagger_timer > 0.0 and _hit_bite_anim_name != "":
 		_play_native_anim(_hit_bite_anim_name, 0.10)
 		anim_player.advance(delta)
@@ -1134,7 +1389,6 @@ func _update_animation(delta: float, horiz_speed: float, sprinting: bool) -> voi
 		current_anim_label = "Mordida! (%d/3)" % bites_taken
 		return
 
-	# Prioridade 2: Recarga nativa (Reload_Pistol do Blender!)
 	if _reload_timer > 0.0 and _reload_anim_name != "":
 		_play_native_anim(_reload_anim_name, 0.16)
 		anim_player.advance(delta)
@@ -1187,7 +1441,7 @@ func _update_animation(delta: float, horiz_speed: float, sprinting: bool) -> voi
 				_play_native_anim(_aim_idle_anim_name, 0.24)
 				anim_player.advance(delta)
 				smooth_rate = 11.0
-			current_anim_label = "Disparando!" if _recoil_kick > 0.2 else "Mira Tática (Harries)"
+			current_anim_label = "Disparando!" if _recoil_kick > 0.2 else ("FOCO CRÍTICO!" if aim_focus >= FOCUS_CRIT_THRESHOLD else "Focando Mira...")
 		else:
 			_play_native_anim(_idle_anim_name, 0.26)
 			anim_player.advance(delta)
@@ -1208,6 +1462,12 @@ func _check_step_sfx(p_min: float, p_max: float, vol_off: float) -> void:
 		_play_sfx(_sfx_step, p_min, p_max, vol_off)
 
 
+func get_head_world_y() -> float:
+	if skeleton and _head_idx >= 0:
+		return skeleton.to_global(skeleton.get_bone_global_pose(_head_idx).origin).y
+	return 1.5
+
+
 func get_diagnostics() -> Dictionary:
 	return {
 		"has_model": model_instance != null,
@@ -1219,6 +1479,7 @@ func get_diagnostics() -> Dictionary:
 		"has_anim_player": anim_player != null,
 		"animations": Array(anim_player.get_animation_list()) if anim_player else [],
 		"has_flashlight": flashlight_spot != null,
+		"has_aim_cone": aim_cone_rig != null,
 		"has_pistol": pistol_node != null,
 		"has_muzzle_flash": muzzle_flash_light != null,
 		"has_hand_flashlight": hand_flashlight_node != null,
