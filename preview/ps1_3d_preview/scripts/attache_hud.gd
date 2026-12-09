@@ -11,7 +11,7 @@ class_name AttacheHUD
 signal case_toggled(is_open: bool)
 signal item_used(item_id: String, heal_amount: int)
 signal weapon_equipped(weapon_id: String)
-signal loadout_changed(back_wid: String, belt_pistol_id: String, has_flashlight: bool)
+signal loadout_changed(back_wid: String, belt_pistol_id: String, has_flashlight: bool, belt_knife_id: String)
 signal play_ui_click(pitch: float)
 
 const CHEST_COLS: int = 6
@@ -45,6 +45,7 @@ const SLOT_LABELS: Dictionary = {
 	"back": "COSTAS · ARMA GRANDE",
 	"belt_pistol": "CINTO DIR. · ARMA CURTA",
 	"belt_flashlight": "CINTO ESQ. · LANTERNA",
+	"belt_knife": "BAINHA · FACA",
 	"pocket": "BOLSOS · ITENS",
 	"upgrade": "UPGRADE DE BOLSOS (+2)",
 }
@@ -60,6 +61,7 @@ var body_slots: Dictionary = {
 	"back": {},
 	"belt_pistol": {},
 	"belt_flashlight": {},
+	"belt_knife": {},
 }
 var pocket_slots: Array[Dictionary] = []
 var chest_slots: Array[Dictionary] = []
@@ -146,9 +148,11 @@ var preview_anim: AnimationPlayer
 var preview_back_meshes: Dictionary = {}
 var preview_belt_pistol_node: Node3D
 var preview_belt_fl_node: Node3D
+var preview_belt_knife_node: Node3D
 var marker_back: Marker3D
 var marker_belt_pistol: Marker3D
 var marker_belt_fl: Marker3D
+var marker_belt_knife: Marker3D
 var body_overlay: Body3DOverlay
 var turntable_yaw: float = 0.18
 var turntable_target_yaw: float = 0.18
@@ -509,6 +513,7 @@ class Body3DOverlay extends Control:
 			{"key": "back",            "short": "COSTAS",     "sub": "Arma Grande", "box": Vector2(114, 48)},
 			{"key": "belt_pistol",     "short": "CINTO DIR.", "sub": "Arma Curta",  "box": Vector2(104, 44)},
 			{"key": "belt_flashlight", "short": "CINTO ESQ.", "sub": "Lanterna",    "box": Vector2(104, 44)},
+			{"key": "belt_knife",      "short": "BAINHA",     "sub": "Faca Tática", "box": Vector2(104, 44)},
 		]
 
 		var need_turn_hint := ""
@@ -532,6 +537,8 @@ class Body3DOverlay extends Control:
 				side_off = Vector2(-96.0, 4.0) if anchor_pt.x < size.x * 0.52 else Vector2(96.0, 4.0)
 			elif sk == "belt_flashlight":
 				side_off = Vector2(96.0, 4.0) if anchor_pt.x >= size.x * 0.48 else Vector2(-96.0, 4.0)
+			elif sk == "belt_knife":
+				side_off = Vector2(98.0, -70.0) if facing > 0.05 else Vector2(98.0, -72.0)
 
 			var box_center := Vector2(
 				clampf(anchor_pt.x + side_off.x, bsz.x * 0.5 + 8.0, size.x - bsz.x * 0.5 - 8.0),
@@ -546,7 +553,7 @@ class Body3DOverlay extends Control:
 
 			# Se o jogador puxou um item para um slot virado de costas, mostra aviso diegetico para girar!
 			if is_target and facing <= 0.12:
-				need_turn_hint = "↻ VIRE MIRIAM PARA AS COSTAS (Botão Dir. ou passe sobre [COSTAS])" if sk == "back" else "↻ GIRE MIRIAM PARA ENCAIXAR NO CINTO (Botão Dir. ou [FRENTE])"
+				need_turn_hint = "↻ VIRE MIRIAM PARA AS COSTAS (Botão Dir. ou passe sobre [COSTAS])" if (sk == "back" or sk == "belt_knife") else "↻ GIRE MIRIAM PARA ENCAIXAR NO CINTO (Botão Dir. ou [FRENTE])"
 
 			# Alvo 3D pulsante DIRETAMENTE sobre o ponto do corpo quando arrasta o item correspondente!
 			if is_target:
@@ -687,8 +694,8 @@ func _make_item_catalog() -> Dictionary:
 		},
 		"combat_knife": {
 			"id": "combat_knife", "icon_key": "combat_knife", "name": "Faca de Combate", "short": "Faca",
-			"desc": "Lâmina reserva de sobrevivência para emergências sem munição. Vai nos Bolsos.",
-			"category": "gear", "slot_type": "pocket", "qty": 0, "can_discard": false,
+			"desc": "Lâmina tática silenciosa (tecla 3 para sacar ou V para golpe rápido / contra-ataque). Encaixa na bainha do cinto.",
+			"category": "weapon", "slot_type": "belt_knife", "qty": 0, "can_discard": false,
 		},
 		"warehouse_key": {
 			"id": "warehouse_key", "icon_key": "warehouse_key", "name": "Chave do Setor B", "short": "Chave",
@@ -714,6 +721,7 @@ func reset_case_defaults() -> void:
 		"back": (cat["shotgun"] as Dictionary).duplicate(true),
 		"belt_pistol": (cat["glock"] as Dictionary).duplicate(true),
 		"belt_flashlight": (cat["flashlight"] as Dictionary).duplicate(true),
+		"belt_knife": (cat["combat_knife"] as Dictionary).duplicate(true),
 	}
 
 	pocket_slots.clear()
@@ -730,8 +738,7 @@ func reset_case_defaults() -> void:
 	chest_slots[0] = (cat["rifle"] as Dictionary).duplicate(true)
 	chest_slots[1] = (cat["ammo_rifle"] as Dictionary).duplicate(true)
 	chest_slots[2] = (cat["pouch_upgrade"] as Dictionary).duplicate(true)
-	chest_slots[3] = (cat["combat_knife"] as Dictionary).duplicate(true)
-	chest_slots[4] = (cat["warehouse_key"] as Dictionary).duplicate(true)
+	chest_slots[3] = (cat["warehouse_key"] as Dictionary).duplicate(true)
 
 	_emit_loadout_sync()
 	_refresh_all_views()
@@ -745,13 +752,17 @@ func get_belt_pistol_id() -> String:
 	return String((body_slots.get("belt_pistol", {}) as Dictionary).get("id", ""))
 
 
+func get_belt_knife_id() -> String:
+	return String((body_slots.get("belt_knife", {}) as Dictionary).get("id", ""))
+
+
 func has_belt_flashlight() -> bool:
 	return not (body_slots.get("belt_flashlight", {}) as Dictionary).is_empty()
 
 
 func _emit_loadout_sync() -> void:
 	_sync_preview_3d_holsters()
-	loadout_changed.emit(get_back_weapon_id(), get_belt_pistol_id(), has_belt_flashlight())
+	loadout_changed.emit(get_back_weapon_id(), get_belt_pistol_id(), has_belt_flashlight(), get_belt_knife_id())
 
 
 func set_equipped_weapon_visual(weapon_id: String) -> void:
@@ -761,7 +772,7 @@ func set_equipped_weapon_visual(weapon_id: String) -> void:
 
 
 func get_slot_item(zone: String, idx: int) -> Dictionary:
-	if zone in ["back", "belt_pistol", "belt_flashlight"]:
+	if zone in ["back", "belt_pistol", "belt_flashlight", "belt_knife"]:
 		return body_slots.get(zone, {}) as Dictionary
 	if zone == "pocket" and idx >= 0 and idx < pocket_slots.size():
 		return pocket_slots[idx]
@@ -771,7 +782,7 @@ func get_slot_item(zone: String, idx: int) -> Dictionary:
 
 
 func _set_slot_item(zone: String, idx: int, it: Dictionary) -> void:
-	if zone in ["back", "belt_pistol", "belt_flashlight"]:
+	if zone in ["back", "belt_pistol", "belt_flashlight", "belt_knife"]:
 		body_slots[zone] = it
 	elif zone == "pocket" and idx >= 0 and idx < pocket_slots.size():
 		pocket_slots[idx] = it
@@ -780,7 +791,7 @@ func _set_slot_item(zone: String, idx: int, it: Dictionary) -> void:
 
 
 func _find_item_location(item_id: String) -> Dictionary:
-	for sk in ["back", "belt_pistol", "belt_flashlight"]:
+	for sk in ["back", "belt_pistol", "belt_flashlight", "belt_knife"]:
 		var bi: Dictionary = body_slots.get(sk, {})
 		if String(bi.get("id", "")) == item_id:
 			return {"zone": sk, "idx": -1, "item": bi}
@@ -893,7 +904,7 @@ func use_item_by_id(item_id: String) -> bool:
 		return true
 
 	if cat == "weapon":
-		if zone in ["back", "belt_pistol"]:
+		if zone in ["back", "belt_pistol", "belt_knife"]:
 			weapon_equipped.emit(item_id)
 			play_ui_click.emit(1.06)
 			_refresh_all_views()
@@ -927,7 +938,7 @@ func move_item_between(src_zone: String, src_idx: int, dst_zone: String, dst_idx
 		return false
 
 	# Validacao realista de onde cada item encaixa!
-	if dst_zone in ["back", "belt_pistol", "belt_flashlight"]:
+	if dst_zone in ["back", "belt_pistol", "belt_flashlight", "belt_knife"]:
 		if st != dst_zone:
 			var want_lbl := String(SLOT_LABELS.get(st, "outro espaço"))
 			show_notice("%s não encaixa aqui — coloque em: %s!" % [String(src_item.get("short", "")), want_lbl], 2.2, true)
@@ -949,7 +960,7 @@ func move_item_between(src_zone: String, src_idx: int, dst_zone: String, dst_idx
 	# Se destino esta ocupado, verifica se o item que vai voltar para src_zone cabe la!
 	if not dst_item.is_empty():
 		var dst_st := String(dst_item.get("slot_type", "pocket"))
-		if src_zone in ["back", "belt_pistol", "belt_flashlight"] and dst_st != src_zone:
+		if src_zone in ["back", "belt_pistol", "belt_flashlight", "belt_knife"] and dst_st != src_zone:
 			# Se nao cabe de volta no slot corporal de origem, tenta guardar o destino no Bau (se aberto)
 			if chest_open:
 				var free_c := _find_first_empty_slot("chest")
@@ -980,10 +991,12 @@ func move_item_between(src_zone: String, src_idx: int, dst_zone: String, dst_idx
 		show_notice("%s encaixada no Cinto Direito!" % String(src_item.get("name", "")), 1.8, true)
 	elif dst_zone == "belt_flashlight":
 		show_notice("Lanterna presa no Cinto Esquerdo!", 1.8, true)
+	elif dst_zone == "belt_knife":
+		show_notice("Faca de Combate encaixada na Bainha!", 1.8, true)
 	elif dst_zone == "chest":
 		show_notice("%s guardada no Baú." % String(src_item.get("short", "")), 1.5, true)
 
-	if src_zone in ["back", "belt_pistol", "belt_flashlight"] or dst_zone in ["back", "belt_pistol", "belt_flashlight"]:
+	if src_zone in ["back", "belt_pistol", "belt_flashlight", "belt_knife"] or dst_zone in ["back", "belt_pistol", "belt_flashlight", "belt_knife"]:
 		_emit_loadout_sync()
 	_refresh_all_views()
 	return true
@@ -1053,9 +1066,9 @@ func _on_slot_double_click(zone: String, idx: int) -> void:
 	var id := String(it.get("id", ""))
 	var st := String(it.get("slot_type", "pocket"))
 	if zone == "chest" and chest_open:
-		if st in ["back", "belt_pistol", "belt_flashlight"]:
-			# Se for arma grande, gira Miriam suavemente para mostrar encaixe nas costas!
-			if st == "back":
+		if st in ["back", "belt_pistol", "belt_flashlight", "belt_knife"]:
+			# Se for arma grande ou bainha traseira, gira Miriam suavemente para mostrar encaixe!
+			if st == "back" or st == "belt_knife":
 				spin_miriam_to(PI)
 			move_item_between("chest", idx, st, -1)
 			return
@@ -1091,7 +1104,7 @@ func _on_body_slot_double_click(slot_key: String) -> void:
 	if it.is_empty():
 		return
 	var wid := String(it.get("id", ""))
-	if slot_key in ["back", "belt_pistol"] and wid != "":
+	if slot_key in ["back", "belt_pistol", "belt_knife"] and wid != "":
 		weapon_equipped.emit(wid)
 		play_ui_click.emit(1.06)
 		_refresh_all_views()
@@ -1140,14 +1153,14 @@ func _resolve_global_drop(global_mouse: Vector2) -> void:
 			return
 		# Se soltou no corpo 3D fora de um box exato mas o slot valido esta visivel, encaixa suavemente!
 		var dst_st := String(drag_item.get("slot_type", ""))
-		if dst_st in ["back", "belt_pistol", "belt_flashlight"]:
+		if dst_st in ["back", "belt_pistol", "belt_flashlight", "belt_knife"]:
 			var fac := float(body_overlay.slot_facing.get(dst_st, 0.0))
 			if fac > 0.05:
 				try_drop_on_body_slot(dst_st)
 				return
 			else:
 				show_notice("Vire Miriam para o lado certo antes de encaixar! (Botão Dir. ou clique em COSTAS)", 2.2, true)
-				spin_miriam_to(PI if dst_st == "back" else 0.18)
+				spin_miriam_to(PI if (dst_st == "back" or dst_st == "belt_knife") else 0.18)
 				cancel_drag()
 				return
 
@@ -1271,7 +1284,7 @@ func _update_panel_drop_highlights() -> void:
 				rsb.border_color = Color("#4a5568")
 
 	if btn_turn_back:
-		if dragging and drag_st == "back" and absf(angle_difference(turntable_yaw, PI)) > 0.85:
+		if dragging and (drag_st == "back" or drag_st == "belt_knife") and absf(angle_difference(turntable_yaw, PI)) > 0.85:
 			_style_button(btn_turn_back, Color("#4a3610"), Color("#634918"), Color("#fde047"), Color("#fef3c7"))
 		else:
 			_style_button(btn_turn_back, Color("#151c27"), Color("#222e40"), Color("#4b5a70"), Color("#e2e8f0"))
@@ -1284,6 +1297,7 @@ func get_projected_body_anchors(overlay_sz: Vector2) -> Dictionary:
 			"back": {"pos": Vector2(overlay_sz.x * 0.50, overlay_sz.y * 0.36), "facing": 1.0},
 			"belt_pistol": {"pos": Vector2(overlay_sz.x * 0.38, overlay_sz.y * 0.56), "facing": 1.0},
 			"belt_flashlight": {"pos": Vector2(overlay_sz.x * 0.62, overlay_sz.y * 0.56), "facing": 1.0},
+			"belt_knife": {"pos": Vector2(overlay_sz.x * 0.56, overlay_sz.y * 0.54), "facing": 1.0},
 		}
 	var cam_dir := (preview_cam.global_position - turntable_root.global_position).normalized()
 	var vp_sz := Vector2(maxf(1.0, float(preview_vp.size.x)), maxf(1.0, float(preview_vp.size.y)))
@@ -1291,6 +1305,7 @@ func get_projected_body_anchors(overlay_sz: Vector2) -> Dictionary:
 		["back", marker_back, Vector3(0.0, 0.0, -1.0)],
 		["belt_pistol", marker_belt_pistol, Vector3(-0.78, 0.0, 0.62).normalized()],
 		["belt_flashlight", marker_belt_fl, Vector3(0.78, 0.0, 0.62).normalized()],
+		["belt_knife", marker_belt_knife, Vector3(0.10, 0.0, -0.99).normalized()],
 	]
 	for p in pairs:
 		var k: String = String(p[0])
@@ -1395,7 +1410,7 @@ func _build_ui() -> void:
 	hvb.add_child(lbl_help_mode)
 
 	var hbody := Label.new()
-	hbody.text = "WASD: Andar | Shift: Correr | Ctrl/C: Agachar | 1: Arma do Cinto | 2: Arma das Costas\nDir./Q: Focar Cone | Esq.: Atirar | R: Recarregar | E: Baú de Suprimentos / Afastar Zumbi\nTAB/I: Inventário 3D (gire Miriam e arraste itens!) | F: Lanterna | B: Testar Agarrão | T: Reiniciar"
+	hbody.text = "WASD: Andar | Shift: Correr | Ctrl/C: Agachar | 1: Pistola (Cinto) | 2: Arma Grande (Costas) | 3: Faca\nDir./Q: Focar Cone | Esq.: Atirar / Cortar | V: Golpe Rápido de Faca (ou Contra-Ataque!) | R: Recarregar\nE: Baú de Suprimentos / Afastar Zumbi | TAB/I: Inventário 3D | F: Lanterna | F4: Close-up | B: Agarrão | T: Reiniciar"
 	hbody.add_theme_font_size_override("font_size", 10)
 	hbody.add_theme_color_override("font_color", Color("#cbd5e1"))
 	hbody.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -2034,6 +2049,10 @@ func _setup_miriam_3d_turntable(parent_ctrl: Control) -> void:
 	marker_belt_fl.position = Vector3(0.15, 0.88, 0.03)
 	turntable_root.add_child(marker_belt_fl)
 
+	marker_belt_knife = Marker3D.new()
+	marker_belt_knife.position = Vector3(0.02, 0.90, -0.15)
+	turntable_root.add_child(marker_belt_knife)
+
 	preview_cam = Camera3D.new()
 	preview_cam.fov = 30.0
 	preview_cam.position = Vector3(0.0, 1.00, 3.42)
@@ -2128,6 +2147,29 @@ func _attach_preview_3d_holsters(skel: Skeleton3D) -> void:
 		flm.rotation_degrees = Vector3(90.0, 0.0, 0.0)
 		preview_belt_fl_node.add_child(flm)
 
+		preview_belt_knife_node = Node3D.new()
+		var k_fwd := Vector3(0.96, -0.26, -0.08).normalized()
+		var k_side := Vector3(0.0, 0.0, -1.0)
+		var k_up := k_fwd.cross(k_side).normalized()
+		preview_belt_knife_node.position = Vector3(-0.045, 0.025, -0.142) * inv_s
+		preview_belt_knife_node.basis = Basis(k_side, k_up, k_fwd).orthonormalized().scaled(Vector3.ONE * inv_s)
+		ha.add_child(preview_belt_knife_node)
+
+		var sh_m := MeshInstance3D.new()
+		var sbm := BoxMesh.new()
+		sbm.size = Vector3(0.026, 0.048, 0.178)
+		sh_m.mesh = sbm
+		sh_m.material_override = leather_mat
+		sh_m.position = Vector3(0.0, -0.004, 0.155)
+		preview_belt_knife_node.add_child(sh_m)
+
+		if ResourceLoader.exists("res://assets/models/weapons/knife.glb"):
+			var ks: PackedScene = load("res://assets/models/weapons/knife.glb")
+			if ks:
+				var ki := ks.instantiate() as Node3D
+				_apply_nearest_recursive(ki)
+				preview_belt_knife_node.add_child(ki)
+
 
 func _sync_preview_3d_holsters() -> void:
 	var back_id := get_back_weapon_id()
@@ -2139,6 +2181,8 @@ func _sync_preview_3d_holsters() -> void:
 		preview_belt_pistol_node.visible = (get_belt_pistol_id() == "glock")
 	if preview_belt_fl_node:
 		preview_belt_fl_node.visible = has_belt_flashlight()
+	if preview_belt_knife_node:
+		preview_belt_knife_node.visible = (get_belt_knife_id() == "combat_knife")
 
 
 func _apply_nearest_recursive(node: Node) -> void:
@@ -2177,8 +2221,8 @@ func _on_btn_primary_pressed() -> void:
 	var it: Dictionary = loc["item"]
 	var st := String(it.get("slot_type", "pocket"))
 	if zone == "chest" and chest_open:
-		if st in ["back", "belt_pistol", "belt_flashlight"]:
-			if st == "back":
+		if st in ["back", "belt_pistol", "belt_flashlight", "belt_knife"]:
+			if st == "back" or st == "belt_knife":
 				spin_miriam_to(PI)
 			move_item_between("chest", idx, st, -1)
 			return
@@ -2283,6 +2327,8 @@ func _refresh_inspector() -> void:
 			btn_primary.text = "COLOCAR NO CINTO DIR."
 		elif st == "belt_flashlight":
 			btn_primary.text = "COLOCAR NO CINTO ESQ."
+		elif st == "belt_knife":
+			btn_primary.text = "COLOCAR NA BAINHA"
 		else:
 			btn_primary.text = "MOVER PARA OS BOLSOS"
 		btn_primary.disabled = false
@@ -2558,10 +2604,17 @@ func sync_hud_state(
 		lbl_help_mode.text = "LIMIAR 2 • %s (%s) [H: ocultar]" % [_mode_label, _pose_label]
 
 	if lbl_ammo_big:
-		lbl_ammo_big.text = "--" if weapon_id == "" else ("%02d" % _mag_ammo)
-		lbl_ammo_big.add_theme_color_override("font_color", Color("#f87171") if _mag_ammo == 0 else Color("#f1f5f9"))
+		if weapon_id == "combat_knife":
+			lbl_ammo_big.text = "∞"
+			lbl_ammo_big.add_theme_color_override("font_color", Color("#cbd5e1"))
+		else:
+			lbl_ammo_big.text = "--" if weapon_id == "" else ("%02d" % _mag_ammo)
+			lbl_ammo_big.add_theme_color_override("font_color", Color("#f87171") if _mag_ammo == 0 else Color("#f1f5f9"))
 	if lbl_ammo_reserve:
-		lbl_ammo_reserve.text = "" if weapon_id == "" else ("/ %d" % get_reserve_ammo(_weapon_ammo_prefix))
+		if weapon_id == "combat_knife":
+			lbl_ammo_reserve.text = "LÂMINA"
+		else:
+			lbl_ammo_reserve.text = "" if weapon_id == "" else ("/ %d" % get_reserve_ammo(_weapon_ammo_prefix))
 
 	if focus_bar_wrap and focus_bar_fill:
 		var show_focus := _is_aiming and (not _is_dead) and (not _is_grabbed)
@@ -2606,9 +2659,10 @@ func run_inventory_self_check() -> Dictionary:
 	var blocks_wrong_slot := not move_item_between("chest", 0, "belt_pistol", -1)
 	# 4. Upgrade de espaco: instalar Pochete Tatica expande bolsos de 6 -> 8!
 	var upgrade_ok := use_item_by_id("pouch_upgrade") and (pocket_capacity == 8)
-	# 5. Girar Miriam 3D para as Costas (PI) e conferir SubViewport 3D + marcadores
+	# 5. Girar Miriam 3D para as Costas (PI) e conferir SubViewport 3D + 4 marcadores (incluindo Bainha da Faca!)
 	spin_miriam_to(PI)
-	var has_3d_preview := (preview_vp != null) and (turntable_root != null) and (marker_back != null) and (marker_belt_pistol != null) and (marker_belt_fl != null)
+	var sheath_move_ok := (get_belt_knife_id() == "combat_knife") and move_item_between("belt_knife", -1, "chest", 15) and (get_belt_knife_id() == "") and move_item_between("chest", 15, "belt_knife", -1) and (get_belt_knife_id() == "combat_knife")
+	var has_3d_preview := (preview_vp != null) and (turntable_root != null) and (marker_back != null) and (marker_belt_pistol != null) and (marker_belt_fl != null) and (marker_belt_knife != null)
 
 	var portraits_ok := portrait_textures.size() == 4
 	var icons_ok := item_icon_textures.size() == 11
@@ -2626,7 +2680,8 @@ func run_inventory_self_check() -> Dictionary:
 		"swap_back_weapon_ok": swapped_back,
 		"blocks_wrong_slot_ok": blocks_wrong_slot,
 		"upgrade_pockets_ok": upgrade_ok,
+		"knife_sheath_slot_ok": sheath_move_ok,
 		"miriam_3d_turntable_ok": has_3d_preview,
 		"hud_clean_ok": hud_clean_ok,
-		"all_ok": ammo_ok and swapped_back and blocks_wrong_slot and upgrade_ok and has_3d_preview and portraits_ok and icons_ok and hud_clean_ok,
+		"all_ok": ammo_ok and swapped_back and blocks_wrong_slot and upgrade_ok and sheath_move_ok and has_3d_preview and portraits_ok and icons_ok and hud_clean_ok,
 	}

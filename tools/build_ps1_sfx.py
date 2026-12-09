@@ -124,6 +124,40 @@ def make_miriam_hurt(rng: np.random.Generator) -> np.ndarray:
     return sig * 0.72
 
 
+def make_knife_slash(rng: np.random.Generator) -> np.ndarray:
+    """Corte rapido no ar + zunido metalico sutil da lamina (silencioso para furtividade)."""
+    dur = 0.20
+    t = np.linspace(0.0, dur, int(SR * dur), endpoint=False)
+    noise = rng.standard_normal(len(t))
+    # Envoltorio rapido de corte (pico em t=0.055s)
+    env = np.exp(-((t - 0.055) / 0.042) ** 2) * np.exp(-t * 4.5)
+    # Filtro passa-alta simples (derivada) + corpo medio para dar som de vento cortado
+    diff = np.diff(noise, prepend=0.0)
+    k = np.exp(-np.linspace(0, 3.0, 7))
+    k /= k.sum()
+    whoosh = np.convolve(diff, k, mode="same") * env * 0.90
+    # Brilho metalico discreto da lamina sacada
+    ring = np.sin(2.0 * np.pi * (2450.0 - 950.0 * t) * t) * np.exp(-t * 28.0) * 0.22
+    sig = whoosh + ring
+    sig /= max(np.max(np.abs(sig)), 1e-4)
+    return sig * 0.62
+
+
+def make_knife_hit(rng: np.random.Generator) -> np.ndarray:
+    """Impacto organico seco da faca acertando o zumbi (sem estalo alto de tiro)."""
+    dur = 0.22
+    t = np.linspace(0.0, dur, int(SR * dur), endpoint=False)
+    noise = rng.standard_normal(len(t))
+    k = np.exp(-np.linspace(0, 3.5, 13))
+    k /= k.sum()
+    thud = np.convolve(noise, k, mode="same") * np.exp(-t * 26.0) * 0.85
+    slice_hi = np.diff(noise, prepend=0.0) * np.exp(-t * 48.0) * 0.55
+    low_punch = np.sin(2.0 * np.pi * (140.0 * np.exp(-t * 16.0) + 52.0) * t) * np.exp(-t * 30.0) * 0.65
+    sig = thud + slice_hi + low_punch
+    sig /= max(np.max(np.abs(sig)), 1e-4)
+    return sig * 0.78
+
+
 def main() -> None:
     repo = Path(__file__).resolve().parent.parent
     out_dir = repo / "preview/ps1_3d_preview/assets/sfx"
@@ -134,7 +168,9 @@ def main() -> None:
     write_wav(out_dir / "reload_click.wav", make_reload_click(rng))
     write_wav(out_dir / "zombie_bite.wav", make_zombie_bite(rng))
     write_wav(out_dir / "miriam_hurt.wav", make_miriam_hurt(rng))
-    print(f"[build_ps1_sfx] 6 WAVs gerados em {out_dir}")
+    write_wav(out_dir / "knife_slash.wav", make_knife_slash(rng))
+    write_wav(out_dir / "knife_hit.wav", make_knife_hit(rng))
+    print(f"[build_ps1_sfx] 8 WAVs gerados em {out_dir}")
 
 
 if __name__ == "__main__":

@@ -313,11 +313,11 @@ func _build_props() -> void:
 	var pillar_mat := _make_ps1_mat("res://assets/textures/pillar_concrete.png", "res://assets/textures/pillar_concrete_n.png", Vector3.ONE, 0.92)
 	var card_mat := _make_ps1_mat("res://assets/textures/cardboard_box.png", "", Vector3.ONE, 0.94)
 
-	# Pilha de caixotes a esquerda (NW/SW)
-	_add_box(props, "CrateBaseL", Vector3(0.95, 0.95, 0.95), Vector3(-3.65, 0.475, -0.85), crate_mat, 6.0)
-	_add_box(props, "CrateTopL", Vector3(0.76, 0.76, 0.76), Vector3(-3.72, 1.33, -0.92), crate_mat, -12.0)
-	_add_box(props, "CrateSideL", Vector3(0.88, 0.88, 0.88), Vector3(-3.85, 0.44, 0.25), crate_mat, -4.0)
-	_add_box(props, "CrateFrontL", Vector3(0.85, 0.85, 0.85), Vector3(-3.1, 0.425, 2.75), crate_mat, 14.0)
+	# Pilha de caixotes a esquerda (NW/SW — caixotes industriais de cobertura solida 1.08-1.14m!)
+	_add_box(props, "CrateBaseL", Vector3(0.98, 1.14, 0.98), Vector3(-3.65, 0.57, -0.85), crate_mat, 6.0)
+	_add_box(props, "CrateTopL", Vector3(0.78, 0.78, 0.78), Vector3(-3.72, 1.53, -0.92), crate_mat, -12.0)
+	_add_box(props, "CrateSideL", Vector3(0.92, 1.08, 0.92), Vector3(-3.85, 0.54, 0.25), crate_mat, -4.0)
+	_add_box(props, "CrateFrontL", Vector3(0.90, 1.06, 0.90), Vector3(-3.1, 0.53, 2.75), crate_mat, 14.0)
 
 	# Tambores de oleo (em pe + tombado perto da janela)
 	_add_cylinder(props, "BarrelUpright", 0.34, 0.96, Vector3(-2.6, 0.48, -2.65), barrel_mat)
@@ -343,7 +343,7 @@ func _build_props() -> void:
 		[Vector3(1.48, 2.32, 1.68), 0.40],
 	]:
 		_add_cylinder(props, "Rebar", 0.024, r_off[1], r_off[0], rebar_mat, Vector3(randf_range(-4, 4), 0, randf_range(-4, 4)), false)
-	_add_box(props, "CratePillar", Vector3(0.84, 0.84, 0.84), Vector3(0.32, 0.42, 2.15), crate_mat, 8.0)
+	_add_box(props, "CratePillar", Vector3(0.88, 1.06, 0.88), Vector3(0.32, 0.53, 2.15), crate_mat, 8.0)
 
 	# Bancada industrial com documentos e luminaria ambar perto da porta NE
 	var bench := Node3D.new()
@@ -393,8 +393,8 @@ func _build_supply_chest(parent: Node3D, pos: Vector3, rot_y_deg: float, metal_m
 	brass_mat.emission = Color(0.75, 0.52, 0.16)
 	brass_mat.emission_energy_multiplier = 0.55
 
-	# Caixa principal metalica com colisao real
-	_add_box(supply_chest_node, "ChestBody", Vector3(0.96, 0.46, 0.54), Vector3(0.0, 0.23, 0.0), body_mat, 0.0, true, true)
+	# Caixa principal metalica com colisao real (cobrindo tambem a tampa para bloquear tiros agachados!)
+	_add_box(supply_chest_node, "ChestBody", Vector3(0.98, 0.56, 0.56), Vector3(0.0, 0.28, 0.0), body_mat, 0.0, true, true)
 	# Tampa chanfrada superior
 	_add_box(supply_chest_node, "ChestLid", Vector3(1.00, 0.11, 0.58), Vector3(0.0, 0.515, 0.0), metal_mat, 0.0, false, true)
 	# Travas e faixas de reforco metalicas + fecho frontal de latao ambar

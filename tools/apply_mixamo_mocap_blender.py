@@ -1118,6 +1118,94 @@ def main() -> None:
     new_actions["Reload_Pistol"] = bake_pose_list("Reload_Pistol", baked_rl, 22, dz_p, False)
     print("  [COMBAT] Shoot_Recoil, LongGun_Recoil e Reload_Pistol alinhados (0 deg snap)")
 
+    # 3b. Animacoes dedicadas de FACA DE COMBATE (Knife_Idle, Knife_Slash_1 direita->esquerda, Knife_Slash_2 reverso)
+    fr_ki, dz_ki = base_frames_for_combat["Aim_Idle"]
+
+    def pose_knife_stance(rh_off: Vector, blade_fwd: Vector, blade_up: Vector, torso_yaw_deg: float, lean_deg: float, lh_shift: Vector = Vector((0.0, 0.0, 0.0))) -> None:
+        apply_base_frame(fr_ki)
+        feminize_posture(target_lean_deg=lean_deg, narrow_legs_deg=3.5, is_crouch=False)
+        guide_torso_yaw(torso_yaw_deg, 0.90, 0.92)
+        set_q("mixamorig:RightShoulder", 0.0, 8.0, 4.0)
+        set_q("mixamorig:LeftShoulder", -2.0, 12.0, 4.0)
+        bpy.context.view_layer.update()
+        sh_r = arm_obj.matrix_world @ pb["mixamorig:RightArm"].head
+        sh_l = arm_obj.matrix_world @ pb["mixamorig:LeftArm"].head
+        target_rh = sh_r + rh_off
+        solve_two_bone_ik_arm("Right", target_rh, Vector((-0.72, 0.28, -0.63)), Vector((0.0, 0.0, 1.0)), None)
+        align_right_hand_for_gun(blade_fwd.normalized(), blade_up.normalized())
+        target_lh = Vector((sh_l.x + 0.03, sh_l.y - 0.25, sh_l.z - 0.23)) + lh_shift
+        des_beam = Vector((0.0, -0.96, -0.26)).normalized()
+        knuckles_k = Vector((-0.26, 0.0, -0.96)).normalized()
+        solve_two_bone_ik_arm("Left", target_lh, Vector((0.72, 0.34, -0.60)), fl_back_in_lf, knuckles_k)
+        align_left_hand_flashlight_side_grip(des_beam, knuckles_k, follow_forearm=True)
+        bpy.context.view_layer.update()
+
+    # Knife_Idle (loop respiracao alerta com faca pronta na mao direita afastada do peito + lanterna reta na esquerda!)
+    baked_ki = []
+    for k_i in range(13):
+        ph = (k_i / 12.0) * math.tau
+        br = math.sin(ph)
+        pose_knife_stance(
+            Vector((-0.03, -0.34, -0.17 + 0.008 * br)),
+            Vector((0.08, -0.94, 0.32 + 0.03 * br)),
+            Vector((0.0, 0.32, 0.95)),
+            torso_yaw_deg=-10.0 + 1.5 * br,
+            lean_deg=5.0 + 0.6 * br,
+            lh_shift=Vector((0.0, 0.0, 0.006 * br)),
+        )
+        baked_ki.append({
+            "hips_loc": pb["mixamorig:Hips"].location.copy(),
+            **{bn: pb[bn].rotation_quaternion.copy() for bn in KEY_BONES},
+        })
+    new_actions["Knife_Idle"] = bake_pose_list("Knife_Idle", baked_ki, 24, dz_ki, True)
+
+    # Knife_Slash_1: corte diagonal rapido direita -> esquerda com giro real de tronco!
+    slash1_keys = [
+        # (rh_off, blade_fwd, blade_up, torso_yaw, lean, lh_shift)
+        (Vector((-0.03, -0.34, -0.17)), Vector((0.08, -0.94, 0.32)),  Vector((0.0, 0.32, 0.95)), -10.0, 5.0,  Vector((0.0, 0.0, 0.0))),
+        (Vector((-0.11, -0.24, -0.05)), Vector((-0.25, -0.86, 0.44)), Vector((0.0, 0.40, 0.91)), -16.0, 4.0,  Vector((0.03, 0.04, -0.02))),
+        (Vector((-0.17, -0.19,  0.02)), Vector((-0.50, -0.78, 0.38)), Vector((0.0, 0.36, 0.93)), -20.0, 3.5,  Vector((0.05, 0.06, -0.03))),
+        (Vector((-0.06, -0.34,  0.00)), Vector((-0.18, -0.96, 0.18)), Vector((0.18, 0.18, 0.96)), -6.0, 8.0,  Vector((0.02, 0.04, -0.04))),
+        (Vector((0.09, -0.43, -0.04)),  Vector((0.26, -0.95, -0.08)), Vector((0.35, 0.05, 0.93)),  8.0, 10.5, Vector((-0.02, 0.06, -0.05))),
+        (Vector((0.24, -0.38, -0.10)),  Vector((0.64, -0.74, -0.18)), Vector((0.40, -0.05, 0.91)), 18.0, 10.0, Vector((-0.04, 0.08, -0.05))),
+        (Vector((0.32, -0.30, -0.15)),  Vector((0.78, -0.58, -0.22)), Vector((0.35, -0.08, 0.93)), 22.0, 8.5,  Vector((-0.04, 0.08, -0.04))),
+        (Vector((0.22, -0.31, -0.16)),  Vector((0.54, -0.80, -0.04)), Vector((0.20, 0.08, 0.97)), 14.0, 7.0,  Vector((-0.02, 0.05, -0.03))),
+        (Vector((0.12, -0.33, -0.16)),  Vector((0.34, -0.90, 0.16)),  Vector((0.08, 0.22, 0.97)),  2.0, 6.0,  Vector((-0.01, 0.02, -0.01))),
+        (Vector((0.03, -0.34, -0.17)),  Vector((0.18, -0.93, 0.28)),  Vector((0.02, 0.30, 0.95)), -6.0, 5.4,  Vector((0.0, 0.01, 0.0))),
+        (Vector((-0.03, -0.34, -0.17)), Vector((0.08, -0.94, 0.32)),  Vector((0.0, 0.32, 0.95)), -10.0, 5.0,  Vector((0.0, 0.0, 0.0))),
+    ]
+    baked_ks1 = []
+    for rh_o, bf, bu, ty, ln, lh_s in slash1_keys:
+        pose_knife_stance(rh_o, bf, bu, ty, ln, lh_s)
+        baked_ks1.append({
+            "hips_loc": pb["mixamorig:Hips"].location.copy(),
+            **{bn: pb[bn].rotation_quaternion.copy() for bn in KEY_BONES},
+        })
+    new_actions["Knife_Slash_1"] = bake_pose_list("Knife_Slash_1", baked_ks1, 13, dz_ki, False)
+
+    # Knife_Slash_2: corte reverso rapido esquerda -> direita (combo 2!)
+    slash2_keys = [
+        (Vector((-0.03, -0.34, -0.17)), Vector((0.08, -0.94, 0.32)),  Vector((0.0, 0.32, 0.95)), -10.0, 5.0,  Vector((0.0, 0.0, 0.0))),
+        (Vector((0.14, -0.28, -0.08)),  Vector((0.48, -0.84, 0.20)),  Vector((0.15, 0.20, 0.96)),  6.0, 6.5,  Vector((-0.02, 0.06, -0.03))),
+        (Vector((0.27, -0.24, -0.04)),  Vector((0.72, -0.66, 0.14)),  Vector((0.24, 0.16, 0.95)), 16.0, 7.0,  Vector((-0.03, 0.08, -0.04))),
+        (Vector((0.14, -0.38, -0.05)),  Vector((0.28, -0.95, 0.05)),  Vector((0.10, 0.08, 0.99)),  4.0, 9.5,  Vector((0.0, 0.05, -0.04))),
+        (Vector((-0.04, -0.43, -0.06)), Vector((-0.26, -0.95, 0.00)), Vector((-0.18, 0.04, 0.98)), -10.0, 10.5, Vector((0.02, 0.04, -0.03))),
+        (Vector((-0.18, -0.37, -0.07)), Vector((-0.62, -0.78, 0.04)), Vector((-0.28, 0.06, 0.96)), -19.0, 9.0,  Vector((0.04, 0.04, -0.02))),
+        (Vector((-0.21, -0.30, -0.09)), Vector((-0.66, -0.74, 0.12)), Vector((-0.22, 0.12, 0.97)), -21.0, 7.5,  Vector((0.04, 0.03, -0.02))),
+        (Vector((-0.12, -0.32, -0.12)), Vector((-0.34, -0.92, 0.22)), Vector((-0.12, 0.22, 0.97)), -16.0, 6.5,  Vector((0.02, 0.02, -0.01))),
+        (Vector((-0.06, -0.33, -0.15)), Vector((-0.08, -0.94, 0.28)), Vector((-0.04, 0.28, 0.95)), -12.0, 5.6,  Vector((0.01, 0.01, 0.0))),
+        (Vector((-0.03, -0.34, -0.17)), Vector((0.08, -0.94, 0.32)),  Vector((0.0, 0.32, 0.95)), -10.0, 5.0,  Vector((0.0, 0.0, 0.0))),
+    ]
+    baked_ks2 = []
+    for rh_o, bf, bu, ty, ln, lh_s in slash2_keys:
+        pose_knife_stance(rh_o, bf, bu, ty, ln, lh_s)
+        baked_ks2.append({
+            "hips_loc": pb["mixamorig:Hips"].location.copy(),
+            **{bn: pb[bn].rotation_quaternion.copy() for bn in KEY_BONES},
+        })
+    new_actions["Knife_Slash_2"] = bake_pose_list("Knife_Slash_2", baked_ks2, 13, dz_ki, False)
+    print("  [KNIFE] Knife_Idle, Knife_Slash_1 e Knife_Slash_2 geradas (36 anims NLA)")
+
     # 4. Reconstroi NLA com todas as 33 animacoes
     for tr in list(arm_obj.animation_data.nla_tracks):
         arm_obj.animation_data.nla_tracks.remove(tr)

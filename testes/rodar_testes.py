@@ -369,7 +369,7 @@ def check_ps1_3d_preview(tr: TestRunner) -> None:
     sfx_wavs = sorted((root / "assets/sfx").glob("*.wav")) if (root / "assets/sfx").is_dir() else []
     gd_files = sorted((root / "scripts").glob("*.gd"))
     has_attache_gd = (root / "scripts/attache_hud.gd").is_file()
-    weapon_glbs = [root / f"assets/models/weapons/{w}.glb" for w in ("glock", "rifle", "shotgun")]
+    weapon_glbs = [root / f"assets/models/weapons/{w}.glb" for w in ("glock", "rifle", "shotgun", "knife")]
     ok_weapons = all(p.is_file() and (50_000 <= p.stat().st_size <= 1_572_864) for p in weapon_glbs)
     portraits_png = sorted((root / "assets/ui").glob("portrait_miriam_*.png")) if (root / "assets/ui").is_dir() else []
     icons_png = sorted((root / "assets/ui/icons").glob("icon_*.png")) if (root / "assets/ui/icons").is_dir() else []
@@ -383,9 +383,9 @@ def check_ps1_3d_preview(tr: TestRunner) -> None:
     bad_audio = [f.name for f in gd_files if "AudioStreamGenerator" in f.read_text(encoding="utf-8")]
 
     tr.check(
-        "Preview 3D PS1 — estrutura, gl_compatibility, GLBs (protag + zumbi + 3 armas Meshy), retratos/ícones RE4 e SFX",
-        ok_renderer and ok_glb and ok_zglb and ok_weapons and has_attache_gd and len(portraits_png) == 4 and len(icons_png) == 11 and magenta_halo_px == 0 and len(tex_pngs) >= 17 and len(sfx_wavs) >= 6 and len(missing_shots) == 0 and len(bad_audio) == 0,
-        f"gl_compat={ok_renderer}, protag={glb_size // 1024}KB, zumbi={z_size // 1024}KB, armas=3/3({ok_weapons}), retratos={len(portraits_png)}/4, icones={len(icons_png)}/11(halo={magenta_halo_px}), shots={len(req_shots) - len(missing_shots)}/{len(req_shots)}",
+        "Preview 3D PS1 — estrutura, gl_compatibility, GLBs (protag + zumbi + 4 armas Meshy incl. Faca), retratos/ícones e 8 SFX",
+        ok_renderer and ok_glb and ok_zglb and ok_weapons and has_attache_gd and len(portraits_png) == 4 and len(icons_png) == 11 and magenta_halo_px == 0 and len(tex_pngs) >= 17 and len(sfx_wavs) >= 8 and len(missing_shots) == 0 and len(bad_audio) == 0,
+        f"gl_compat={ok_renderer}, protag={glb_size // 1024}KB, zumbi={z_size // 1024}KB, armas=4/4({ok_weapons}), retratos={len(portraits_png)}/4, icones={len(icons_png)}/11(halo={magenta_halo_px}), sfx={len(sfx_wavs)}, shots={len(req_shots) - len(missing_shots)}/{len(req_shots)}",
     )
 
     godot_bin = _find_godot_binary()
@@ -438,14 +438,19 @@ def check_ps1_3d_preview(tr: TestRunner) -> None:
         reload_ok = bool(diag.get("reload_ok", False))
         re4_case = diag.get("re4_case", {}) if isinstance(diag.get("re4_case"), dict) else {}
         body_holsters_ok = bool(diag.get("body_holsters_ok", False))
+        bullet_crate_block_ok = bool(diag.get("bullet_crate_block_ok", False))
+        knife_combat_ok = bool(diag.get("knife_combat_ok", False))
         re4_ok = (
             bool(re4_case.get("all_ok", False))
             and bool(re4_case.get("heal_via_case_ok", False))
             and bool(re4_case.get("swap_back_weapon_ok", False))
             and bool(re4_case.get("blocks_wrong_slot_ok", False))
             and bool(re4_case.get("upgrade_pockets_ok", False))
+            and bool(re4_case.get("knife_sheath_slot_ok", False))
             and bool(re4_case.get("miriam_3d_turntable_ok", False))
             and body_holsters_ok
+            and bullet_crate_block_ok
+            and knife_combat_ok
             and int(re4_case.get("portraits_loaded", 0)) == 4
             and int(re4_case.get("icons_loaded", 0)) == 11
             and str(re4_case.get("grid_size", "")) == "RPG-3D(6->10)+Chest(6x4)"
@@ -462,11 +467,13 @@ def check_ps1_3d_preview(tr: TestRunner) -> None:
             proc.returncode == 0
             and ("RESULTADO:PASSOU" in out)
             and bool(diag.get("bones_resolved", False))
-            and anim_count >= 33
+            and anim_count >= 36
             and arm_integrity_ok
             and arm_flips == 0
-            and weapons_loaded == 3
+            and weapons_loaded == 4
             and weapon_switch_ok
+            and bullet_crate_block_ok
+            and knife_combat_ok
             and slow_focus_ok
             and longgun_poses_ok
             and longgun_palm_up_ok
@@ -505,7 +512,7 @@ def check_ps1_3d_preview(tr: TestRunner) -> None:
         tr.check(
             "Preview 3D PS1 — Godot 4.4.1 --headless --self-check",
             ok_run,
-            f"exit 0, anims={anim_count}, armIntegrity=OK(flips={arm_flips},max={arm_max_deg:.1f}deg), barrelGrip={float(diag.get('longgun_barrel_grip_dist_m', 0.0)):.2f}m, inv3D+Holsters=OK, crouchClear=OK, noiseStealth=OK, zombieEat=OK, ragdoll={zombie_ragdoll_bodies}b({zombie_dead_y:.2f}m)"
+            f"exit 0, anims={anim_count}, armIntegrity=OK(flips={arm_flips},max={arm_max_deg:.1f}deg), barrelGrip={float(diag.get('longgun_barrel_grip_dist_m', 0.0)):.2f}m, crateBlock=OK, knife=OK, inv3D+Holsters=OK, ragdoll={zombie_ragdoll_bodies}b({zombie_dead_y:.2f}m)"
             if ok_run
             else out.strip()[:260],
         )

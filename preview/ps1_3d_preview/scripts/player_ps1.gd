@@ -32,6 +32,9 @@ const NOISE_WALK_M: float = 4.20
 const NOISE_RUN_M: float = 8.60
 const NOISE_RELOAD_M: float = 2.40
 const NOISE_CLICK_M: float = 1.40
+const NOISE_KNIFE_M: float = 1.60
+const KNIFE_RANGE_M: float = 1.52
+const KNIFE_SLASH_DURATION: float = 0.40
 
 # Cone de mira lento e tenso (Miriam e investigadora civil, nao atiradora de elite!)
 const SPREAD_MAX_DEG: float = 26.0
@@ -124,20 +127,56 @@ const WEAPONS: Dictionary = {
 		"vol_off": 3.5,
 		"noise_m": 21.0,
 	},
+	"combat_knife": {
+		"id": "combat_knife",
+		"name": "Faca de Combate",
+		"caliber": "Lâmina",
+		"ammo_prefix": "",
+		"glb": "res://assets/models/weapons/knife.glb",
+		"mag_size": 0,
+		"is_melee": true,
+		"damage": 1,
+		"crit_damage": 2,
+		"pellets": 1,
+		"fire_cooldown": 0.44,
+		"reload_time": 0.0,
+		"spread_max_deg": 18.0,
+		"spread_min_deg": 10.0,
+		"focus_stand": 0.60,
+		"focus_crouch": 0.80,
+		"shot_bloom": 0.0,
+		"ragdoll_impulse": 1.35,
+		"cam_shake": 0.07,
+		"muzzle_local": Vector3(0.0, 0.0, 0.237),
+		"model_offset": Vector3(0.0, -0.008, 0.005),
+		"flash_scale": 0.0,
+		"pitch_min": 0.94,
+		"pitch_max": 1.12,
+		"vol_off": -2.0,
+		"noise_m": 1.60,
+	},
 }
 
 var current_weapon_id: String = "glock"
-var weapon_mag_ammo: Dictionary = {"glock": 12, "rifle": 20, "shotgun": 2}
+var weapon_mag_ammo: Dictionary = {"glock": 12, "rifle": 20, "shotgun": 2, "combat_knife": 0}
 var _weapon_meshes: Dictionary = {}
 
-# Loadout corporal realista RPG (Costas = 1 Arma Grande, Cinto = 1 Arma Curta + 1 Lanterna) com coldres 3D reais no corpo!
+# Loadout corporal realista RPG (Costas = Arma Grande, Cinto = Arma Curta + Lanterna + Bainha Faca) com coldres 3D reais!
 var back_weapon_id: String = "shotgun"
 var belt_pistol_id: String = "glock"
+var belt_knife_id: String = "combat_knife"
 var belt_flashlight_equipped: bool = true
 var back_holster_node: Node3D
 var _back_weapon_meshes: Dictionary = {}
 var belt_pistol_node: Node3D
 var belt_flashlight_node: Node3D
+var belt_knife_node: Node3D
+var _knife_slash_timer: float = 0.0
+var _knife_slash_combo: int = 0
+var _knife_slash_just_started: bool = false
+var _quick_knife_active: bool = false
+var last_shot_blocked_by_cover: bool = false
+var last_knife_hit_enemy: bool = false
 
 var flashlight_on: bool = true
 var is_aiming: bool = false
@@ -203,6 +242,8 @@ var _sfx_click: AudioStreamPlayer
 var _sfx_reload: AudioStreamPlayer
 var _sfx_bite: AudioStreamPlayer
 var _sfx_hurt: AudioStreamPlayer
+var _sfx_knife_slash: AudioStreamPlayer
+var _sfx_knife_hit: AudioStreamPlayer
 
 # BlendShapes estilizados PS1 reconstruidos no Blender 5.3 (Basis -> GripRight / GripLeft lanterna / GripForend arma longa)
 var _bs_grip_right: int = -1
@@ -229,6 +270,9 @@ var _crouch_longgun_aim_walk_anim_name: String = ""
 var _crouch_longgun_turn_left_anim_name: String = ""
 var _crouch_longgun_turn_right_anim_name: String = ""
 var _aim_idle_anim_name: String = ""
+var _knife_idle_anim_name: String = ""
+var _knife_slash1_anim_name: String = ""
+var _knife_slash2_anim_name: String = ""
 var _pistol_walk_anim_name: String = ""
 var _aim_turn_left_anim_name: String = ""
 var _aim_turn_right_anim_name: String = ""
@@ -317,7 +361,7 @@ func _ready() -> void:
 
 
 func _exit_tree() -> void:
-	for p in [_sfx_shot, _sfx_step, _sfx_click, _sfx_reload, _sfx_bite, _sfx_hurt]:
+	for p in [_sfx_shot, _sfx_step, _sfx_click, _sfx_reload, _sfx_bite, _sfx_hurt, _sfx_knife_slash, _sfx_knife_hit]:
 		if p:
 			if p.playing:
 				p.stop()
@@ -411,11 +455,17 @@ func _setup_animations_and_skeleton(root: Node) -> void:
 			var low := sname.to_lower()
 			var anim := anim_player.get_animation(aname)
 			if anim:
-				if "recoil" in low or "shoot" in low or "reload" in low or "bite" in low or "death" in low or "shove" in low:
+				if "recoil" in low or "shoot" in low or "reload" in low or "bite" in low or "death" in low or "shove" in low or "slash" in low:
 					anim.loop_mode = Animation.LOOP_NONE
 				else:
 					anim.loop_mode = Animation.LOOP_LINEAR
-			if "crouch_longgun_aim_walk" in low:
+			if "knife_slash_1" in low:
+				_knife_slash1_anim_name = sname
+			elif "knife_slash_2" in low:
+				_knife_slash2_anim_name = sname
+			elif "knife_idle" in low:
+				_knife_idle_anim_name = sname
+			elif "crouch_longgun_aim_walk" in low:
 				_crouch_longgun_aim_walk_anim_name = sname
 			elif "crouch_longgun_aim" in low:
 				_crouch_longgun_aim_anim_name = sname
@@ -642,9 +692,9 @@ func _attach_hand_equipment() -> void:
 		pistol_node.visible = false
 		r_attach.add_child(pistol_node)
 
-		# Instancia os 3 modelos 3D REAIS do Meshy (Glock 19, Rifle M4, Escopeta de cano duplo) com filtro PS1 NEAREST!
+		# Instancia os 4 modelos 3D REAIS do Meshy (Glock 19, Rifle M4, Escopeta Cano Duplo, Faca de Combate) com filtro PS1 NEAREST!
 		_weapon_meshes.clear()
-		for wid in ["glock", "rifle", "shotgun"]:
+		for wid in ["glock", "rifle", "shotgun", "combat_knife"]:
 			var winfo: Dictionary = WEAPONS[wid]
 			var glb_path: String = String(winfo["glb"])
 			if ResourceLoader.exists(glb_path):
@@ -842,6 +892,35 @@ func _attach_body_holsters(inv_s: float) -> void:
 		b_tube.position = Vector3(0.0, 0.0, 0.02)
 		belt_flashlight_node.add_child(b_tube)
 
+		# 4. BAINHA DA FACA (mixamorig_Hips — porte horizontal tatico traseiro no cinto, cabo voltado para a mao direita!)
+		belt_knife_node = Node3D.new()
+		belt_knife_node.name = "BeltKnifeMount"
+		var k_fwd := Vector3(0.96, -0.26, -0.08).normalized()
+		var k_side := Vector3(0.0, 0.0, -1.0)
+		var k_up := k_fwd.cross(k_side).normalized()
+		var bk_basis := Basis(k_side, k_up, k_fwd).orthonormalized()
+		belt_knife_node.position = Vector3(-0.045, 0.025, -0.142) * inv_s
+		belt_knife_node.basis = bk_basis.scaled(Vector3.ONE * inv_s)
+		hips_att.add_child(belt_knife_node)
+
+		var sheath := MeshInstance3D.new()
+		var sh_box := BoxMesh.new()
+		sh_box.size = Vector3(0.026, 0.048, 0.178)
+		sheath.mesh = sh_box
+		sheath.material_override = leather_mat
+		sheath.position = Vector3(0.0, -0.004, 0.155)
+		belt_knife_node.add_child(sheath)
+
+		var knife_path: String = String(WEAPONS["combat_knife"]["glb"])
+		if ResourceLoader.exists(knife_path):
+			var kscene: PackedScene = load(knife_path)
+			if kscene:
+				var kinst := kscene.instantiate() as Node3D
+				if kinst:
+					kinst.name = "Belt_CombatKnife"
+					_configure_weapon_ps1_materials(kinst)
+					belt_knife_node.add_child(kinst)
+
 
 func _configure_weapon_ps1_materials(node: Node) -> void:
 	if node is MeshInstance3D:
@@ -873,18 +952,23 @@ func get_current_mag_size() -> int:
 
 
 func is_using_long_gun() -> bool:
-	return current_weapon_id == "rifle" or current_weapon_id == "shotgun"
+	return (not _quick_knife_active) and (current_weapon_id == "rifle" or current_weapon_id == "shotgun")
+
+
+func is_using_knife() -> bool:
+	return current_weapon_id == "combat_knife"
 
 
 func has_weapon_on_body(weapon_id: String) -> bool:
 	if weapon_id == "":
 		return false
-	return weapon_id == back_weapon_id or weapon_id == belt_pistol_id
+	return weapon_id == back_weapon_id or weapon_id == belt_pistol_id or weapon_id == belt_knife_id
 
 
-func set_body_loadout(back_wid: String, belt_pistol: String, has_fl: bool) -> void:
+func set_body_loadout(back_wid: String, belt_pistol: String, has_fl: bool, belt_knife: String = "combat_knife") -> void:
 	back_weapon_id = back_wid
 	belt_pistol_id = belt_pistol
+	belt_knife_id = belt_knife
 	belt_flashlight_equipped = has_fl
 	if flashlight_spot:
 		flashlight_spot.visible = flashlight_on and belt_flashlight_equipped
@@ -894,6 +978,8 @@ func set_body_loadout(back_wid: String, belt_pistol: String, has_fl: bool) -> vo
 			equip_weapon(belt_pistol_id, false)
 		elif back_weapon_id != "":
 			equip_weapon(back_weapon_id, false)
+		elif belt_knife_id != "":
+			equip_weapon(belt_knife_id, false)
 		else:
 			current_weapon_id = ""
 			ammo = 0
@@ -908,13 +994,17 @@ func set_body_loadout(back_wid: String, belt_pistol: String, has_fl: bool) -> vo
 		elif back_weapon_id != "":
 			equip_weapon(back_weapon_id, false)
 			return
+		elif belt_knife_id != "":
+			equip_weapon(belt_knife_id, false)
+			return
 	_apply_active_weapon_rig()
 
 
 func _update_body_holster_visibility() -> void:
 	var alive_free := (not is_dead) and (not is_grabbed)
+	var hand_wid := "combat_knife" if _quick_knife_active else current_weapon_id
 	if back_holster_node:
-		var show_back := (back_weapon_id != "") and (not is_using_long_gun())
+		var show_back := (back_weapon_id != "") and (hand_wid != "rifle" and hand_wid != "shotgun")
 		back_holster_node.visible = show_back
 		for wid in _back_weapon_meshes.keys():
 			var wn: Node3D = _back_weapon_meshes[wid]
@@ -922,18 +1012,22 @@ func _update_body_holster_visibility() -> void:
 				wn.visible = show_back and (String(wid) == back_weapon_id)
 	if belt_pistol_node:
 		# Pistola no coldre do cinto sempre que estiver equipada no cinto e NAO estiver na mao direita!
-		belt_pistol_node.visible = (belt_pistol_id == "glock") and (current_weapon_id != "glock" or not alive_free)
+		belt_pistol_node.visible = (belt_pistol_id == "glock") and (hand_wid != "glock" or not alive_free)
 	if belt_flashlight_node:
 		# Lanterna no clipe do cinto quando equipada no cinto e Miriam estiver usando arma longa com as 2 maos!
-		belt_flashlight_node.visible = belt_flashlight_equipped and (is_using_long_gun() or not alive_free)
+		belt_flashlight_node.visible = belt_flashlight_equipped and ((hand_wid == "rifle" or hand_wid == "shotgun") or not alive_free)
+	if belt_knife_node:
+		# Faca na bainha traseira sempre que equipada na bainha e NAO estiver empunhada/cortando!
+		belt_knife_node.visible = (belt_knife_id == "combat_knife") and (hand_wid != "combat_knife" or not alive_free)
 
 
 func _apply_active_weapon_rig() -> void:
-	var wdata := get_current_weapon_data()
+	var hand_wid := "combat_knife" if _quick_knife_active else current_weapon_id
+	var wdata: Dictionary = WEAPONS.get(hand_wid, {}) as Dictionary
 	for wid in _weapon_meshes.keys():
 		var wn: Node3D = _weapon_meshes[wid]
 		if is_instance_valid(wn):
-			wn.visible = (String(wid) == current_weapon_id)
+			wn.visible = (String(wid) == hand_wid)
 	var mpos: Vector3 = wdata.get("muzzle_local", Vector3(0.0, 0.066, 0.160))
 	if pistol_muzzle:
 		pistol_muzzle.position = mpos
@@ -942,11 +1036,11 @@ func _apply_active_weapon_rig() -> void:
 	if muzzle_flash_light:
 		muzzle_flash_light.position = mpos + Vector3(0.0, 0.0, 0.10)
 	if hand_flashlight_node:
-		# Com Rifle/Escopeta (ou se a lanterna foi guardada no Bau), a mao esquerda fica livre!
+		# Com Rifle/Escopeta (ou se a lanterna foi guardada no Bau), a mao esquerda fica livre! Com Glock ou Faca, segura a lanterna!
 		hand_flashlight_node.visible = belt_flashlight_equipped and (not is_using_long_gun()) and (not is_grabbed)
 	if pistol_node:
-		# Pistola, Rifle e Escopeta ficam SEMPRE visiveis na mao direita enquanto equipadas no corpo!
-		pistol_node.visible = (current_weapon_id != "") and (not is_dead) and (not is_grabbed) and (_shove_timer <= 0.0)
+		# Pistola, Rifle, Escopeta e Faca ficam SEMPRE visiveis na mao direita enquanto empunhadas!
+		pistol_node.visible = (hand_wid != "") and (not is_dead) and (not is_grabbed) and (_shove_timer <= 0.0)
 	if flashlight_spot:
 		flashlight_spot.visible = flashlight_on and belt_flashlight_equipped
 	_update_body_holster_visibility()
@@ -1064,8 +1158,37 @@ func _rebuild_aim_cone_geometry(half_angle_deg: float, cone_len: float) -> void:
 	var col_edge_near := Color(col.r, col.g, col.b, edge_near_a)
 	var col_edge_far := Color(col.r, col.g, col.b, edge_far_a)
 
-	# 1. Leque truncado translucido (comeca 0.55m a frente da Miriam — zero bico nos pes!)
-	var near_r := 0.55
+	# 0. Recorta o cone de mira em tempo real contra caixas, barris, pilares e paredes na altura do disparo!
+	var near_r := 0.52
+	var ray_lens: Array[float] = []
+	var ray_nears: Array[float] = []
+	ray_lens.resize(segs + 1)
+	ray_nears.resize(segs + 1)
+	var space_state := get_world_3d().direct_space_state if get_world_3d() else null
+	var chest_orig := global_position + Vector3(0.0, 0.78 if is_crouching else 1.02, 0.0)
+	var cone_basis := aim_cone_rig.global_basis if (aim_cone_rig and aim_cone_rig.is_inside_tree()) else Basis.IDENTITY
+	for i in range(segs + 1):
+		var ang := lerpf(-half_rad, half_rad, float(i) / float(segs))
+		var local_d := Vector3(sin(ang), 0.0, -cos(ang))
+		var max_d := cone_len
+		if space_state:
+			var wd := (cone_basis * local_d)
+			wd.y = 0.0
+			if wd.length() > 0.05:
+				wd = wd.normalized()
+				var cq := PhysicsRayQueryParameters3D.create(chest_orig, chest_orig + wd * cone_len, 1)
+				cq.exclude = [get_rid()]
+				cq.hit_from_inside = true
+				var cres := space_state.intersect_ray(cq)
+				if cres and cres.has("position"):
+					var hp: Vector3 = cres["position"]
+					var hd := Vector2(hp.x - chest_orig.x, hp.z - chest_orig.z).length()
+					max_d = clampf(hd, 0.24, cone_len)
+		var nr_i := minf(near_r, maxf(0.18, max_d - 0.05))
+		ray_nears[i] = nr_i
+		ray_lens[i] = maxf(nr_i + 0.04, max_d)
+
+	# 1. Leque truncado translucido (recortado contra obstaculos solidos — nunca atravessa caixotes!)
 	_cone_fill_imm.clear_surfaces()
 	_cone_fill_imm.surface_begin(Mesh.PRIMITIVE_TRIANGLES)
 	for i in range(segs):
@@ -1073,10 +1196,10 @@ func _rebuild_aim_cone_geometry(half_angle_deg: float, cone_len: float) -> void:
 		var a1 := lerpf(-half_rad, half_rad, float(i + 1) / float(segs))
 		var d0 := Vector3(sin(a0), 0.0, -cos(a0))
 		var d1 := Vector3(sin(a1), 0.0, -cos(a1))
-		var n0 := d0 * near_r
-		var n1 := d1 * near_r
-		var f0 := d0 * cone_len
-		var f1 := d1 * cone_len
+		var n0 := d0 * ray_nears[i]
+		var n1 := d1 * ray_nears[i + 1]
+		var f0 := d0 * ray_lens[i]
+		var f1 := d1 * ray_lens[i + 1]
 		_cone_fill_imm.surface_set_color(col_fill_near)
 		_cone_fill_imm.surface_add_vertex(n0)
 		_cone_fill_imm.surface_set_color(col_fill_far)
@@ -1091,17 +1214,19 @@ func _rebuild_aim_cone_geometry(half_angle_deg: float, cone_len: float) -> void:
 		_cone_fill_imm.surface_add_vertex(n1)
 	_cone_fill_imm.surface_end()
 
-	# 2. Bordas laterais nitidas (zero quebra sub-pixel em 480x270/640x360) + arco base + arco pontilhado + linha central!
+	# 2. Bordas laterais nitidas + arco base + curva frontal recortada + arco pontilhado + linha central!
 	_cone_edge_imm.clear_surfaces()
 	_cone_edge_imm.surface_begin(Mesh.PRIMITIVE_TRIANGLES)
 	var w := 0.017 if aim_focus >= FOCUS_CRIT_THRESHOLD else 0.0145
-	for side_ang in [-half_rad, half_rad]:
+	for side_pair in [[-half_rad, 0], [half_rad, segs]]:
+		var side_ang: float = float(side_pair[0])
+		var sidx: int = int(side_pair[1])
 		var dir_v := Vector3(sin(side_ang), 0.0, -cos(side_ang))
 		var perp := Vector3(cos(side_ang), 0.0, sin(side_ang)) * w
-		var s0 := dir_v * near_r - perp * 0.75
-		var s1 := dir_v * near_r + perp * 0.75
-		var e0 := dir_v * cone_len - perp
-		var e1 := dir_v * cone_len + perp
+		var s0 := dir_v * ray_nears[sidx] - perp * 0.75
+		var s1 := dir_v * ray_nears[sidx] + perp * 0.75
+		var e0 := dir_v * ray_lens[sidx] - perp
+		var e1 := dir_v * ray_lens[sidx] + perp
 		_cone_edge_imm.surface_set_color(col_edge_near)
 		_cone_edge_imm.surface_add_vertex(s0)
 		_cone_edge_imm.surface_set_color(col_edge_far)
@@ -1123,29 +1248,29 @@ func _rebuild_aim_cone_geometry(half_angle_deg: float, cone_len: float) -> void:
 		var d0 := Vector3(sin(a0), 0.0, -cos(a0))
 		var d1 := Vector3(sin(a1), 0.0, -cos(a1))
 		_cone_edge_imm.surface_set_color(col_edge_near)
-		_cone_edge_imm.surface_add_vertex(d0 * near_r)
+		_cone_edge_imm.surface_add_vertex(d0 * ray_nears[i])
 		_cone_edge_imm.surface_set_color(col_edge_near)
-		_cone_edge_imm.surface_add_vertex(d0 * (near_r + near_thick))
+		_cone_edge_imm.surface_add_vertex(d0 * (ray_nears[i] + near_thick))
 		_cone_edge_imm.surface_set_color(col_edge_near)
-		_cone_edge_imm.surface_add_vertex(d1 * (near_r + near_thick))
+		_cone_edge_imm.surface_add_vertex(d1 * (ray_nears[i + 1] + near_thick))
 		_cone_edge_imm.surface_set_color(col_edge_near)
-		_cone_edge_imm.surface_add_vertex(d0 * near_r)
+		_cone_edge_imm.surface_add_vertex(d0 * ray_nears[i])
 		_cone_edge_imm.surface_set_color(col_edge_near)
-		_cone_edge_imm.surface_add_vertex(d1 * (near_r + near_thick))
+		_cone_edge_imm.surface_add_vertex(d1 * (ray_nears[i + 1] + near_thick))
 		_cone_edge_imm.surface_set_color(col_edge_near)
-		_cone_edge_imm.surface_add_vertex(d1 * near_r)
+		_cone_edge_imm.surface_add_vertex(d1 * ray_nears[i + 1])
 
-	# Arco frontal fino na extremidade
+	# Arco frontal fino na extremidade (contorna perfeitamente caixas e paredes!)
 	var arc_thick := 0.020
 	for i in range(segs):
 		var a0 := lerpf(-half_rad, half_rad, float(i) / float(segs))
 		var a1 := lerpf(-half_rad, half_rad, float(i + 1) / float(segs))
 		var d0 := Vector3(sin(a0), 0.0, -cos(a0))
 		var d1 := Vector3(sin(a1), 0.0, -cos(a1))
-		var in0 := d0 * (cone_len - arc_thick)
-		var out0 := d0 * cone_len
-		var in1 := d1 * (cone_len - arc_thick)
-		var out1 := d1 * cone_len
+		var in0 := d0 * maxf(ray_nears[i], ray_lens[i] - arc_thick)
+		var out0 := d0 * ray_lens[i]
+		var in1 := d1 * maxf(ray_nears[i + 1], ray_lens[i + 1] - arc_thick)
+		var out1 := d1 * ray_lens[i + 1]
 		_cone_edge_imm.surface_set_color(col_edge_far)
 		_cone_edge_imm.surface_add_vertex(in0)
 		_cone_edge_imm.surface_set_color(col_edge_far)
@@ -1159,12 +1284,14 @@ func _rebuild_aim_cone_geometry(half_angle_deg: float, cone_len: float) -> void:
 		_cone_edge_imm.surface_set_color(col_edge_far)
 		_cone_edge_imm.surface_add_vertex(in1)
 
-	# Arco interno pontilhado a 58% da distancia (estilizacao tatica do Preview 2!)
+	# Arco interno pontilhado a 58% da distancia (somente onde o feixe nao foi bloqueado!)
 	var mid_r := cone_len * 0.58
 	var mid_thick := 0.018
 	var col_dash := Color(col.r, col.g, col.b, clampf(edge_far_a * 1.15, 0.0, 0.85))
 	for i in range(segs):
 		if i % 2 == 1:
+			continue
+		if ray_lens[i] < mid_r + 0.05 or ray_lens[i + 1] < mid_r + 0.05:
 			continue
 		var a0 := lerpf(-half_rad, half_rad, float(i) / float(segs))
 		var a1 := lerpf(-half_rad, half_rad, float(i + 1) / float(segs))
@@ -1183,15 +1310,16 @@ func _rebuild_aim_cone_geometry(half_angle_deg: float, cone_len: float) -> void:
 		_cone_edge_imm.surface_set_color(col_dash)
 		_cone_edge_imm.surface_add_vertex(d1 * (mid_r - mid_thick))
 
-	# Linha central de precisao sutil quando o foco passa de 65% (Preview 2 — lado direito!)
+	# Linha central de precisao sutil quando o foco passa de 65% (tambem para na caixa!)
 	if aim_focus >= 0.65:
+		var mid_idx := segs / 2
 		var cw := 0.011
 		var ca := clampf((aim_focus - 0.65) / 0.25, 0.0, 1.0) * 0.72
 		var c_center := Color(c_crit.r, c_crit.g, c_crit.b, ca)
 		var c_center_far := Color(c_crit.r, c_crit.g, c_crit.b, ca * 0.48)
 		var cp := Vector3(cw, 0.0, 0.0)
-		var cs := Vector3(0.0, 0.0, -near_r)
-		var ce := Vector3(0.0, 0.0, -cone_len)
+		var cs := Vector3(0.0, 0.0, -ray_nears[mid_idx])
+		var ce := Vector3(0.0, 0.0, -ray_lens[mid_idx])
 		_cone_edge_imm.surface_set_color(c_center)
 		_cone_edge_imm.surface_add_vertex(cs - cp)
 		_cone_edge_imm.surface_set_color(c_center_far)
@@ -1224,6 +1352,8 @@ func _setup_audio() -> void:
 	_sfx_reload = _make_audio_player("res://assets/sfx/reload_click.wav", -6.0)
 	_sfx_bite = _make_audio_player("res://assets/sfx/zombie_bite.wav", -3.0)
 	_sfx_hurt = _make_audio_player("res://assets/sfx/miriam_hurt.wav", -4.0)
+	_sfx_knife_slash = _make_audio_player("res://assets/sfx/knife_slash.wav", -5.0)
+	_sfx_knife_hit = _make_audio_player("res://assets/sfx/knife_hit.wav", -3.5)
 
 
 func _make_audio_player(path: String, vol_db: float) -> AudioStreamPlayer:
@@ -1325,7 +1455,7 @@ func set_aiming(active: bool) -> void:
 
 
 func start_reload() -> bool:
-	if current_weapon_id == "":
+	if current_weapon_id == "" or is_using_knife():
 		return false
 	var msize := get_current_mag_size()
 	if is_dead or _reload_timer > 0.0 or ammo >= msize:
@@ -1353,7 +1483,9 @@ func start_reload() -> bool:
 
 
 func try_shoot() -> bool:
-	if is_dead or is_grabbed or current_weapon_id == "" or _shove_timer > 0.0 or (not is_aiming) or _fire_timer > 0.0 or _reload_timer > 0.0 or _bite_stagger_timer > 0.15:
+	if is_using_knife():
+		return try_knife_slash(false)
+	if is_dead or is_grabbed or current_weapon_id == "" or _shove_timer > 0.0 or _knife_slash_timer > 0.0 or (not is_aiming) or _fire_timer > 0.0 or _reload_timer > 0.0 or _bite_stagger_timer > 0.15:
 		return false
 	if ammo <= 0:
 		start_reload()
@@ -1367,6 +1499,7 @@ func try_shoot() -> bool:
 	_recoil_anim_timer = 0.36
 	_recoil_just_fired = true
 	_muzzle_flash_timer = 0.075
+	last_shot_blocked_by_cover = false
 
 	var half_deg := get_aim_half_angle_deg()
 	var is_crit := aim_focus >= FOCUS_CRIT_THRESHOLD
@@ -1393,12 +1526,27 @@ func try_shoot() -> bool:
 	var voff := float(wdata.get("vol_off", 0.0)) + (1.2 if is_crit else 0.0)
 	_play_sfx(_sfx_shot, pmin, pmax, voff)
 
-	var muzzle_pos := pistol_muzzle.global_position if (pistol_muzzle and pistol_muzzle.is_inside_tree()) else (global_position + Vector3(0.0, 1.25, 0.0))
+	var chest_origin := global_position + Vector3(0.0, 0.78 if is_crouching else 1.02, 0.0)
+	var muzzle_pos := pistol_muzzle.global_position if (pistol_muzzle and pistol_muzzle.is_inside_tree()) else (global_position + Vector3(0.0, 1.18, 0.0))
 	var base_dir := _cone_smooth_dir if _cone_smooth_dir.length() > 0.2 else (model_root.global_basis * Vector3(0.0, 0.0, 1.0)).normalized()
 	base_dir.y = 0.0
 	if base_dir.length() < 0.05:
 		base_dir = Vector3(0.0, 0.0, 1.0)
 	base_dir = base_dir.normalized()
+
+	# ESTAGIO 1 ANTI-ATRAVESSAR-CAIXA: checa do peito da Miriam ate a boca do cano (com hit_from_inside=true)!
+	# Se o cano estiver enfiado numa caixa ou parede, o disparo bate na face frontal da caixa e NUNCA atravessa!
+	var barrel_blocked := false
+	var block_res: Dictionary = {}
+	if get_world_3d() and get_world_3d().direct_space_state:
+		var muzzle_level := Vector3(muzzle_pos.x, chest_origin.y, muzzle_pos.z)
+		var q_pre := PhysicsRayQueryParameters3D.create(chest_origin, muzzle_level, 1 | 4)
+		q_pre.exclude = [get_rid()]
+		q_pre.hit_from_inside = true
+		block_res = get_world_3d().direct_space_state.intersect_ray(q_pre)
+		if block_res and block_res.has("position"):
+			barrel_blocked = true
+			last_shot_blocked_by_cover = true
 
 	var first_hit_pos := muzzle_pos + base_dir * 12.0
 	var enemy_hits: Dictionary = {} # collider -> {"dmg": int, "dir": Vector3}
@@ -1415,15 +1563,30 @@ func try_shoot() -> bool:
 		if right_axis.length() > 0.1:
 			shoot_dir = shoot_dir.rotated(right_axis, deg_to_rad(rand_pitch_deg)).normalized()
 
-		var hit_pos := muzzle_pos + shoot_dir * 12.0
-		if get_world_3d() and get_world_3d().direct_space_state:
-			var q := PhysicsRayQueryParameters3D.create(muzzle_pos, muzzle_pos + shoot_dir * 18.0, 1 | 4)
+		var ray_from := chest_origin if barrel_blocked else muzzle_pos
+		var hit_pos := ray_from + shoot_dir * 12.0
+		if barrel_blocked:
+			hit_pos = block_res["position"]
+			var bcol: Object = block_res.get("collider")
+			var b_enemy := bcol != null and bcol.has_method("take_hit")
+			if b_enemy:
+				if not enemy_hits.has(bcol):
+					enemy_hits[bcol] = {"dmg": 0, "dir": Vector3.ZERO}
+				enemy_hits[bcol]["dmg"] = int(enemy_hits[bcol]["dmg"]) + dmg_each
+				enemy_hits[bcol]["dir"] = (enemy_hits[bcol]["dir"] as Vector3) + shoot_dir
+			_spawn_impact_sparks(hit_pos, block_res.get("normal", -shoot_dir), b_enemy)
+		elif get_world_3d() and get_world_3d().direct_space_state:
+			# Raio sempre parte do peito (dentro da capsula da Miriam) para impedir qualquer tiro de pular quina de caixa!
+			var q := PhysicsRayQueryParameters3D.create(chest_origin, chest_origin + shoot_dir * 18.0, 1 | 4)
 			q.exclude = [get_rid()]
+			q.hit_from_inside = true
 			var res := get_world_3d().direct_space_state.intersect_ray(q)
 			if res and res.has("position"):
 				hit_pos = res["position"]
 				var hit_col: Object = res.get("collider")
 				var is_enemy := hit_col != null and hit_col.has_method("take_hit")
+				if (not is_enemy) and chest_origin.distance_to(hit_pos) <= 1.35:
+					last_shot_blocked_by_cover = true
 				if is_enemy:
 					if not enemy_hits.has(hit_col):
 						enemy_hits[hit_col] = {"dmg": 0, "dir": Vector3.ZERO}
@@ -1433,7 +1596,8 @@ func try_shoot() -> bool:
 
 		if p_i == 0:
 			first_hit_pos = hit_pos
-		_spawn_bullet_tracer(muzzle_pos, hit_pos, is_crit or pellets > 1)
+		var tracer_start := chest_origin if (barrel_blocked or chest_origin.distance_to(hit_pos) < chest_origin.distance_to(muzzle_pos)) else muzzle_pos
+		_spawn_bullet_tracer(tracer_start, hit_pos, is_crit or pellets > 1)
 
 	for col_obj in enemy_hits.keys():
 		var eh: Dictionary = enemy_hits[col_obj]
@@ -1446,6 +1610,98 @@ func try_shoot() -> bool:
 	emit_noise(float(wdata.get("noise_m", 14.0)), 1.0, "shot_" + current_weapon_id)
 	var shake := float(wdata.get("cam_shake", 0.08)) * (1.35 if is_crit else 1.0)
 	shot_fired.emit(first_hit_pos, shake, is_crit)
+	return true
+
+
+func try_knife_slash(is_quick_slash: bool = false) -> bool:
+	# Contra-golpe de faca durante o agarrao do zumbi (livra mais rapido e fere o zumbi!)
+	if is_grabbed:
+		if belt_knife_id == "combat_knife" or current_weapon_id == "combat_knife":
+			return press_knife_grapple_counter()
+		return false
+	if is_dead or _shove_timer > 0.0 or _knife_slash_timer > 0.0 or _reload_timer > 0.0 or _bite_stagger_timer > 0.15:
+		return false
+	if belt_knife_id != "combat_knife" and current_weapon_id != "combat_knife":
+		return false
+
+	_quick_knife_active = is_quick_slash and (current_weapon_id != "combat_knife")
+	_knife_slash_timer = KNIFE_SLASH_DURATION
+	_knife_slash_combo = 1 - _knife_slash_combo
+	_knife_slash_just_started = true
+	_fire_timer = 0.42
+	last_knife_hit_enemy = false
+	_apply_active_weapon_rig()
+	_play_sfx(_sfx_knife_slash, 0.94, 1.12, -2.0)
+
+	# Direcao do golpe: para o mouse se estiver mirando, ou para onde Miriam esta virada
+	var slash_dir := (model_root.global_basis * Vector3(0.0, 0.0, 1.0)).normalized()
+	if is_aiming:
+		var lv := aim_world_point - global_position
+		lv.y = 0.0
+		if lv.length() > 0.1:
+			slash_dir = lv.normalized()
+			_facing_yaw = atan2(slash_dir.x, slash_dir.z)
+			model_root.rotation.y = _facing_yaw
+	slash_dir.y = 0.0
+	slash_dir = slash_dir.normalized()
+
+	var chest_origin := global_position + Vector3(0.0, 0.78 if is_crouching else 1.08, 0.0)
+	_spawn_knife_slash_arc(chest_origin + slash_dir * 0.56, slash_dir, _knife_slash_combo == 1)
+
+	# Varredura em arco de 5 raios (-40 a +40 deg) com colisao contra caixas/paredes (faca tambem nao corta atraves de caixote!)
+	var hit_enemies: Dictionary = {}
+	var hit_world_pt := Vector3.ZERO
+	var hit_world_n := Vector3.UP
+	var hit_world_any := false
+	if get_world_3d() and get_world_3d().direct_space_state:
+		var space := get_world_3d().direct_space_state
+		for deg_off in [-38.0, -19.0, 0.0, 19.0, 38.0]:
+			var rdir := slash_dir.rotated(Vector3.UP, deg_to_rad(deg_off))
+			var q := PhysicsRayQueryParameters3D.create(chest_origin, chest_origin + rdir * KNIFE_RANGE_M, 1 | 4)
+			q.exclude = [get_rid()]
+			q.hit_from_inside = true
+			var res := space.intersect_ray(q)
+			if res and res.has("position"):
+				var col_obj: Object = res.get("collider")
+				if col_obj != null and col_obj.has_method("take_hit"):
+					if not hit_enemies.has(col_obj):
+						hit_enemies[col_obj] = {"pos": res["position"], "n": res.get("normal", -rdir), "dir": rdir}
+				elif not hit_world_any and absf(deg_off) <= 20.0:
+					hit_world_any = true
+					hit_world_pt = res["position"]
+					hit_world_n = res.get("normal", -rdir)
+
+	var dmg := 2 if (_knife_slash_combo == 0 or is_crouching) else 1
+	if not hit_enemies.is_empty():
+		last_knife_hit_enemy = true
+		_play_sfx(_sfx_knife_hit, 0.92, 1.08, 0.5)
+		for col_obj in hit_enemies.keys():
+			var hinfo: Dictionary = hit_enemies[col_obj]
+			_spawn_impact_sparks(hinfo["pos"], hinfo["n"], true)
+			(col_obj as Object).call("take_hit", hinfo["dir"], dmg, dmg >= 2, 1.35)
+		shot_fired.emit(chest_origin + slash_dir * 0.9, 0.08, dmg >= 2)
+	elif hit_world_any:
+		# Faisca metalica sutil ao raspar a faca em caixote/parede
+		_spawn_impact_sparks(hit_world_pt, hit_world_n, false)
+
+	# Silenciosa! Raio minimo (1.6m) para combate furtivo sem acordar zumbis distantes!
+	emit_noise(NOISE_KNIFE_M, 0.18, "knife_slash")
+	return true
+
+
+func press_knife_grapple_counter() -> bool:
+	if is_dead or not is_grabbed:
+		return false
+	var att := _grab_attacker
+	grab_progress = minf(1.0, grab_progress + 0.58)
+	_play_sfx(_sfx_knife_hit, 0.96, 1.12, 0.5)
+	_spawn_impact_sparks(global_position + model_root.global_basis.z * 0.45 + Vector3(0.0, 1.05, 0.0), -model_root.global_basis.z, true)
+	grab_state_changed.emit(true, grab_progress)
+	if grab_progress >= 1.0:
+		_complete_shove_escape()
+		if att and is_instance_valid(att) and att.has_method("take_hit"):
+			var push_d := (att.global_position - global_position).normalized()
+			att.call("take_hit", push_d, 1, false, 1.1)
 	return true
 
 
@@ -1642,9 +1898,10 @@ func reset_player() -> void:
 	_shove_timer = 0.0
 	hp = MAX_HP
 	bites_taken = 0
-	weapon_mag_ammo = {"glock": 12, "rifle": 20, "shotgun": 2}
+	weapon_mag_ammo = {"glock": 12, "rifle": 20, "shotgun": 2, "combat_knife": 0}
 	back_weapon_id = "shotgun"
 	belt_pistol_id = "glock"
+	belt_knife_id = "combat_knife"
 	belt_flashlight_equipped = true
 	current_weapon_id = "glock"
 	ammo = get_current_mag_size()
@@ -1655,6 +1912,11 @@ func reset_player() -> void:
 	_recoil_kick = 0.0
 	_recoil_anim_timer = 0.0
 	_recoil_just_fired = false
+	_knife_slash_timer = 0.0
+	_knife_slash_just_started = false
+	_quick_knife_active = false
+	last_shot_blocked_by_cover = false
+	last_knife_hit_enemy = false
 	_death_anim_time = 0.0
 	_reload_timer = 0.0
 	_pending_reload_bullets = 0
@@ -1709,6 +1971,62 @@ func _spawn_bullet_tracer(from_pt: Vector3, to_pt: Vector3, is_crit: bool) -> vo
 	if absf(dir_n.dot(Vector3.UP)) < 0.99:
 		m.global_basis = Transform3D().looking_at(dir_n, Vector3.UP).basis
 	_fx_items.append({"node": m, "vel": Vector3.ZERO, "life": 0.09, "gravity": 0.0})
+
+
+func _spawn_knife_slash_arc(center_pt: Vector3, fwd_dir: Vector3, reverse: bool = false) -> void:
+	var parent_world := get_parent()
+	if not parent_world:
+		return
+	var imm := ImmediateMesh.new()
+	var m := MeshInstance3D.new()
+	var mat := StandardMaterial3D.new()
+	mat.vertex_color_use_as_albedo = true
+	mat.albedo_color = Color(1.0, 1.0, 1.0, 1.0)
+	mat.emission_enabled = true
+	mat.emission = Color(0.86, 0.92, 1.0)
+	mat.emission_energy_multiplier = 2.4
+	mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	mat.cull_mode = BaseMaterial3D.CULL_DISABLED
+	m.mesh = imm
+	m.material_override = mat
+	m.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	var segs := 10
+	var r_in := 0.24
+	var r_out := 0.56
+	var tilt := -0.22 if reverse else 0.22
+	imm.surface_begin(Mesh.PRIMITIVE_TRIANGLES)
+	for i in range(segs):
+		var t0 := float(i) / float(segs)
+		var t1 := float(i + 1) / float(segs)
+		var a0 := lerpf(-0.95, 0.95, t0)
+		var a1 := lerpf(-0.95, 0.95, t1)
+		var al0 := sin(t0 * PI) * 0.72
+		var al1 := sin(t1 * PI) * 0.72
+		var c0 := Color(0.92, 0.96, 1.0, al0)
+		var c1 := Color(0.92, 0.96, 1.0, al1)
+		var p0_in := Vector3(sin(a0) * r_in, a0 * tilt, -cos(a0) * r_in)
+		var p0_out := Vector3(sin(a0) * r_out, a0 * tilt, -cos(a0) * r_out)
+		var p1_in := Vector3(sin(a1) * r_in, a1 * tilt, -cos(a1) * r_in)
+		var p1_out := Vector3(sin(a1) * r_out, a1 * tilt, -cos(a1) * r_out)
+		imm.surface_set_color(Color(c0.r, c0.g, c0.b, al0 * 0.25))
+		imm.surface_add_vertex(p0_in)
+		imm.surface_set_color(c0)
+		imm.surface_add_vertex(p0_out)
+		imm.surface_set_color(c1)
+		imm.surface_add_vertex(p1_out)
+		imm.surface_set_color(Color(c0.r, c0.g, c0.b, al0 * 0.25))
+		imm.surface_add_vertex(p0_in)
+		imm.surface_set_color(c1)
+		imm.surface_add_vertex(p1_out)
+		imm.surface_set_color(Color(c1.r, c1.g, c1.b, al1 * 0.25))
+		imm.surface_add_vertex(p1_in)
+	imm.surface_end()
+	parent_world.add_child(m)
+	m.global_position = center_pt - fwd_dir * 0.16
+	if absf(fwd_dir.dot(Vector3.UP)) < 0.99:
+		m.global_basis = Transform3D().looking_at(fwd_dir, Vector3.UP).basis
+	_fx_items.append({"node": m, "vel": Vector3.ZERO, "life": 0.14, "gravity": 0.0})
 
 
 func _spawn_impact_sparks(pos: Vector3, normal: Vector3, is_blood: bool = false) -> void:
@@ -1962,7 +2280,7 @@ func sync_equipment_rigs(delta: float = 1.0, instant: bool = false) -> void:
 			flashlight_rig.global_basis = desired_fl if instant else flashlight_rig.global_basis.slerp(desired_fl, blend)
 
 	if aim_cone_rig:
-		var show_cone := is_aiming and _reload_timer <= 0.0 and (not is_dead) and (not is_grabbed)
+		var show_cone := is_aiming and (not is_using_knife()) and (not _quick_knife_active) and _reload_timer <= 0.0 and (not is_dead) and (not is_grabbed)
 		aim_cone_rig.visible = show_cone
 		if show_cone:
 			# CONE FIXO NA FRENTE DO CORPO DA MIRIAM (nunca chacoalha com a mao, respiracao ou recuo!)
@@ -2011,6 +2329,12 @@ func step_movement(delta: float, cam_basis: Basis) -> void:
 	if _shove_timer > 0.0:
 		_shove_timer = maxf(0.0, _shove_timer - delta)
 		if _shove_timer <= 0.0:
+			_apply_active_weapon_rig()
+
+	if _knife_slash_timer > 0.0:
+		_knife_slash_timer = maxf(0.0, _knife_slash_timer - delta)
+		if _knife_slash_timer <= 0.0:
+			_quick_knife_active = false
 			_apply_active_weapon_rig()
 
 	if current_noise_level > 0.0:
@@ -2144,6 +2468,16 @@ func _update_animation(delta: float, horiz_speed: float, sprinting: bool) -> voi
 		current_anim_label = "Empurrando Zumbi!"
 		return
 
+	if _knife_slash_timer > 0.0 and (_knife_slash1_anim_name != "" or _knife_slash2_anim_name != ""):
+		var sl_anim := _knife_slash2_anim_name if (_knife_slash_combo == 0 and _knife_slash2_anim_name != "") else _knife_slash1_anim_name
+		var restart_sl := _knife_slash_just_started
+		_knife_slash_just_started = false
+		_play_native_anim(sl_anim, 0.0, restart_sl)
+		anim_player.advance(delta * 1.15)
+		_smooth_skeleton_pose(delta, 26.0)
+		current_anim_label = "Corte Rápido (Faca)!" if _quick_knife_active else "Golpe de Faca!"
+		return
+
 	if _bite_stagger_timer > 0.0 and _hit_bite_anim_name != "":
 		_play_native_anim(_hit_bite_anim_name, 0.10)
 		anim_player.advance(delta)
@@ -2236,7 +2570,7 @@ func _update_animation(delta: float, horiz_speed: float, sprinting: bool) -> voi
 	else:
 		if is_aiming:
 			var rec_name := _longgun_recoil_anim_name if (long_gun and _longgun_recoil_anim_name != "") else _shoot_recoil_anim_name
-			var aim_name := _longgun_aim_anim_name if (long_gun and _longgun_aim_anim_name != "") else _aim_idle_anim_name
+			var aim_name := _longgun_aim_anim_name if (long_gun and _longgun_aim_anim_name != "") else (_knife_idle_anim_name if (is_using_knife() and _knife_idle_anim_name != "") else _aim_idle_anim_name)
 			var turn_anim := ""
 			if long_gun:
 				turn_anim = _longgun_turn_left_anim_name if _turn_in_place_dir >= 0 else _longgun_turn_right_anim_name
@@ -2267,11 +2601,11 @@ func _update_animation(delta: float, horiz_speed: float, sprinting: bool) -> voi
 			else:
 				current_anim_label = "FOCO CRÍTICO!" if aim_focus >= FOCUS_CRIT_THRESHOLD else "Focando Mira..."
 		else:
-			var idle_name := _longgun_idle_anim_name if (long_gun and _longgun_idle_anim_name != "") else _idle_anim_name
+			var idle_name := _longgun_idle_anim_name if (long_gun and _longgun_idle_anim_name != "") else (_knife_idle_anim_name if (is_using_knife() and _knife_idle_anim_name != "") else _idle_anim_name)
 			_play_native_anim(idle_name)
 			anim_player.advance(delta)
 			smooth_rate = 10.5
-			current_anim_label = "Pronta (%s)" % String(get_current_weapon_data().get("name", "")) if long_gun else ("Parada (%s)" % get_health_state_label())
+			current_anim_label = "Pronta (%s)" % String(get_current_weapon_data().get("name", "")) if (long_gun or is_using_knife()) else ("Parada (%s)" % get_health_state_label())
 
 	_smooth_skeleton_pose(delta, smooth_rate)
 
@@ -2350,4 +2684,8 @@ func get_diagnostics() -> Dictionary:
 		"aim_turn_right_anim": _aim_turn_right_anim_name,
 		"grab_struggle_anim": _grab_struggle_anim_name,
 		"shove_push_anim": _shove_push_anim_name,
+		"knife_idle_anim": _knife_idle_anim_name,
+		"knife_slash1_anim": _knife_slash1_anim_name,
+		"knife_slash2_anim": _knife_slash2_anim_name,
+		"has_belt_knife": belt_knife_node != null,
 	}

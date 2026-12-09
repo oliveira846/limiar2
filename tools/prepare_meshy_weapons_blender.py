@@ -34,6 +34,7 @@ WEAPON_SPECS = [
     ("glock",   "glock_raw.glb",   0.22, +0.20, -0.05, 0.22),
     ("rifle",   "rifle_raw.glb",   0.78, +0.16, -0.04, 0.04),
     ("shotgun", "shotgun_raw.glb", 0.86, +0.17, -0.01, 0.06),
+    ("knife",   "knife_raw.glb",   0.30, +0.29, +0.015, 0.0),
 ]
 
 
@@ -146,7 +147,7 @@ def render_verification_sheet(infos: list[dict]) -> None:
     mat_red = bpy.data.materials.new("MuzzleMarker")
     mat_red.diffuse_color = (1.0, 0.15, 0.15, 1.0)
 
-    z_slots = [0.24, 0.0, -0.26]
+    z_slots = [0.30, 0.10, -0.10, -0.30]
     for info, z_off in zip(infos, z_slots):
         name = info["name"]
         p = RAW_DIR / f"{name}_aligned.glb"

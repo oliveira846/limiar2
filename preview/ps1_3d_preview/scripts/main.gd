@@ -160,12 +160,12 @@ func _setup_re4_hud() -> void:
 	add_child(hud)
 	if player:
 		player.reserve_ammo_provider = Callable(hud, "consume_reserve_ammo")
-		player.set_body_loadout(hud.get_back_weapon_id(), hud.get_belt_pistol_id(), hud.has_belt_flashlight())
+		player.set_body_loadout(hud.get_back_weapon_id(), hud.get_belt_pistol_id(), hud.has_belt_flashlight(), hud.get_belt_knife_id())
 
 
-func _on_hud_loadout_changed(back_wid: String, belt_pistol: String, has_fl: bool) -> void:
+func _on_hud_loadout_changed(back_wid: String, belt_pistol: String, has_fl: bool, belt_knife: String = "combat_knife") -> void:
 	if player:
-		player.set_body_loadout(back_wid, belt_pistol, has_fl)
+		player.set_body_loadout(back_wid, belt_pistol, has_fl, belt_knife)
 		_sync_hud_now(0.0)
 
 
@@ -379,25 +379,32 @@ func _input(event: InputEvent) -> void:
 						hud.show_notice("Nenhuma arma grande nas Costas! Arraste uma do Baú [E].", 2.0, true)
 			KEY_3:
 				if player and not player.is_dead and not player.is_grabbed:
-					var bw3 := hud.get_back_weapon_id() if hud else "shotgun"
-					if bw3 != "":
-						player.equip_weapon(bw3)
+					var bk := hud.get_belt_knife_id() if hud else "combat_knife"
+					if bk != "":
+						player.equip_weapon(bk)
 					elif hud:
-						hud.show_notice("Troque entre Escopeta/Rifle no Baú [E] arrastando para as Costas!", 2.2, true)
+						hud.show_notice("Faca está no Baú [E]! Arraste para a Bainha no cinto.", 2.2, true)
+			KEY_V, KEY_X:
+				if player and not player.is_dead:
+					if player.is_grabbed:
+						if player.try_knife_slash(true) and hud:
+							hud.trigger_grapple_tap_feedback()
+					elif not player.try_knife_slash(true) and hud and (hud.get_belt_knife_id() == ""):
+						hud.show_notice("Sem Faca na Bainha! Pegue no Baú [E].", 1.8, true)
 			KEY_F1:
 				_apply_resolution_preset(0)
 			KEY_F2:
 				_apply_resolution_preset(1)
 			KEY_F3:
 				_apply_resolution_preset(2)
+			KEY_F4:
+				_closeup_cam = not _closeup_cam
 			KEY_F:
 				if player:
 					player.toggle_flashlight()
 			KEY_C, KEY_CTRL:
 				if player and not player.is_grabbed:
 					player.toggle_crouch()
-			KEY_V:
-				_closeup_cam = not _closeup_cam
 			KEY_G:
 				_dither_on = not _dither_on
 				_apply_resolution_preset(_res_idx)
@@ -410,10 +417,12 @@ func _input(event: InputEvent) -> void:
 					if player.is_grabbed:
 						if player.press_struggle_action() and hud:
 							hud.trigger_grapple_tap_feedback()
+					elif player.is_using_knife():
+						player.try_knife_slash(false)
 					elif player.is_aiming:
 						player.try_shoot()
 					elif hud:
-						hud.show_notice("Segure Botão Direito (ou aperte Q) para focar e atirar", 1.8)
+						hud.show_notice("Segure Botão Direito (ou aperte Q) para focar e atirar • V: Faca rápida", 1.8)
 			KEY_R:
 				if player and not player.is_grabbed:
 					if not player.start_reload() and player.ammo < player.get_current_mag_size() and hud:
@@ -443,6 +452,15 @@ func _input(event: InputEvent) -> void:
 		# Ignora cliques sobre a capsula de municao / botao TAB
 		if hud and hud.re4_dock and hud.re4_dock.get_global_rect().has_point(event.position):
 			return
+		# Botao lateral do mouse tambem faz golpe rapido / contra-ataque de faca mesmo durante agarrao!
+		if (event.button_index == MOUSE_BUTTON_XBUTTON1 or event.button_index == MOUSE_BUTTON_XBUTTON2) and event.pressed and player:
+			if not player.is_dead:
+				if player.is_grabbed:
+					if player.try_knife_slash(true) and hud:
+						hud.trigger_grapple_tap_feedback()
+				else:
+					player.try_knife_slash(true)
+			return
 		if player and player.is_grabbed:
 			return
 		if event.button_index == MOUSE_BUTTON_RIGHT and player:
@@ -453,10 +471,12 @@ func _input(event: InputEvent) -> void:
 		elif event.button_index == MOUSE_BUTTON_LEFT and event.pressed and player:
 			if player.is_dead:
 				_reset_encounter()
+			elif player.is_using_knife():
+				player.try_knife_slash(false)
 			elif player.is_aiming:
 				player.try_shoot()
 			elif hud:
-				hud.show_notice("Segure Botão Direito (ou Q) para abrir o cone e clique para atirar", 1.8)
+				hud.show_notice("Segure Botão Direito (ou Q) para abrir o cone e clique para atirar • V: Faca rápida", 1.8)
 
 
 func _notification(what: int) -> void:
@@ -947,20 +967,22 @@ func _run_headless_self_check() -> void:
 		var shotgun_hides_fl := (player.hand_flashlight_node == null) or (not player.hand_flashlight_node.visible)
 		var sw_glock := player.equip_weapon("glock", false) and player.current_weapon_id == "glock" and player.get_current_mag_size() == 12
 		var back_holster_vis_when_glock := (player.back_holster_node != null and player.back_holster_node.visible) and (player.belt_pistol_node != null and not player.belt_pistol_node.visible)
-		# Verifica tambem o estado Desarmada (guardar arma das costas e do cinto no Bau bloqueia mirar/atirar/recarregar!)
+		# Verifica tambem o estado Desarmada (guardar arma das costas, cinto e faca no Bau bloqueia mirar/atirar/recarregar!)
 		var unarmed_safe_ok := true
 		if hud:
 			hud.chest_open = true
 			var s_back_to_chest := hud.move_item_between("back", -1, "chest", 10)
 			var s_pistol_to_chest := hud.move_item_between("belt_pistol", -1, "chest", 11)
+			var s_knife_to_chest := hud.move_item_between("belt_knife", -1, "chest", 12)
 			var ammo_9_before := hud.get_reserve_ammo("ammo_9mm")
 			player.set_aiming(true)
-			unarmed_safe_ok = s_back_to_chest and s_pistol_to_chest and (player.current_weapon_id == "") and (not player.is_aiming) and (not player.try_shoot()) and (not player.start_reload()) and (hud.get_reserve_ammo("ammo_9mm") == ammo_9_before)
+			unarmed_safe_ok = s_back_to_chest and s_pistol_to_chest and s_knife_to_chest and (player.current_weapon_id == "") and (not player.is_aiming) and (not player.try_shoot()) and (not player.start_reload()) and (not player.try_knife_slash(true)) and (hud.get_reserve_ammo("ammo_9mm") == ammo_9_before)
 			hud.move_item_between("chest", 10, "back", -1)
 			hud.move_item_between("chest", 11, "belt_pistol", -1)
+			hud.move_item_between("chest", 12, "belt_knife", -1)
 			hud.chest_open = false
 			player.equip_weapon("glock", false)
-		var body_holsters_ok := rifle_blocked_in_chest and chest_swap_to_rifle_ok and chest_swap_back_shotgun_ok and belt_holsters_vis_when_longgun and back_holster_vis_when_glock and unarmed_safe_ok and (warehouse != null and warehouse.supply_chest_node != null)
+		var body_holsters_ok := rifle_blocked_in_chest and chest_swap_to_rifle_ok and chest_swap_back_shotgun_ok and belt_holsters_vis_when_longgun and back_holster_vis_when_glock and unarmed_safe_ok and (player.belt_knife_node != null and player.belt_knife_node.visible) and (warehouse != null and warehouse.supply_chest_node != null)
 		diag["body_holsters_ok"] = body_holsters_ok
 		var lg_hand_dist := 0.0
 		var max_forend_palm_err := 9.0
@@ -989,7 +1011,7 @@ func _run_headless_self_check() -> void:
 					lg_hand_dist = rh_t.origin.distance_to(lh_t.origin)
 			player.equip_weapon("glock", false)
 		longgun_barrel_grip_ok = (lg_hand_dist >= 0.30) and (max_forend_palm_err <= 0.025)
-		weapon_switch_ok = (int(diag.get("weapons_loaded", 0)) == 3) and sw_rifle and sw_shotgun and sw_glock
+		weapon_switch_ok = (int(diag.get("weapons_loaded", 0)) == 4) and sw_rifle and sw_shotgun and sw_glock
 		longgun_palm_up_ok = lh_palm_up_y >= 0.65
 		longgun_poses_ok = (player._longgun_idle_anim_name != "") and (player._longgun_aim_anim_name != "") and (player._aim_turn_left_anim_name != "") and (player._aim_turn_right_anim_name != "") and (player._grab_struggle_anim_name != "") and (player._shove_push_anim_name != "") and (lg_fwd_z >= 0.85) and longgun_palm_up_ok and longgun_barrel_grip_ok and rifle_hides_fl and shotgun_hides_fl
 		diag["longgun_aim_fwd_z"] = snappedf(lg_fwd_z, 0.02)
@@ -1057,7 +1079,7 @@ func _run_headless_self_check() -> void:
 			var alen_raw := maxf(anim_res.length, 0.05)
 			player.anim_player.play(aname_raw, 0.0)
 			var prev_qs: Dictionary = {}
-			var is_fast_action := ("death" in s_an.to_lower()) or ("shove" in s_an.to_lower()) or ("bite" in s_an.to_lower())
+			var is_fast_action := ("death" in s_an.to_lower()) or ("shove" in s_an.to_lower()) or ("bite" in s_an.to_lower()) or ("slash" in s_an.to_lower())
 			for si in range(17):
 				player.anim_player.seek(alen_raw * float(si) / 16.0, true)
 				for bi in arm_check_bones:
@@ -1293,7 +1315,59 @@ func _run_headless_self_check() -> void:
 		diag["zombie_eat_head_y"] = snappedf(float(eat_diag.get("head_y", 9.0)), 0.02)
 		_reset_encounter()
 
-	# 8. Testa Maleta RE4 8x5 + 4 Retratos + 11 Icones + Cura Real!
+	# 7d. Testa ANTI-TIRO-ATRAVESSANDO-CAIXAS + MECANICA COMPLETA DE FACA DE COMBATE (sacar 3 + golpe rapido V + furtividade)!
+	var bullet_crate_block_ok := false
+	var knife_combat_ok := false
+	if zombie and player:
+		_reset_encounter()
+		# Posiciona Miriam COLADA na pilha de caixotes CrateBaseL/CrateTopL (-3.65, y, -0.85) e o Zumbi atras da caixa!
+		# Sem o raycast de 2 estagios + hit_from_inside=true, o cano do Rifle M4 entrava na caixa e acertava o Zumbi!
+		player.equip_weapon("rifle", false, true)
+		player.position = Vector3(-2.78, 0.0, -0.85)
+		zombie.position = Vector3(-4.52, 0.0, -0.85)
+		player.set_facing_yaw(atan2(-1.0, 0.0))
+		player.set_crouching(false)
+		player.set_aiming(true)
+		player.set_aim_target(zombie.position + Vector3(0.0, 1.0, 0.0))
+		player.aim_focus = 0.98
+		player.play_pose_for_capture(player._longgun_aim_anim_name, 0.0, false, 0.0)
+		player.sync_equipment_rigs(1.0, true)
+		await get_tree().physics_frame
+		var zhp_cover_before := zombie.hp
+		var fired_cover := player.try_shoot()
+		var blocked_flag := player.last_shot_blocked_by_cover
+		var no_dmg_through_box := (zombie.hp == zhp_cover_before)
+		bullet_crate_block_ok = fired_cover and blocked_flag and no_dmg_through_box
+
+		# Testa Faca de Combate: (1) sacar na tecla 3 (oculta bainha, bloqueia reload), (2) golpe rapido V com Glock na mao acerta zumbi silenciosamente!
+		_reset_encounter()
+		var eq_knife := player.equip_weapon("combat_knife", false) and player.is_using_knife() and (not player.start_reload()) and (player.belt_knife_node != null and not player.belt_knife_node.visible)
+		player.equip_weapon("glock", false)
+		var sheath_back_vis := (player.belt_knife_node != null and player.belt_knife_node.visible)
+		player.position = Vector3(-0.2, 0.0, 0.0)
+		zombie.position = Vector3(0.85, 0.0, 0.0)
+		player.set_facing_yaw(atan2(1.0, 0.0))
+		await get_tree().physics_frame
+		var zhp_k_before := zombie.hp
+		var quick_slashed := player.try_knife_slash(true)
+		var knife_hit_ok := quick_slashed and player.last_knife_hit_enemy and (zombie.hp < zhp_k_before) and (player.last_noise_radius_m <= 2.0) and player._quick_knife_active
+		for _kf in range(28):
+			player.step_movement(0.02, Basis.IDENTITY)
+		var quick_restored_glock := (not player._quick_knife_active) and (player.current_weapon_id == "glock")
+		# (3) Faca tambem nao atravessa caixa solida (CrateBaseL entre Miriam e Zumbi = 0 dano!)
+		player.position = Vector3(-2.78, 0.0, -0.85)
+		zombie.position = Vector3(-4.18, 0.0, -0.85)
+		player.set_facing_yaw(atan2(-1.0, 0.0))
+		await get_tree().physics_frame
+		var zhp_kbox_before := zombie.hp
+		player.try_knife_slash(true)
+		var knife_blocked_by_crate := (not player.last_knife_hit_enemy) and (zombie.hp == zhp_kbox_before)
+		knife_combat_ok = eq_knife and sheath_back_vis and knife_hit_ok and quick_restored_glock and knife_blocked_by_crate and (player._knife_idle_anim_name != "") and (player._knife_slash1_anim_name != "") and (player._knife_slash2_anim_name != "")
+		_reset_encounter()
+	diag["bullet_crate_block_ok"] = bullet_crate_block_ok
+	diag["knife_combat_ok"] = knife_combat_ok
+
+	# 8. Testa Inventario RPG 3D + Bau + 4 Retratos + 11 Icones + Cura Real!
 	var inv_check := hud.run_inventory_self_check() if hud else {"all_ok": false}
 	var heal_via_case_ok := false
 	if hud:
@@ -1350,10 +1424,12 @@ func _run_headless_self_check() -> void:
 		and bool(diag.get("has_grip_left_bs", false))
 		and bool(diag.get("bones_resolved", false))
 		and bool(diag.get("has_anim_player", false))
-		and anim_count >= 33
+		and anim_count >= 36
 		and arm_integrity_ok
-		and int(diag.get("weapons_loaded", 0)) == 3
+		and int(diag.get("weapons_loaded", 0)) == 4
 		and weapon_switch_ok
+		and bullet_crate_block_ok
+		and knife_combat_ok
 		and longgun_poses_ok
 		and longgun_palm_up_ok
 		and longgun_barrel_grip_ok
