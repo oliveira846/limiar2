@@ -1,11 +1,16 @@
 """
 Aplica animacoes reais de mocap Mixamo (.fbx em raw_models/mocap/) sobre a Miriam
-(raw_models/protagonist_hands_rebuilt.glb) usando World-Space Delta Retargeting no Blender 5.3,
-com IK ortonormal sem singularidade (-pole), continuidade de hemisferio de quaternions em TODOS
-os frames e clipes dedicados e autocontidos para cada estado (zero overlay local quebrado!).
+(raw_models/protagonist_hands_rebuilt.glb) usando World-Space Delta Retargeting no Blender 5.3:
+- Solver IK ortonormal direto sem singularidade com -pole (zero torcao 180 deg)
+- Continuidade estrita de hemisferio de quaternions em TODOS os ossos/frames (ERR-031)
+- Postura feminina elegante (base Female_Locomotion_Pack em patrulha/caminhada + feminize_posture nos clipes de combate/agachar)
+- Pegada lateral natural na lanterna (palma na lateral da lanterna, polegar em cima — zero mao por baixo/torta!)
+- Mao esquerda alcancando e segurando o CANO / GUARDA-MAO FRONTAL da Escopeta e do Rifle M4
+- Zero clipping de mao na coxa ao agachar (validado por folga real contra vertices da coxa em tempo de build!)
+- 33 animacoes NLA autocontidas + copia editavel em raw_models/miriam_editable.blend
 
 Uso:
-  blender --background --python tools/apply_mixamo_mocap_blender.py -- \
+  blender --background --python-exit-code 1 --python tools/apply_mixamo_mocap_blender.py -- \
     raw_models/protagonist_hands_rebuilt.glb raw_models/protagonist_mocap.glb
 
 Depois otimize para o Godot mantendo as maos intactas:
@@ -68,7 +73,16 @@ R_GUN_IN_RH = Matrix((
 )).transposed()
 R_GUN_IN_RH_INV = R_GUN_IN_RH.inverted()
 
-# Eixos medidos da mao esquerda (palma supinada sob guarda-mao / telha!)
+# Matriz exata da lanterna no espaco local de mixamorig:LeftHand (identica a fl_basis em player_ps1.gd!)
+# Colunas em rest-pose mundial: col[0]=dedos(+X), col[1]=costas da mao(+Z), col[2]=facho(-Y)
+R_FL_IN_LH = Matrix((
+    Vector((-0.03007,  0.99460,  0.09937)),
+    Vector((-0.78030,  0.03877, -0.62421)),
+    Vector((-0.62469, -0.09631,  0.77491)),
+)).transposed()
+R_FL_IN_LH_INV = R_FL_IN_LH.inverted()
+
+# Eixos medidos da mao esquerda (palma supinada sob o cano / telha / guarda-mao!)
 L_FINGER_IN_LH = Vector((0.0417, 0.9928, 0.1123)).normalized()
 _L_PALM_RAW = Vector((0.9705, -0.0670, 0.2315)).normalized()
 L_PALM_IN_LH = (_L_PALM_RAW - L_FINGER_IN_LH * _L_PALM_RAW.dot(L_FINGER_IN_LH)).normalized()
@@ -139,7 +153,6 @@ def sample_fbx_world_deltas(fbx_path: Path, n_samples: int, loop: bool = True) -
             "deltas": deltas,
         })
 
-    # Desembrulha hips_yaw continuo (para turn 90 left/right!)
     for i in range(1, len(frames_out)):
         dy = frames_out[i]["hips_yaw"] - frames_out[i - 1]["hips_yaw"]
         while dy > math.pi:
@@ -197,19 +210,20 @@ def main() -> None:
     src_path, dst_path = parse_args()
     print(f"[apply_mixamo_mocap] Fonte Miriam: {src_path}")
 
-    # 27 animacoes de mocap real autocontidas (zero overlay cruzado quebrado em runtime!)
-    # (target_name, rel_fbx, n_samples, out_len, mode, loop)
+    # 27 animacoes de mocap real autocontidas:
+    # - Usa Female_Locomotion_Pack (postura e passada 100% femininas!) para TODA patrulha, corrida e caminhada mirando em pe!
+    # - Aplica feminize_posture() nos clipes de combate/agachar/giro do Pro_Rifle/Pistol para remover postura masculina curvada!
     SPECS = [
-        # Locomocao geral & furtividade (bracos relaxados + lanterna tatica limpa na mao esquerda)
+        # Locomocao geral & furtividade (bracos relaxados + lanterna tatica na PEGADA LATERAL!)
         ("Idle_Female",              "female/idle.fbx",                      16, 60, "female_idle",        True),
         ("Walk_Female",              "female/walking.fbx",                   16, 28, "female_walk",        True),
         ("Run_Female",               "female/running.fbx",                   14, 18, "female_run",         True),
         ("Crouch_Idle",              "pro_rifle/idle crouching.fbx",         10, 48, "crouch_idle",        True),
         ("Crouch_Walk",              "pro_rifle/walk crouching forward.fbx", 14, 28, "crouch_walk",        True),
 
-        # Pistola Glock 19 — mira Harries (lanterna colada sob a Glock, +Z=1.0) em TODOS os estados
+        # Pistola Glock 19 — mira Harries (lanterna lateral colada sob a Glock, +Z=1.0) + postura feminina ereta
         ("Aim_Idle",                 "pistol/pistol idle.fbx",               10, 42, "pistol_aim",         True),
-        ("Pistol_Walk",              "pistol/pistol walk.fbx",               14, 24, "pistol_walk",        True),
+        ("Pistol_Walk",              "female/walking.fbx",                   16, 28, "pistol_walk",        True),
         ("Aim_Turn_Left",            "pro_rifle/turn 90 left.fbx",           12, 24, "pistol_turn_l",      True),
         ("Aim_Turn_Right",           "pro_rifle/turn 90 right.fbx",          12, 24, "pistol_turn_r",      True),
         ("Crouch_Pistol_Aim",        "pistol/pistol kneeling idle.fbx",      10, 44, "crouch_pistol_aim",  True),
@@ -217,12 +231,12 @@ def main() -> None:
         ("Crouch_Turn_Left",         "pro_rifle/crouching turn 90 left.fbx", 12, 28, "crouch_p_turn_l",    True),
         ("Crouch_Turn_Right",        "pro_rifle/crouching turn 90 right.fbx",12, 28, "crouch_p_turn_r",    True),
 
-        # Rifle M4 & Escopeta — patrulha low-ready (2 maos diagonal) + mira (coronha no ombro + palma esq. supinada)
-        ("LongGun_Idle",             "pro_rifle/idle.fbx",                   10, 48, "lg_idle",            True),
-        ("LongGun_Walk",             "pro_rifle/walk forward.fbx",           14, 26, "lg_walk",            True),
-        ("LongGun_Run",              "pro_rifle/sprint forward.fbx",         12, 18, "lg_run",             True),
+        # Rifle M4 & Escopeta — patrulha sobre corpo/passada FEMININA + mira com mao esquerda SEGURANDO O CANO/GUARDA-MAO!
+        ("LongGun_Idle",             "female/idle.fbx",                      14, 54, "lg_idle",            True),
+        ("LongGun_Walk",             "female/walking.fbx",                   16, 28, "lg_walk",            True),
+        ("LongGun_Run",              "female/running.fbx",                   14, 18, "lg_run",             True),
         ("LongGun_Aim",              "pro_rifle/idle aiming.fbx",            10, 48, "lg_aim",             True),
-        ("LongGun_Aim_Walk",         "pro_rifle/walk forward.fbx",           14, 26, "lg_aim_walk",        True),
+        ("LongGun_Aim_Walk",         "female/walking.fbx",                   16, 28, "lg_aim_walk",        True),
         ("LongGun_Turn_Left",        "pro_rifle/turn 90 left.fbx",           12, 24, "lg_turn_l",          True),
         ("LongGun_Turn_Right",       "pro_rifle/turn 90 right.fbx",          12, 24, "lg_turn_r",          True),
         ("Crouch_LongGun_Idle",      "pro_rifle/idle crouching.fbx",         10, 48, "crouch_lg_idle",     True),
@@ -236,7 +250,6 @@ def main() -> None:
         ("Death_Fall",               "pro_rifle/death from the front.fbx",   26, 48, "death_front",        False),
     ]
 
-    # 1. Amostra cada FBX unico apenas 1 vez (cache por rel_fbx + n_samples + sample_loop)
     TURN_MODES = {
         "pistol_turn_l", "pistol_turn_r", "crouch_p_turn_l", "crouch_p_turn_r",
         "lg_turn_l", "lg_turn_r", "crouch_lg_turn_l", "crouch_lg_turn_r",
@@ -254,7 +267,6 @@ def main() -> None:
         mocap_cache[target_name] = fbx_cache[key]
     print(f"[apply_mixamo_mocap] {len(fbx_cache)} FBXs unicos amostrados para {len(SPECS)} clipes.")
 
-    # 2. Carrega Miriam (ja com maos reconstruidas, GripRight/GripLeft e animacoes de agarrao/dano)
     bpy.ops.wm.read_factory_settings(use_empty=True)
     bpy.ops.import_scene.gltf(filepath=str(src_path))
     arm_obj = next((o for o in bpy.data.objects if o.type == "ARMATURE"), None)
@@ -271,8 +283,6 @@ def main() -> None:
             if kb.name != "Basis":
                 kb.value = 0.0
 
-    # Preserva Hit_Bite, Grab_Struggle, Shove_Push (e higieniza hemisferio!).
-    # Shoot_Recoil, LongGun_Recoil e Reload_Pistol serao re-gravados SOBRE a base Mixamo (zero salto de 40 deg!).
     KEEP_EXISTING = {"Hit_Bite", "Grab_Struggle", "Shove_Push"}
     existing_actions = {}
     for act in list(bpy.data.actions):
@@ -302,25 +312,28 @@ def main() -> None:
         if bn in pb:
             dst_rest_w_rot[bn] = (arm_obj.matrix_world @ pb[bn].matrix).to_3x3().normalized()
 
-    # Vetores auxiliares em rest-pose (identicos a rebuild_hands_blender.py!)
+    # Vetores auxiliares em rest-pose para antebraco esquerdo (palma supinada e costas da mao p/ lanterna lateral)
     lf_m_rest = dst_rest_w_rot["mixamorig:LeftForeArm"]
     lh_m_rest = dst_rest_w_rot["mixamorig:LeftHand"]
     l_palm_in_lf = (lf_m_rest.inverted() @ (lh_m_rest @ L_PALM_IN_LH)).normalized()
-    fl_beam_world_rest = Vector((0.0, -1.0, 0.0))
-    fl_beam_in_lf = (lf_m_rest.inverted() @ fl_beam_world_rest).normalized()
-    fl_beam_in_lh = (lh_m_rest.inverted() @ fl_beam_world_rest).normalized()
+    fl_back_in_lf = (lf_m_rest.inverted() @ (lh_m_rest @ R_FL_IN_LH.col[1])).normalized()
 
-    # Vertices das solas dos pes + amostra do corpo inteiro (para Death_Fall rente ao chao)
+    # Vertices das solas dos pes, da coxa/joelho esquerdo (checagem anti-clipping agachada!) e corpo inteiro
     vg_lfoot = mesh_obj.vertex_groups.get("mixamorig:LeftFoot")
     vg_rfoot = mesh_obj.vertex_groups.get("mixamorig:RightFoot")
+    vg_lupleg = mesh_obj.vertex_groups.get("mixamorig:LeftUpLeg")
+    vg_lleg = mesh_obj.vertex_groups.get("mixamorig:LeftLeg")
     sole_verts = []
+    lthigh_verts = []
     for v in mesh_obj.data.vertices:
         w = mesh_obj.matrix_world @ v.co
-        if w.z < 0.085:
-            for g in v.groups:
-                if (vg_lfoot and g.group == vg_lfoot.index and g.weight > 0.25) or (vg_rfoot and g.group == vg_rfoot.index and g.weight > 0.25):
-                    sole_verts.append(v.index)
-                    break
+        for g in v.groups:
+            if w.z < 0.085 and ((vg_lfoot and g.group == vg_lfoot.index and g.weight > 0.25) or (vg_rfoot and g.group == vg_rfoot.index and g.weight > 0.25)):
+                sole_verts.append(v.index)
+                break
+            if (vg_lupleg and g.group == vg_lupleg.index and g.weight > 0.35) or (vg_lleg and g.group == vg_lleg.index and g.weight > 0.35):
+                lthigh_verts.append(v.index)
+                break
     all_verts_step = list(range(0, len(mesh_obj.data.vertices), 8))
 
     def get_min_z(vert_indices) -> float:
@@ -330,6 +343,16 @@ def main() -> None:
         em = eo.to_mesh()
         emw = eo.matrix_world
         mz = min((emw @ em.vertices[idx].co).z for idx in vert_indices)
+        eo.to_mesh_clear()
+        return mz
+
+    def get_lthigh_max_z() -> float:
+        bpy.context.view_layer.update()
+        dg = bpy.context.evaluated_depsgraph_get()
+        eo = mesh_obj.evaluated_get(dg)
+        em = eo.to_mesh()
+        emw = eo.matrix_world
+        mz = max((emw @ em.vertices[idx].co).z for idx in lthigh_verts)
         eo.to_mesh_clear()
         return mz
 
@@ -356,12 +379,22 @@ def main() -> None:
         fwd = m.col[2]
         return math.atan2(fwd.x, -fwd.y)
 
+    def get_bone_world_pitch_fwd(bn: str) -> float:
+        """Retorna angulo em graus de inclinacao do tronco para frente (+ = curvado para frente, 0 = ereto)."""
+        m = (arm_obj.matrix_world @ pb[bn].matrix).to_3x3().normalized()
+        up_axis = m.col[1]
+        return math.degrees(math.atan2(-up_axis.y, up_axis.z))
+
     def rotate_bone_world_z(bn: str, ang_rad: float) -> None:
         R_cur = (arm_obj.matrix_world @ pb[bn].matrix).to_3x3().normalized()
         set_bone_world_rot(bn, Matrix.Rotation(ang_rad, 3, "Z") @ R_cur)
 
+    def rotate_bone_world_x(bn: str, ang_rad: float) -> None:
+        """Rotacao mundial em X (+ = descurva/ergue tronco para tras, - = inclina para frente)."""
+        R_cur = (arm_obj.matrix_world @ pb[bn].matrix).to_3x3().normalized()
+        set_bone_world_rot(bn, Matrix.Rotation(ang_rad, 3, "X") @ R_cur)
+
     def guide_torso_yaw(target_spine2_deg: float, strength: float = 0.85, head_lock: float = 0.92) -> None:
-        """Alinha Spine/Spine1/Spine2 suavemente para o angulo de mira/patrulha ideal e trava a cabeca olhando a frente (0 deg)."""
         cur_sp2 = get_bone_world_yaw("mixamorig:Spine2")
         diff = math.radians(target_spine2_deg) - cur_sp2
         while diff > math.pi:
@@ -376,6 +409,30 @@ def main() -> None:
         hd_corr = -cur_hd * head_lock
         rotate_bone_world_z("mixamorig:Neck", hd_corr * 0.45)
         rotate_bone_world_z("mixamorig:Head", hd_corr * 0.55)
+
+    def feminize_posture(target_lean_deg: float = 4.0, narrow_legs_deg: float = 3.5, is_crouch: bool = False) -> None:
+        """Corrige postura masculina curvada/aberta dos packs Pro_Rifle/Pistol para postura feminina ereta e atletica!"""
+        # 1. Remove corcunda masculina: traz inclinacao do peito suavemente para target_lean_deg (ereta!)
+        cur_lean = get_bone_world_pitch_fwd("mixamorig:Spine2")
+        excess_hunch = cur_lean - target_lean_deg
+        if excess_hunch > 1.0:
+            # Em Blender, rotacao +X leva -Y (frente) para +Z (cima) = ergue o tronco!
+            lift_rad = math.radians(min(excess_hunch * 0.78, 22.0))
+            rotate_bone_world_x("mixamorig:Spine",  lift_rad * 0.34)
+            rotate_bone_world_x("mixamorig:Spine1", lift_rad * 0.36)
+            rotate_bone_world_x("mixamorig:Spine2", lift_rad * 0.30)
+            # Mantem cabeca nivelada olhando para o horizonte (zero queixo erguido demais!)
+            rotate_bone_world_x("mixamorig:Neck", -lift_rad * 0.42)
+            rotate_bone_world_x("mixamorig:Head", -lift_rad * 0.48)
+        # 2. Aproxima levemente as coxas para tirar a abertura masculina excessiva (preservando folga de pes >= 0.12m!)
+        if (not is_crouch) and narrow_legs_deg > 0.1:
+            lfx = (arm_obj.matrix_world @ pb["mixamorig:LeftFoot"].head).x
+            rfx = (arm_obj.matrix_world @ pb["mixamorig:RightFoot"].head).x
+            if (lfx - rfx) > 0.20:
+                ad = math.radians(min(narrow_legs_deg, (lfx - rfx - 0.16) * 28.0))
+                pb["mixamorig:LeftUpLeg"].rotation_quaternion = (pb["mixamorig:LeftUpLeg"].rotation_quaternion @ Euler((0.0, 0.0, ad), "XYZ").to_quaternion()).normalized()
+                pb["mixamorig:RightUpLeg"].rotation_quaternion = (pb["mixamorig:RightUpLeg"].rotation_quaternion @ Euler((0.0, 0.0, -ad), "XYZ").to_quaternion()).normalized()
+                bpy.context.view_layer.update()
 
     def aim_bone_y_and_roll(bname: str, target_y_w: Vector, target_ref_local: Vector, target_ref_w: Vector) -> None:
         """Solver ortonormal direto (identico a rebuild_hands_blender.py): ZERO singularidade 180 deg!"""
@@ -406,8 +463,8 @@ def main() -> None:
         b.rotation_quaternion = (base_w.inverted() @ R_des).to_quaternion().normalized()
         bpy.context.view_layer.update()
 
-    def solve_two_bone_ik_arm(side: str, target_wrist_w: Vector, pole_dir_w: Vector, roll_ref_local: Vector, roll_ref_w: Vector) -> None:
-        """2-Bone IK com -pole no umero (identico a rebuild_hands_blender.py — ZERO torcao de 180 deg no ombro!)."""
+    def solve_two_bone_ik_arm(side: str, target_wrist_w: Vector, pole_dir_w: Vector, roll_ref_local: Vector, roll_ref_w: Vector | None) -> None:
+        """2-Bone IK com -pole no umero (ZERO torcao de 180 deg no ombro!). Se roll_ref_w=None, alinha antebraco ao plano anatomico da dobra do cotovelo (0 singularidade!)."""
         arm_b = f"mixamorig:{side}Arm"
         fore_b = f"mixamorig:{side}ForeArm"
         hand_b = f"mixamorig:{side}Hand"
@@ -416,18 +473,27 @@ def main() -> None:
         l1 = (arm_obj.matrix_world @ pb[fore_b].head - sh_pos).length
         l2 = (arm_obj.matrix_world @ pb[hand_b].head - (arm_obj.matrix_world @ pb[fore_b].head)).length
         to_t = target_wrist_w - sh_pos
-        d = max(0.06, min(to_t.length, (l1 + l2) * 0.988))
-        fwd = to_t.normalized()
-        cos_a = max(-1.0, min(1.0, (l1 * l1 + d * d - l2 * l2) / (2.0 * l1 * d)))
+        d_min = abs(l1 - l2) + 0.032
+        d_max = (l1 + l2) * 0.988
+        fwd = to_t.normalized() if to_t.length > 1e-4 else Vector((0.0, -1.0, 0.0))
+        d = max(d_min, min(to_t.length, d_max))
+        clamped_target = sh_pos + fwd * d
+        cos_a = max(-0.995, min(0.995, (l1 * l1 + d * d - l2 * l2) / (2.0 * l1 * d)))
         ang_a = math.acos(cos_a)
         pole = pole_dir_w - fwd * pole_dir_w.dot(fwd)
         pole = pole.normalized() if pole.length > 1e-4 else Vector((0.0, 0.0, -1.0))
         dir_upper = (fwd * math.cos(ang_a) + pole * math.sin(ang_a)).normalized()
+        # Derivada analitica exata de dir_upper: SEMPRE 90.0 deg perpendicular a dir_upper mesmo em ang_a=90 deg (ZERO flip 180 deg!)
+        upper_roll_in = (fwd * math.sin(ang_a) - pole * math.cos(ang_a)).normalized()
         elbow_pos = sh_pos + dir_upper * l1
-        dir_fore = (target_wrist_w - elbow_pos).normalized()
-        # ATENCAO CRITICA (ERR-031): -pole mantem a face anterior do braco (colZ) para FRENTE/CIMA sem torcer o ombro!
-        aim_bone_y_and_roll(arm_b, dir_upper, Vector((0.0, 0.0, 1.0)), -pole)
-        aim_bone_y_and_roll(fore_b, dir_fore, roll_ref_local, roll_ref_w)
+        dir_fore = (clamped_target - elbow_pos).normalized()
+        if roll_ref_w is None:
+            fore_ref_w = -dir_upper - dir_fore * (-dir_upper).dot(dir_fore)
+            fore_ref_w = fore_ref_w.normalized() if fore_ref_w.length > 1e-4 else upper_roll_in
+        else:
+            fore_ref_w = roll_ref_w
+        aim_bone_y_and_roll(arm_b, dir_upper, Vector((0.0, 0.0, 1.0)), upper_roll_in)
+        aim_bone_y_and_roll(fore_b, dir_fore, roll_ref_local, fore_ref_w)
         bpy.context.view_layer.update()
 
     def align_right_hand_for_gun(des_fwd_w: Vector, des_up_w: Vector) -> None:
@@ -444,103 +510,143 @@ def main() -> None:
         R_des_palm_w = Matrix((p_w, f_w, t_w)).transposed()
         set_bone_world_rot("mixamorig:LeftHand", R_des_palm_w @ R_PALM_IN_LH_INV)
 
-    def align_left_hand_flashlight(des_beam_w: Vector) -> None:
-        lh = pb["mixamorig:LeftHand"]
-        lh_w = (arm_obj.matrix_world @ lh.matrix).to_3x3().normalized()
-        z_w = (lh_w @ fl_beam_in_lh).normalized()
-        rot_q = z_w.rotation_difference(des_beam_w.normalized())
-        set_bone_world_rot("mixamorig:LeftHand", rot_q.to_matrix() @ lh_w)
+    def align_left_hand_flashlight_side_grip(des_beam_w: Vector, knuckles_out_hint: Vector = Vector((0.92, 0.0, 0.38))) -> None:
+        """Orientacao ortonormal 3-eixos para PEGADA LATERAL na lanterna:
+        - facho (fl_basis.z) -> des_beam_w (para frente)
+        - costas da mao / nos (fl_basis.y) -> para fora-esquerda (+X/+Z), logo PALMA agarra a LATERAL da lanterna!
+        - polegar no topo, dedos abracando pela lateral/baixo (ZERO mao torta por baixo!).
+        """
+        w_z = des_beam_w.normalized()
+        w_y = knuckles_out_hint - w_z * knuckles_out_hint.dot(w_z)
+        if w_y.length < 1e-4:
+            w_y = Vector((1.0, 0.0, 0.0))
+        w_y.normalize()
+        w_x = w_y.cross(w_z).normalized()
+        w_y = w_z.cross(w_x).normalized()
+        R_des_fl_w = Matrix((w_x, w_y, w_z)).transposed()
+        set_bone_world_rot("mixamorig:LeftHand", R_des_fl_w @ R_FL_IN_LH_INV)
 
-    def pose_left_flashlight_relaxed(sway_l: float = 0.0, crouch: bool = False, tilt_z: float = -0.35) -> None:
-        """Braco esquerdo limpo e natural segurando lanterna tatica a frente (identico ao 4d93c5d aprovado!)."""
+    def pose_left_flashlight_side(sway_l: float = 0.0, crouch: bool = False, tilt_z: float = -0.26) -> None:
+        """Braco esquerdo com pegada LATERAL natural na lanterna e folga garantida ACIMA da coxa ao agachar!"""
+        des_beam = Vector((0.0, -0.96, tilt_z)).normalized()
+        knuckles_side = Vector((0.94, 0.0, 0.34)).normalized()
         if not crouch:
-            set_q("mixamorig:LeftShoulder", -2.0, 2.0, 6.0)
-            aim_bone_y_and_roll("mixamorig:LeftArm", Vector((0.26, -0.14 + sway_l, -0.95)), Vector((0.0, 0.0, 1.0)), Vector((-0.60, -0.76, -0.20)))
-            aim_bone_y_and_roll("mixamorig:LeftForeArm", Vector((-0.24, -0.84 + sway_l, -0.46)), fl_beam_in_lf, Vector((0.0, -0.94, tilt_z)))
+            set_q("mixamorig:LeftShoulder", -1.5, 2.0, 4.0)
+            bpy.context.view_layer.update()
+            sh_l = arm_obj.matrix_world @ pb["mixamorig:LeftArm"].head
+            # Mao na altura natural da cintura/costela lateral, levemente afastada do quadril, segurando pela LATERAL!
+            target_lh = Vector((sh_l.x + 0.055, sh_l.y - 0.255 + sway_l * 0.45, sh_l.z - 0.255))
+            solve_two_bone_ik_arm("Left", target_lh, Vector((0.55, 0.48, -0.68)), fl_back_in_lf, knuckles_side)
+            align_left_hand_flashlight_side_grip(des_beam, knuckles_side)
         else:
+            # AGACHADA: mantem mao + lanterna CLARAMENTE ACIMA E POR FORA da coxa/joelho esquerdo levantado!
             set_q("mixamorig:LeftShoulder", -2.0, 4.0, 4.0)
-            aim_bone_y_and_roll("mixamorig:LeftArm", Vector((0.18, 0.06 + sway_l, -0.98)), Vector((0.0, 0.0, 1.0)), Vector((-0.60, -0.76, -0.20)))
-            aim_bone_y_and_roll("mixamorig:LeftForeArm", Vector((-0.24, -0.88 + sway_l, -0.38)), fl_beam_in_lf, Vector((0.0, -0.95, -0.28)))
-        align_left_hand_flashlight(Vector((0.0, -0.94, tilt_z)).normalized())
+            bpy.context.view_layer.update()
+            sh_l = arm_obj.matrix_world @ pb["mixamorig:LeftArm"].head
+            thigh_top = get_lthigh_max_z()
+            safe_z = max(sh_l.z - 0.165, thigh_top + 0.125)
+            target_lh = Vector((max(sh_l.x + 0.085, 0.215), sh_l.y - 0.265 + sway_l * 0.35, safe_z))
+            solve_two_bone_ik_arm("Left", target_lh, Vector((0.72, 0.38, -0.58)), fl_back_in_lf, knuckles_side)
+            align_left_hand_flashlight_side_grip(des_beam, knuckles_side)
 
     def pose_right_arm_relaxed(sway_r: float = 0.0, crouch: bool = False) -> None:
-        """Braco direito relaxado natural (elimina ghost-rifle em Crouch_Idle e Crouch_Walk!)."""
         if not crouch:
-            set_q("mixamorig:RightShoulder", 0.0, 0.0, -8.0)
+            set_q("mixamorig:RightShoulder", 0.0, 0.0, -6.0)
             aim_bone_y_and_roll("mixamorig:RightArm", Vector((-0.14, 0.06 + sway_r, -0.985)), Vector((0.0, 0.0, 1.0)), Vector((0.35, -0.92, 0.0)))
             aim_bone_y_and_roll("mixamorig:RightForeArm", Vector((-0.10, -0.22 + sway_r, -0.97)), Vector((0.0, 0.0, 1.0)), Vector((0.75, -0.65, 0.0)))
             set_q("mixamorig:RightHand", 0.0, 0.0, -6.0)
         else:
-            set_q("mixamorig:RightShoulder", 4.0, 2.0, -10.0)
-            aim_bone_y_and_roll("mixamorig:RightArm", Vector((-0.12, 0.14 + sway_r, -0.98)), Vector((0.0, 0.0, 1.0)), Vector((0.35, -0.92, 0.0)))
-            aim_bone_y_and_roll("mixamorig:RightForeArm", Vector((0.08, -0.82 + sway_r, -0.56)), Vector((0.0, 0.0, 1.0)), Vector((0.80, -0.55, 0.0)))
+            # Braco direito agachada fora da coxa direita (equilibrio furtivo natural, zero clipping!)
+            set_q("mixamorig:RightShoulder", 2.0, 2.0, -6.0)
+            bpy.context.view_layer.update()
+            sh_r = arm_obj.matrix_world @ pb["mixamorig:RightArm"].head
+            target_rh = Vector((min(sh_r.x - 0.075, -0.205), sh_r.y - 0.18 + sway_r * 0.30, sh_r.z - 0.24))
+            solve_two_bone_ik_arm("Right", target_rh, Vector((-0.78, 0.42, -0.46)), Vector((0.0, 0.0, 1.0)), Vector((0.40, -0.80, 0.45)))
             set_q("mixamorig:RightHand", 0.0, 0.0, -6.0)
         bpy.context.view_layer.update()
 
     def pose_long_gun_low_ready(breath: float = 0.0, crouch: bool = False) -> None:
-        """Patrulha low-ready (2 maos na diagonal na frente do peito, fiel a 'PRONTA/PATRULHA' — ZERO arma nas costas!)."""
-        set_q("mixamorig:RightShoulder", 2.0, 6.0, -4.0)
-        set_q("mixamorig:LeftShoulder", 2.0, 14.0, 4.0)
+        """Patrulha low-ready (postura feminina ereta, 2 maos na diagonal na frente do corpo, mao esq. no CANO/GUARDA-MAO!)."""
+        set_q("mixamorig:RightShoulder", 0.0, 4.0, -4.0)
+        set_q("mixamorig:LeftShoulder", 0.0, 14.0, 4.0)
         bpy.context.view_layer.update()
         sh_r = arm_obj.matrix_world @ pb["mixamorig:RightArm"].head
-        des_fwd = Vector((0.54, -0.71, (-0.42 if crouch else -0.45) + 0.012 * breath)).normalized()
+        des_fwd = Vector((0.56, -0.70, (-0.38 if crouch else -0.44) + 0.010 * breath)).normalized()
         des_up = Vector((-0.24, -0.34, 0.91)).normalized()
         left_side = des_up.cross(des_fwd).normalized()
-        target_rh = Vector((sh_r.x - 0.015, sh_r.y - 0.185, sh_r.z - (0.28 if crouch else 0.32) + 0.008 * breath))
+        target_rh = Vector((sh_r.x - 0.01, sh_r.y - 0.165, sh_r.z - (0.24 if crouch else 0.29) + 0.006 * breath))
         solve_two_bone_ik_arm("Right", target_rh, Vector((-0.78, 0.45, -0.42)), Vector((0.0, 0.0, 1.0)), Vector((0.35, -0.65, 0.65)))
         align_right_hand_for_gun(des_fwd, des_up)
         rh_w = arm_obj.matrix_world @ pb["mixamorig:RightHand"].head
-        target_lh = rh_w + des_fwd * 0.242 - des_up * 0.012 + left_side * 0.036
+        # Mao esquerda bem a frente segurando o guarda-mao/cano (0.315m adiante da mao direita!)
+        target_lh = rh_w + des_fwd * 0.315 + des_up * 0.012 + left_side * 0.044
         des_palm = (des_up * 0.84 - left_side * 0.54).normalized()
-        des_finger = (-left_side * 0.72 + des_fwd * 0.38 + des_up * 0.56).normalized()
-        solve_two_bone_ik_arm("Left", target_lh, Vector((0.48, 0.28, -0.83)), l_palm_in_lf, des_palm)
+        des_finger = (-left_side * 0.68 + des_fwd * 0.36 + des_up * 0.63).normalized()
+        solve_two_bone_ik_arm("Left", target_lh, Vector((0.46, 0.24, -0.85)), l_palm_in_lf, des_palm)
         align_left_hand_palm(des_palm, des_finger)
 
     def pose_long_gun_aim(recoil: float = 0.0, breath: float = 0.0) -> None:
-        """Mira Rifle/Escopeta: coronha apoiada NA FRENTE do ombro direito + palma esquerda supinada (+Z >= 0.85)!"""
-        set_q("mixamorig:RightShoulder", -2.0, 8.0 - 6.0 * recoil, 4.0)
-        set_q("mixamorig:LeftShoulder", -2.0, 32.0, 8.0)
+        """Mira Rifle M4 / Escopeta Cano Duplo:
+        - Coronha firmemente encostada NA FRENTE do ombro direito (bolso clavicular),
+        - Mao esquerda estendida a frente SEGURANDO O CANO / TELHA FRONTAL (+0.325m a frente da mao dir., palma supinada +Z>=0.82)!
+        """
+        set_q("mixamorig:RightShoulder", -2.0, 10.0 - 6.0 * recoil, 3.0)
+        set_q("mixamorig:LeftShoulder", -2.0, 34.0, 6.0)
         bpy.context.view_layer.update()
         sh_r = arm_obj.matrix_world @ pb["mixamorig:RightArm"].head
-        pitch_up = 0.14 * recoil + 0.006 * breath
+        sh_l = arm_obj.matrix_world @ pb["mixamorig:LeftArm"].head
+        pitch_up = 0.14 * recoil + 0.005 * breath
         des_fwd = Vector((0.0, -math.cos(pitch_up), math.sin(pitch_up))).normalized()
         des_up = Vector((0.0, math.sin(pitch_up), math.cos(pitch_up))).normalized()
         left_side = Vector((1.0, 0.0, 0.0))
+        # Recua o punho direito para a soleira encostar firme no ombro e garante alcance anatomico da mao esquerda no CANO!
         target_rh = Vector((
-            sh_r.x + 0.015,
-            sh_r.y - 0.285 + 0.036 * recoil,
-            sh_r.z - 0.048 + 0.014 * recoil + 0.004 * breath,
+            sh_r.x + 0.052,
+            sh_r.y - 0.214 + 0.032 * recoil,
+            sh_r.z - 0.044 + 0.012 * recoil + 0.004 * breath,
         ))
-        solve_two_bone_ik_arm("Right", target_rh, Vector((-0.56, 0.26, -0.78)), Vector((0.0, 0.0, 1.0)), Vector((0.20, -0.30, 0.93)))
+        lh_offset = des_fwd * 0.325 + des_up * 0.054 + left_side * 0.044
+        # Garante que target_lh sempre cabe dentro do alcance natural do braco esquerdo (<= 0.438m) sem recuar demais o cotovelo direito!
+        cand_lh = target_rh + lh_offset
+        reach_l = (cand_lh - sh_l).length
+        if reach_l > 0.438:
+            pull = min(0.15, reach_l - 0.428)
+            to_shl = (sh_l - cand_lh).normalized()
+            target_rh = target_rh + to_shl * (pull * 1.05)
+            target_rh.y = min(target_rh.y, sh_r.y - 0.070)
+        # Pole outward-right (-0.82, 0.35, -0.45) + roll anatomico da dobra do cotovelo (None): ZERO flip 180 deg garantido!
+        solve_two_bone_ik_arm("Right", target_rh, Vector((-0.82, 0.35, -0.45)), Vector((0.0, 0.0, 1.0)), None)
         align_right_hand_for_gun(des_fwd, des_up)
         rh_w = arm_obj.matrix_world @ pb["mixamorig:RightHand"].head
-        target_lh = rh_w + des_fwd * 0.245 + des_up * 0.036 + left_side * 0.058
-        des_palm = (des_up * 0.86 - left_side * 0.51).normalized()
-        des_finger = (-left_side * 0.52 + des_up * 0.80 + des_fwd * 0.28).normalized()
-        solve_two_bone_ik_arm("Left", target_lh, Vector((0.26, 0.14, -0.95)), l_palm_in_lf, des_palm)
+        # Mao esquerda avancada (+0.325m) segurando firmemente o CANO / GUARDA-MAO FRONTAL por baixo (palma supinada)!
+        target_lh = rh_w + lh_offset
+        des_palm = (des_up * 0.85 - left_side * 0.52).normalized()
+        des_finger = (-left_side * 0.50 + des_up * 0.82 + des_fwd * 0.26).normalized()
+        solve_two_bone_ik_arm("Left", target_lh, Vector((0.28, 0.14, -0.95)), l_palm_in_lf, des_palm)
         align_left_hand_palm(des_palm, des_finger)
 
     def pose_pistol_harries(recoil: float = 0.0, breath: float = 0.0) -> None:
-        """Mira Pistola Glock 19 Harries: cano reto a frente (+Z=1.0) + lanterna colada sob o punho direito!"""
-        set_q("mixamorig:RightShoulder", 0.0, 8.0 - 6.0 * recoil, 8.0)
-        set_q("mixamorig:LeftShoulder", -2.0, 16.0, 6.0)
+        """Mira Pistola Glock 19 Harries: cano reto a frente + lanterna em PEGADA LATERAL firme sob o punho direito!"""
+        set_q("mixamorig:RightShoulder", 0.0, 8.0 - 6.0 * recoil, 6.0)
+        set_q("mixamorig:LeftShoulder", -2.0, 18.0, 5.0)
         bpy.context.view_layer.update()
         sh_r = arm_obj.matrix_world @ pb["mixamorig:RightArm"].head
-        pitch_up = 0.22 * recoil + 0.006 * breath
+        pitch_up = 0.22 * recoil + 0.005 * breath
         des_fwd = Vector((0.0, -math.cos(pitch_up), math.sin(pitch_up))).normalized()
         des_up = Vector((0.0, math.sin(pitch_up), math.cos(pitch_up))).normalized()
         target_rh = Vector((
-            sh_r.x + 0.070,
-            sh_r.y - 0.448 + 0.042 * recoil,
-            sh_r.z - 0.052 + 0.058 * recoil + 0.004 * breath,
+            sh_r.x + 0.072,
+            sh_r.y - 0.435 + 0.040 * recoil,
+            sh_r.z - 0.048 + 0.054 * recoil + 0.004 * breath,
         ))
         solve_two_bone_ik_arm("Right", target_rh, Vector((-0.62, 0.15, -0.77)), Vector((0.0, 0.0, 1.0)), Vector((0.25, -0.35, 0.90)))
         align_right_hand_for_gun(des_fwd, des_up)
         rh_w = arm_obj.matrix_world @ pb["mixamorig:RightHand"].head
-        target_lh = Vector((rh_w.x + 0.068, rh_w.y + 0.042, rh_w.z - 0.064 + 0.004 * breath))
-        des_beam = Vector((0.0, -math.cos(pitch_up * 0.45), math.sin(pitch_up * 0.45) - 0.02)).normalized()
-        solve_two_bone_ik_arm("Left", target_lh, Vector((0.55, -0.15, -0.82)), fl_beam_in_lf, des_beam)
-        align_left_hand_flashlight(des_beam)
+        target_lh = Vector((rh_w.x + 0.076, rh_w.y + 0.036, rh_w.z - 0.056 + 0.004 * breath))
+        des_beam = Vector((0.0, -math.cos(pitch_up * 0.45), math.sin(pitch_up * 0.45) - 0.015)).normalized()
+        knuckles_harries = Vector((0.92, 0.0, 0.39)).normalized()
+        solve_two_bone_ik_arm("Left", target_lh, Vector((0.58, -0.10, -0.81)), fl_back_in_lf, knuckles_harries)
+        align_left_hand_flashlight_side_grip(des_beam, knuckles_harries)
 
     def create_fresh_action(name: str):
         old = bpy.data.actions.get(name)
@@ -561,14 +667,12 @@ def main() -> None:
             b.keyframe_insert(data_path="rotation_quaternion", frame=frame)
 
     def bake_pose_list(target_name: str, baked: list[dict], out_len: int, dz_shift: float, loop: bool) -> object:
-        """Escreve uma lista de poses garantindo continuidade de hemisferio (dot >= 0) em TODOS os ossos!"""
         if loop and len(baked) >= 2:
             baked[-1] = {
                 "hips_loc": baked[0]["hips_loc"].copy(),
                 **{bn: baked[0][bn].copy() for bn in KEY_BONES},
             }
 
-        # Continuidade estrita de hemisferio (ERR-031): NENHUM quaternion pula de q para -q!
         for i in range(1, len(baked)):
             for bn in KEY_BONES:
                 prev_q = baked[i - 1][bn]
@@ -588,47 +692,45 @@ def main() -> None:
         return act
 
     new_actions = {}
-    base_frames_for_combat = {}  # guarda frame 0 de Aim_Idle e LongGun_Aim para Recoil & Reload!
+    base_frames_for_combat = {}
 
     for target_name, _rel_fbx, n_samp, out_len, mode, loop in SPECS:
         data = mocap_cache[target_name]
         f_list = data["frames"]
         y_start = f_list[0]["hips_yaw"]
-        y_end = f_list[-1]["hips_yaw"]
-        total_turn = y_end - y_start
 
         baked = []
         min_all_z = 99.0
         spine2_yaws = []
         min_fsep = 99.0
         max_arm_step_deg = 0.0
+        worst_arm_bone = ""
         min_gun_neg_y = 9.0
         max_gun_abs_z = 0.0
         min_palm_z = 9.0
+        min_rh_lh_dist = 9.0
+        min_crouch_hand_clear = 9.0
 
         for idx, fr in enumerate(f_list):
             reset_pose()
             phase = 2.0 * math.pi * (idx / float(max(1, len(f_list) - 1)))
             br = math.sin(phase)
 
-            # 1. Altura vertical relativa do mocap no Hips (In Place: X/Z horizontais = 0!)
             pb["mixamorig:Hips"].location = Vector((0.0, fr["hips_dz"] / arm_obj.scale.x, 0.0))
 
-            # 2. Para turn 90 left/right, desconta o root-yaw progressivo para virar ciclo In-Place limpo!
             yaw_cancel = -(fr["hips_yaw"] - y_start) if mode in TURN_MODES else 0.0
             R_cancel = Matrix.Rotation(yaw_cancel, 3, "Z")
 
-            # 3. Aplica World-Space Delta Retargeting de cima para baixo na hierarquia!
             deltas = fr["deltas"]
             for bn in KEY_BONES:
                 if bn in deltas and bn in dst_rest_w_rot:
                     R_target_w = (R_cancel @ deltas[bn]) @ dst_rest_w_rot[bn]
                     set_bone_world_rot(bn, R_target_w)
 
-            # 4. Estabilizacao de tronco + postura de bracos limpa e especifica por modo
+            # Ajustes de postura feminina + bracos especificos por modo
             if mode == "female_idle":
                 guide_torso_yaw(0.0, 0.35, 0.45)
-                pose_left_flashlight_relaxed(-0.012 * br, False, -0.35)
+                pose_left_flashlight_side(-0.012 * br, False, -0.26)
             elif mode == "female_walk":
                 hips_y = get_bone_world_yaw("mixamorig:Hips")
                 rotate_bone_world_z("mixamorig:Hips", -hips_y * 0.72)
@@ -639,7 +741,7 @@ def main() -> None:
                     pb["mixamorig:LeftUpLeg"].rotation_quaternion = (pb["mixamorig:LeftUpLeg"].rotation_quaternion @ Euler((0.0, 0.0, math.radians(-3.2)), "XYZ").to_quaternion()).normalized()
                     pb["mixamorig:RightUpLeg"].rotation_quaternion = (pb["mixamorig:RightUpLeg"].rotation_quaternion @ Euler((0.0, 0.0, math.radians(3.2)), "XYZ").to_quaternion()).normalized()
                     bpy.context.view_layer.update()
-                pose_left_flashlight_relaxed(0.06 * math.cos(phase), False, -0.32)
+                pose_left_flashlight_side(0.05 * math.cos(phase), False, -0.24)
                 spine2_yaws.append(math.degrees(get_bone_world_yaw("mixamorig:Spine2")))
             elif mode == "female_run":
                 guide_torso_yaw(0.0, 0.75, 0.85)
@@ -649,26 +751,49 @@ def main() -> None:
                     pb["mixamorig:LeftUpLeg"].rotation_quaternion = (pb["mixamorig:LeftUpLeg"].rotation_quaternion @ Euler((0.0, 0.0, math.radians(-4.0)), "XYZ").to_quaternion()).normalized()
                     pb["mixamorig:RightUpLeg"].rotation_quaternion = (pb["mixamorig:RightUpLeg"].rotation_quaternion @ Euler((0.0, 0.0, math.radians(4.0)), "XYZ").to_quaternion()).normalized()
                     bpy.context.view_layer.update()
-                pose_left_flashlight_relaxed(0.10 * math.cos(phase), False, -0.28)
+                pose_left_flashlight_side(0.08 * math.cos(phase), False, -0.22)
             elif mode in ("crouch_idle", "crouch_walk"):
-                # Alinha tronco suavemente p/ frente e remove ghost-rifle do pack pro_rifle!
                 hips_y = get_bone_world_yaw("mixamorig:Hips")
-                rotate_bone_world_z("mixamorig:Hips", (-math.radians(12.0) - hips_y) * 0.55)
-                guide_torso_yaw(-6.0, 0.85, 0.90)
-                sw = 0.08 * math.cos(phase) if mode == "crouch_walk" else 0.01 * br
+                rotate_bone_world_z("mixamorig:Hips", (-math.radians(10.0) - hips_y) * 0.55)
+                feminize_posture(target_lean_deg=8.0, narrow_legs_deg=0.0, is_crouch=True)
+                guide_torso_yaw(-5.0, 0.85, 0.90)
+                sw = 0.06 * math.cos(phase) if mode == "crouch_walk" else 0.01 * br
                 pose_right_arm_relaxed(sw, True)
-                pose_left_flashlight_relaxed(-sw * 0.7, True, -0.28)
+                pose_left_flashlight_side(-sw * 0.6, True, -0.22)
+                # Verifica folga real contra o topo da coxa esquerda!
+                lh_z = (arm_obj.matrix_world @ pb["mixamorig:LeftHand"].head).z
+                min_crouch_hand_clear = min(min_crouch_hand_clear, lh_z - get_lthigh_max_z())
             elif mode in ("pistol_aim", "pistol_walk", "pistol_turn_l", "pistol_turn_r", "crouch_pistol_aim", "crouch_pistol_walk", "crouch_p_turn_l", "crouch_p_turn_r"):
-                # Tronco estavel em postura de pistola (-14 deg) enquanto pernas/quadril executam o mocap real!
-                guide_torso_yaw(-14.0, 0.92, 0.95)
+                is_cr = mode.startswith("crouch")
+                if mode == "pistol_walk":
+                    # Base feminina walking.fbx: estabiliza quadril e garante pes livres!
+                    hips_y = get_bone_world_yaw("mixamorig:Hips")
+                    rotate_bone_world_z("mixamorig:Hips", -hips_y * 0.65)
+                else:
+                    feminize_posture(target_lean_deg=(7.0 if is_cr else 4.0), narrow_legs_deg=3.5, is_crouch=is_cr)
+                guide_torso_yaw(-14.0, 0.92, 0.96)
                 pose_pistol_harries(0.0, br)
             elif mode in ("lg_idle", "lg_walk", "lg_run", "crouch_lg_idle", "crouch_lg_walk"):
-                # Tronco estavel p/ patrulha low-ready (-12 deg) com Rifle/Escopeta sempre na frente do peito!
-                guide_torso_yaw(-12.0, 0.88, 0.92)
-                pose_long_gun_low_ready(br, crouch=(mode in ("crouch_lg_idle", "crouch_lg_walk")))
+                is_cr = mode.startswith("crouch")
+                if not is_cr:
+                    # Patrulha sobre base FEMININA (female/idle, walking, running) -> postura elegante e natural!
+                    if mode == "lg_walk":
+                        hips_y = get_bone_world_yaw("mixamorig:Hips")
+                        rotate_bone_world_z("mixamorig:Hips", -hips_y * 0.65)
+                else:
+                    feminize_posture(target_lean_deg=8.0, narrow_legs_deg=0.0, is_crouch=True)
+                guide_torso_yaw(-12.0, 0.88, 0.94)
+                pose_long_gun_low_ready(br, crouch=is_cr)
             elif mode in ("lg_aim", "lg_aim_walk", "lg_turn_l", "lg_turn_r", "crouch_lg_aim", "crouch_lg_aim_walk", "crouch_lg_turn_l", "crouch_lg_turn_r"):
-                # Postura bladed ideal (-22 deg no peito, cabeca 0 deg) -> ombro direito a frente sem nunca clipar nas costas!
-                guide_torso_yaw(-22.0, 0.92, 0.96)
+                is_cr = mode.startswith("crouch")
+                if mode == "lg_aim_walk":
+                    hips_y = get_bone_world_yaw("mixamorig:Hips")
+                    rotate_bone_world_z("mixamorig:Hips", -hips_y * 0.65)
+                else:
+                    if mode == "crouch_lg_aim_walk":
+                        rotate_bone_world_z("mixamorig:Hips", math.radians(-10.0))
+                    feminize_posture(target_lean_deg=(7.0 if is_cr else 4.5), narrow_legs_deg=3.8, is_crouch=is_cr)
+                guide_torso_yaw(-28.0, 0.92, 0.96)
                 pose_long_gun_aim(0.0, br)
             elif mode == "death_front":
                 pass
@@ -687,6 +812,9 @@ def main() -> None:
                 min_all_z = min(min_all_z, mz)
 
             # Telemetria por frame
+            rh_w_p = arm_obj.matrix_world @ pb["mixamorig:RightHand"].head
+            lh_w_p = arm_obj.matrix_world @ pb["mixamorig:LeftHand"].head
+            min_rh_lh_dist = min(min_rh_lh_dist, (lh_w_p - rh_w_p).length)
             rh_m = (arm_obj.matrix_world @ pb["mixamorig:RightHand"].matrix).to_3x3().normalized()
             gun_fwd = (rh_m @ R_GUN_IN_RH).col[2].normalized()
             min_gun_neg_y = min(min_gun_neg_y, -gun_fwd.y)
@@ -702,7 +830,10 @@ def main() -> None:
             if baked:
                 for abn in ARM_BONES:
                     d = min(1.0, abs(baked[-1][abn].dot(pose_snap[abn])))
-                    max_arm_step_deg = max(max_arm_step_deg, math.degrees(2.0 * math.acos(d)))
+                    ang_d = math.degrees(2.0 * math.acos(d))
+                    if ang_d > max_arm_step_deg:
+                        max_arm_step_deg = ang_d
+                        worst_arm_bone = f"{abn}@f{idx}"
             baked.append(pose_snap)
 
         dz_shift = 0.0 if mode == "death_front" else (-min_all_z / arm_obj.scale.x)
@@ -712,7 +843,6 @@ def main() -> None:
         act = bake_pose_list(target_name, baked, out_len, dz_shift, loop)
         new_actions[target_name] = act
 
-        # Validacao rigida em tempo de build (ERR-031): falha IMEDIATAMENTE se houver flip de braco ou cano torto!
         is_aim_mode = mode in (
             "pistol_aim", "pistol_walk", "pistol_turn_l", "pistol_turn_r",
             "crouch_pistol_aim", "crouch_pistol_walk", "crouch_p_turn_l", "crouch_p_turn_r",
@@ -725,17 +855,21 @@ def main() -> None:
         )
         step_limit = 65.0 if mode == "death_front" else 35.0
         if max_arm_step_deg > step_limit:
-            raise RuntimeError(f"FALHA SANIDADE BRACO em {target_name}: salto de {max_arm_step_deg:.1f}deg > {step_limit}deg!")
+            raise RuntimeError(f"FALHA SANIDADE BRACO em {target_name} ({worst_arm_bone}): salto de {max_arm_step_deg:.1f}deg > {step_limit}deg!")
         if is_aim_mode and (min_gun_neg_y < 0.96 or max_gun_abs_z > 0.15):
             raise RuntimeError(f"FALHA CANO EM MIRA em {target_name}: min(-gunY)={min_gun_neg_y:.2f} max|gunZ|={max_gun_abs_z:.2f}!")
-        if is_lg_aim and min_palm_z < 0.78:
-            raise RuntimeError(f"FALHA PALMA SUPINADA em {target_name}: min_palm_z={min_palm_z:.2f} < 0.78!")
+        if is_lg_aim and (min_palm_z < 0.78 or min_rh_lh_dist < 0.295):
+            raise RuntimeError(f"FALHA PEGADA CANO/PALMA em {target_name}: palm_z={min_palm_z:.2f}, rh->lh={min_rh_lh_dist:.3f}m!")
+        if mode in ("crouch_idle", "crouch_walk") and min_crouch_hand_clear < 0.06:
+            raise RuntimeError(f"FALHA CLIPPING COXA em {target_name}: folga={min_crouch_hand_clear:+.3f}m < 0.06m!")
 
         extra = ""
         if spine2_yaws:
             extra = f" sp2_span={max(spine2_yaws)-min(spine2_yaws):.2f}deg"
+        elif mode in ("crouch_idle", "crouch_walk"):
+            extra = f" thigh_clear={min_crouch_hand_clear:+.3f}m"
         elif is_lg_aim:
-            extra = f" gunFwd>={min_gun_neg_y:.2f} |gunZ|<={max_gun_abs_z:.2f} palmZ>={min_palm_z:+.2f}"
+            extra = f" rh->lh={min_rh_lh_dist:.3f}m gunFwd>={min_gun_neg_y:.2f} palmZ>={min_palm_z:+.2f}"
         elif is_aim_mode:
             extra = f" gunFwd>={min_gun_neg_y:.2f} |gunZ|<={max_gun_abs_z:.2f}"
         elif mode == "death_front":
@@ -745,7 +879,7 @@ def main() -> None:
             extra = f" final_head_z={hz:.3f}m"
         print(f"  [MOCAP] {target_name:24s} maxArmStep={max_arm_step_deg:4.1f}deg fsep={min_fsep:.2f}m{extra}")
 
-    # 3. Re-grava Shoot_Recoil, LongGun_Recoil e Reload_Pistol SOBRE a exata postura Mixamo (zero salto de 40 deg!)
+    # 3. Re-grava Shoot_Recoil, LongGun_Recoil e Reload_Pistol sobre base Mixamo feminilizada (0 deg snap!)
     def apply_base_frame(fr: dict) -> None:
         reset_pose()
         pb["mixamorig:Hips"].location = Vector((0.0, fr["hips_dz"] / arm_obj.scale.x, 0.0))
@@ -754,12 +888,12 @@ def main() -> None:
             if bn in deltas and bn in dst_rest_w_rot:
                 set_bone_world_rot(bn, deltas[bn] @ dst_rest_w_rot[bn])
 
-    # 3a. Shoot_Recoil (base = Aim_Idle frame 0)
     fr_p, dz_p = base_frames_for_combat["Aim_Idle"]
     baked_sr = []
     for rec in [0.0, 1.0, 0.38, -0.06, 0.0]:
         apply_base_frame(fr_p)
-        guide_torso_yaw(-14.0, 0.92, 0.95)
+        feminize_posture(target_lean_deg=4.0, narrow_legs_deg=3.5, is_crouch=False)
+        guide_torso_yaw(-14.0, 0.92, 0.96)
         pose_pistol_harries(recoil=rec, breath=0.0)
         bpy.context.view_layer.update()
         baked_sr.append({
@@ -767,14 +901,13 @@ def main() -> None:
             **{bn: pb[bn].rotation_quaternion.copy() for bn in KEY_BONES},
         })
     new_actions["Shoot_Recoil"] = bake_pose_list("Shoot_Recoil", baked_sr, 10, dz_p, False)
-    print("  [COMBAT] Shoot_Recoil             re-gravado sobre base Mixamo Aim_Idle (0 deg snap)")
 
-    # 3b. LongGun_Recoil (base = LongGun_Aim frame 0)
     fr_lg, dz_lg = base_frames_for_combat["LongGun_Aim"]
     baked_lgr = []
     for rec in [0.0, 1.0, 0.42, -0.05, 0.0]:
         apply_base_frame(fr_lg)
-        guide_torso_yaw(-22.0, 0.92, 0.96)
+        feminize_posture(target_lean_deg=4.5, narrow_legs_deg=3.8, is_crouch=False)
+        guide_torso_yaw(-28.0, 0.92, 0.96)
         pose_long_gun_aim(recoil=rec, breath=0.0)
         bpy.context.view_layer.update()
         baked_lgr.append({
@@ -782,9 +915,7 @@ def main() -> None:
             **{bn: pb[bn].rotation_quaternion.copy() for bn in KEY_BONES},
         })
     new_actions["LongGun_Recoil"] = bake_pose_list("LongGun_Recoil", baked_lgr, 10, dz_lg, False)
-    print("  [COMBAT] LongGun_Recoil           re-gravado sobre base Mixamo LongGun_Aim (0 deg snap)")
 
-    # 3c. Reload_Pistol (base = Aim_Idle frame 0 — pernas firmes, maos recarregam na frente do peito!)
     baked_rl = []
     for step_t, l_off in [
         (0.0, None),
@@ -794,7 +925,8 @@ def main() -> None:
         (0.0, None),
     ]:
         apply_base_frame(fr_p)
-        guide_torso_yaw(-14.0, 0.92, 0.95)
+        feminize_posture(target_lean_deg=4.0, narrow_legs_deg=3.5, is_crouch=False)
+        guide_torso_yaw(-14.0, 0.92, 0.96)
         if step_t <= 0.01:
             pose_pistol_harries(0.0, 0.0)
         else:
@@ -806,17 +938,18 @@ def main() -> None:
             solve_two_bone_ik_arm("Right", target_rh, Vector((-0.65, 0.25, -0.72)), Vector((0.0, 0.0, 1.0)), Vector((0.25, -0.35, 0.90)))
             align_right_hand_for_gun(Vector((0.25, -0.82, 0.50)).normalized(), Vector((0.0, 0.0, 1.0)))
             rh_w = arm_obj.matrix_world @ pb["mixamorig:RightHand"].head
-            solve_two_bone_ik_arm("Left", rh_w + l_off, Vector((0.55, -0.10, -0.82)), fl_beam_in_lf, Vector((0.0, -0.95, -0.20)))
-            align_left_hand_flashlight(Vector((0.0, -0.95, -0.20)).normalized())
+            knuckles_rl = Vector((0.92, 0.0, 0.38)).normalized()
+            solve_two_bone_ik_arm("Left", rh_w + l_off, Vector((0.55, -0.10, -0.82)), fl_back_in_lf, knuckles_rl)
+            align_left_hand_flashlight_side_grip(Vector((0.0, -0.95, -0.20)).normalized(), knuckles_rl)
         bpy.context.view_layer.update()
         baked_rl.append({
             "hips_loc": pb["mixamorig:Hips"].location.copy(),
             **{bn: pb[bn].rotation_quaternion.copy() for bn in KEY_BONES},
         })
     new_actions["Reload_Pistol"] = bake_pose_list("Reload_Pistol", baked_rl, 22, dz_p, False)
-    print("  [COMBAT] Reload_Pistol            re-gravado sobre base Mixamo Aim_Idle (0 deg snap)")
+    print("  [COMBAT] Shoot_Recoil, LongGun_Recoil e Reload_Pistol alinhados (0 deg snap)")
 
-    # 4. Reconstroi NLA com todas as 33 animacoes (27 mocap + 3 combate alinhados + 3 agarrao/mordida)
+    # 4. Reconstroi NLA com todas as 33 animacoes
     for tr in list(arm_obj.animation_data.nla_tracks):
         arm_obj.animation_data.nla_tracks.remove(tr)
 
@@ -836,6 +969,10 @@ def main() -> None:
     reset_pose()
     arm_obj.animation_data.action = None
 
+    # Salva tambem copia .blend pronta para edicao manual no Blender 5.3 caso o criador queira ajustar poses a mao!
+    blend_out = dst_path.parent / "miriam_editable.blend"
+    bpy.ops.wm.save_as_mainfile(filepath=str(blend_out.resolve()))
+
     dst_path.parent.mkdir(parents=True, exist_ok=True)
     bpy.ops.export_scene.gltf(
         filepath=str(dst_path),
@@ -849,7 +986,7 @@ def main() -> None:
         export_normals=True,
         export_materials="EXPORT",
     )
-    print(f"[apply_mixamo_mocap] OK -> {dst_path} ({dst_path.stat().st_size / 1024.0:.1f} KB, {len(all_final)} animacoes NLA)")
+    print(f"[apply_mixamo_mocap] OK -> {dst_path} ({dst_path.stat().st_size / 1024.0:.1f} KB, {len(all_final)} anims NLA) + {blend_out.name}")
 
 
 if __name__ == "__main__":

@@ -418,6 +418,10 @@ def check_ps1_3d_preview(tr: TestRunner) -> None:
         slow_focus_ok = bool(diag.get("slow_focus_ok", False))
         longgun_poses_ok = bool(diag.get("longgun_poses_ok", False))
         longgun_palm_up_ok = bool(diag.get("longgun_palm_up_ok", False))
+        longgun_barrel_grip_ok = bool(diag.get("longgun_barrel_grip_ok", False))
+        crouch_hand_clear_ok = bool(diag.get("crouch_hand_clear_ok", False))
+        noise_stealth_ok = bool(diag.get("noise_stealth_ok", False))
+        zombie_eat_corpse_ok = bool(diag.get("zombie_eat_corpse_ok", False))
         turn_in_place_ok = bool(diag.get("turn_in_place_ok", False))
         walk_torso_stable_ok = bool(diag.get("walk_torso_stable_ok", False))
         arm_integrity_ok = bool(diag.get("arm_integrity_ok", False))
@@ -460,6 +464,10 @@ def check_ps1_3d_preview(tr: TestRunner) -> None:
             and slow_focus_ok
             and longgun_poses_ok
             and longgun_palm_up_ok
+            and longgun_barrel_grip_ok
+            and crouch_hand_clear_ok
+            and noise_stealth_ok
+            and zombie_eat_corpse_ok
             and turn_in_place_ok
             and walk_torso_stable_ok
             and grapple_struggle_ok
@@ -491,7 +499,7 @@ def check_ps1_3d_preview(tr: TestRunner) -> None:
         tr.check(
             "Preview 3D PS1 — Godot 4.4.1 --headless --self-check",
             ok_run,
-            f"exit 0, anims={anim_count}, armIntegrity=OK(flips={arm_flips},max={arm_max_deg:.1f}deg), armas=3/3, longgun(palmUp)=OK, turnSteps=OK, walkYaw={float(diag.get('walk_spine_yaw_span_deg', 0.0)):.1f}deg, grapple=OK, ragdoll={zombie_ragdoll_bodies}b({zombie_dead_y:.2f}m)"
+            f"exit 0, anims={anim_count}, armIntegrity=OK(flips={arm_flips},max={arm_max_deg:.1f}deg), barrelGrip={float(diag.get('longgun_barrel_grip_dist_m', 0.0)):.2f}m, crouchClear=OK, noiseStealth=OK, zombieEat=OK, ragdoll={zombie_ragdoll_bodies}b({zombie_dead_y:.2f}m)"
             if ok_run
             else out.strip()[:260],
         )

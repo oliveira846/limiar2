@@ -109,6 +109,7 @@ func _setup_viewport_and_world() -> void:
 	player.weapon_changed.connect(_on_player_weapon_changed)
 	player.grab_state_changed.connect(_on_player_grab_state_changed)
 	player.grab_escaped.connect(_on_player_grab_escaped)
+	player.noise_emitted.connect(_on_player_noise_emitted)
 	sub_viewport.add_child(player)
 	player.set_facing_yaw(atan2(2.75, -0.9))
 
@@ -210,6 +211,11 @@ func _on_player_grab_escaped() -> void:
 	_sync_hud_now(0.0)
 
 
+func _on_player_noise_emitted(world_pos: Vector3, noise_radius_m: float, intensity: float, _source_tag: String) -> void:
+	if zombie:
+		zombie.hear_noise(world_pos, noise_radius_m, intensity)
+
+
 func _on_player_bite_received(_bites: int, _hp_left: int, is_fatal: bool) -> void:
 	_cam_shake = maxf(_cam_shake, 0.22 if is_fatal else 0.15)
 	if hud:
@@ -280,7 +286,9 @@ func _sync_hud_now(delta: float) -> void:
 		zombie.ragdoll_active if zombie else false,
 		player.is_grabbed,
 		player.grab_progress,
-		grab_scr
+		grab_scr,
+		player.current_noise_level,
+		zombie.ai_state if zombie else 0
 	)
 
 
@@ -794,6 +802,10 @@ func _run_headless_self_check() -> void:
 	var walk_torso_stable_ok := false
 	var walk_spine_yaw_span_deg := 99.0
 	var arm_integrity_ok := false
+	var longgun_barrel_grip_ok := false
+	var crouch_hand_clear_ok := false
+	var noise_stealth_ok := false
+	var zombie_eat_corpse_ok := false
 	var grapple_struggle_ok := false
 	var weapon_switch_ok := false
 	var zomboid_facing_ok := false
@@ -883,11 +895,19 @@ func _run_headless_self_check() -> void:
 		var sw_shotgun := player.equip_weapon("shotgun", false) and player.current_weapon_id == "shotgun" and player.get_current_mag_size() == 2 and player.try_shoot() and player.ammo == 1
 		var shotgun_hides_fl := (player.hand_flashlight_node == null) or (not player.hand_flashlight_node.visible)
 		var sw_glock := player.equip_weapon("glock", false) and player.current_weapon_id == "glock" and player.get_current_mag_size() == 12
+		var lg_hand_dist := 0.0
+		if r_hand >= 0 and l_hand >= 0:
+			player.equip_weapon("rifle", false)
+			player.play_pose_for_capture(player._longgun_aim_anim_name, 0.0, false, 0.0)
+			lg_hand_dist = sk.to_global(sk.get_bone_global_pose(r_hand).origin).distance_to(sk.to_global(sk.get_bone_global_pose(l_hand).origin))
+			player.equip_weapon("glock", false)
+		longgun_barrel_grip_ok = lg_hand_dist >= 0.30
 		weapon_switch_ok = (int(diag.get("weapons_loaded", 0)) == 3) and sw_rifle and sw_shotgun and sw_glock
 		longgun_palm_up_ok = lh_palm_up_y >= 0.65
-		longgun_poses_ok = (player._longgun_idle_anim_name != "") and (player._longgun_aim_anim_name != "") and (player._aim_turn_left_anim_name != "") and (player._aim_turn_right_anim_name != "") and (player._grab_struggle_anim_name != "") and (player._shove_push_anim_name != "") and (lg_fwd_z >= 0.85) and longgun_palm_up_ok and rifle_hides_fl and shotgun_hides_fl
+		longgun_poses_ok = (player._longgun_idle_anim_name != "") and (player._longgun_aim_anim_name != "") and (player._aim_turn_left_anim_name != "") and (player._aim_turn_right_anim_name != "") and (player._grab_struggle_anim_name != "") and (player._shove_push_anim_name != "") and (lg_fwd_z >= 0.85) and longgun_palm_up_ok and longgun_barrel_grip_ok and rifle_hides_fl and shotgun_hides_fl
 		diag["longgun_aim_fwd_z"] = snappedf(lg_fwd_z, 0.02)
 		diag["longgun_lh_palm_up_y"] = snappedf(lh_palm_up_y, 0.02)
+		diag["longgun_barrel_grip_dist_m"] = snappedf(lg_hand_dist, 0.02)
 		diag["focus_at_06s"] = snappedf(focus_at_06s, 0.02)
 
 		# 2c. Testa GIRO COM PASSOS MIRANDO (Turn-in-Place — Pistola E Rifle, em pe e agachada!)
@@ -1075,9 +1095,17 @@ func _run_headless_self_check() -> void:
 					walk_spine_yaw_span_deg = max_syaw - min_syaw
 					walk_torso_stable_ok = walk_spine_yaw_span_deg <= 6.0
 
-		# 5. Agachamento natural + mira agachada nivelada (clipe nativo dedicado Crouch_Pistol_Aim!)
+		# 5. Agachamento natural + mao esquerda livre acima da coxa + mira agachada nivelada
 		player.set_facing_yaw(0.0)
 		player.set_crouching(true)
+		player.set_aiming(false)
+		player.play_pose_for_capture(player._crouch_idle_anim_name, 0.0, false, 0.0)
+		var l_knee_b := sk.find_bone("mixamorig_LeftLeg")
+		if l_hand >= 0 and l_knee_b >= 0:
+			var lh_cy := sk.to_global(sk.get_bone_global_pose(l_hand).origin).y
+			var lk_cy := sk.to_global(sk.get_bone_global_pose(l_knee_b).origin).y
+			crouch_hand_clear_ok = (lh_cy - lk_cy) >= 0.08
+			diag["crouch_hand_above_knee_m"] = snappedf(lh_cy - lk_cy, 0.02)
 		player.set_aiming(true)
 		var cpa_name := player._crouch_pistol_aim_anim_name if player._crouch_pistol_aim_anim_name != "" else player._crouch_idle_anim_name
 		player.play_pose_for_capture(cpa_name, 0.0, false, 0.0)
@@ -1143,6 +1171,40 @@ func _run_headless_self_check() -> void:
 		grapple_struggle_ok = locked_ok and drained_hp_ok and escaped_ok
 		_reset_encounter()
 
+	# 7c. Testa MECANICA DE BARULHO / FURTIVIDADE + ZUMBI INDO COMER O CORPO DA MIRIAM!
+	if zombie and player:
+		_reset_encounter()
+		player.position = Vector3(-1.5, 0.0, 0.0)
+		zombie.position = Vector3(2.2, 0.0, 0.0)
+		zombie.model_root.rotation.y = 0.0  # de lado/costas para Miriam (fora da visao)
+		zombie.ai_state = ZombiePS1.AiState.PATROL
+		# Passo agachado a 3.7m nao alerta o zumbi (NOISE_CROUCH_M = 1.35m < 3.7m)!
+		player.emit_noise(PlayerPS1.NOISE_CROUCH_M, 0.14, "step_crouch")
+		var silent_ok := (zombie.ai_state == ZombiePS1.AiState.PATROL)
+		# Passo andando a 3.7m alerta INVESTIGATE (NOISE_WALK_M = 4.2m > 3.7m)!
+		player.emit_noise(PlayerPS1.NOISE_WALK_M, 0.38, "step_walk")
+		var walk_heard_ok := (zombie.ai_state == ZombiePS1.AiState.INVESTIGATE)
+		# Disparo (14m+) coloca imediatamente em CHASE!
+		player.emit_noise(14.0, 1.0, "shot_glock")
+		var shot_chase_ok := (zombie.ai_state == ZombiePS1.AiState.CHASE)
+		# Verifica estabilidade de CHASE perto da Miriam durante cooldown de mordida (sem piscar para PATROL!)
+		zombie.position = player.position + Vector3(0.65, 0.0, 0.0)
+		zombie._bite_cooldown = 1.5
+		zombie.step_zombie(0.05)
+		var chase_stable_ok := (zombie.ai_state == ZombiePS1.AiState.CHASE)
+		noise_stealth_ok = silent_ok and walk_heard_ok and shot_chase_ok and chase_stable_ok and (PlayerPS1.NOISE_CROUCH_M < PlayerPS1.NOISE_WALK_M) and (PlayerPS1.NOISE_WALK_M < PlayerPS1.NOISE_RUN_M)
+
+		# Testa zumbi caminhando ate o corpo caido da Miriam e ativando Zombie_Eat!
+		player.play_death_pose_for_capture(1.40)
+		zombie.position = player.position + Vector3(1.15, 0.0, 0.0)
+		zombie.is_eating_corpse = false
+		for _ef in range(45):
+			zombie.step_zombie(0.06)
+		var eat_diag := zombie.get_diagnostics()
+		zombie_eat_corpse_ok = bool(eat_diag.get("has_eat_anim", false)) and zombie.is_eating_corpse and (float(eat_diag.get("head_y", 9.0)) <= 0.85)
+		diag["zombie_eat_head_y"] = snappedf(float(eat_diag.get("head_y", 9.0)), 0.02)
+		_reset_encounter()
+
 	# 8. Testa Maleta RE4 8x5 + 4 Retratos + 11 Icones + Cura Real!
 	var inv_check := hud.run_inventory_self_check() if hud else {"all_ok": false}
 	var heal_via_case_ok := false
@@ -1172,6 +1234,10 @@ func _run_headless_self_check() -> void:
 	diag["slow_focus_ok"] = slow_focus_ok
 	diag["longgun_poses_ok"] = longgun_poses_ok
 	diag["longgun_palm_up_ok"] = longgun_palm_up_ok
+	diag["longgun_barrel_grip_ok"] = longgun_barrel_grip_ok
+	diag["crouch_hand_clear_ok"] = crouch_hand_clear_ok
+	diag["noise_stealth_ok"] = noise_stealth_ok
+	diag["zombie_eat_corpse_ok"] = zombie_eat_corpse_ok
 	diag["turn_in_place_ok"] = turn_in_place_ok
 	diag["walk_torso_stable_ok"] = walk_torso_stable_ok
 	diag["walk_spine_yaw_span_deg"] = snappedf(walk_spine_yaw_span_deg, 0.1)
@@ -1202,6 +1268,10 @@ func _run_headless_self_check() -> void:
 		and weapon_switch_ok
 		and longgun_poses_ok
 		and longgun_palm_up_ok
+		and longgun_barrel_grip_ok
+		and crouch_hand_clear_ok
+		and noise_stealth_ok
+		and zombie_eat_corpse_ok
 		and turn_in_place_ok
 		and walk_torso_stable_ok
 		and grapple_struggle_ok

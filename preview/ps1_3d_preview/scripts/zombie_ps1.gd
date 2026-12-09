@@ -23,6 +23,7 @@ var col_node: CollisionShape3D
 
 var _walk_anim_name: String = ""
 var _death_anim_name: String = ""
+var _eat_anim_name: String = ""
 var _death_anim_time: float = 0.0
 var _hips_idx: int = -1
 var _spine_idx: int = -1
@@ -66,12 +67,28 @@ var _attack_sway: float = 0.0
 
 # Estado de agarrao / mordida continua em Miriam (jogador aperta [E] para empurrar!)
 const GRAB_HOLD_DIST_M: float = 0.64
+const EAT_CORPSE_DIST_M: float = 0.68
 var is_grabbing: bool = false
+var is_eating_corpse: bool = false
+var _eat_fx_timer: float = 0.0
 var _grab_bite_timer: float = 0.0
 var _shove_stun_timer: float = 0.0
 var _bite_lunge_timer: float = 0.0
 var _bite_cooldown: float = 0.0
 var _bite_applied_this_lunge: bool = false
+
+# IA de Barulho & Furtividade (Patrulha -> Investigar Ruido -> Cacando!)
+enum AiState { PATROL, INVESTIGATE, CHASE }
+var ai_state: int = AiState.PATROL
+var _investigate_target: Vector3 = Vector3.ZERO
+var _investigate_timer: float = 0.0
+var _patrol_points: Array[Vector3] = [
+	Vector3(2.25, 0.0, -1.55),
+	Vector3(1.55, 0.0, 1.30),
+	Vector3(3.15, 0.0, 0.10),
+]
+var _patrol_idx: int = 0
+var _patrol_wait: float = 0.0
 
 
 func _ready() -> void:
@@ -182,6 +199,10 @@ func _setup_skeleton_and_anim(root: Node) -> void:
 				_death_anim_name = sname
 				if a:
 					a.loop_mode = Animation.LOOP_NONE
+			elif "eat" in low:
+				_eat_anim_name = sname
+				if a:
+					a.loop_mode = Animation.LOOP_LINEAR
 			elif "walk" in low:
 				_walk_anim_name = sname
 				if a:
@@ -645,11 +666,70 @@ func trigger_grapple_for_capture() -> void:
 		_snapshot_smoother()
 
 
+func get_ai_state_label() -> String:
+	if is_dead:
+		return "ABATIDO"
+	if is_eating_corpse:
+		return "DEVORANDO"
+	if is_grabbing:
+		return "AGARRANDO"
+	if ai_state == AiState.CHASE:
+		return "CAÇANDO"
+	if ai_state == AiState.INVESTIGATE:
+		return "OUVIU!"
+	return "PATRULHA"
+
+
+func hear_noise(world_pos: Vector3, noise_radius_m: float, intensity: float = 0.5) -> bool:
+	if is_dead or is_grabbing or is_eating_corpse:
+		return false
+	var dist := Vector2(global_position.x - world_pos.x, global_position.z - world_pos.z).length()
+	if dist > noise_radius_m:
+		return false
+	_investigate_target = Vector3(world_pos.x, 0.0, world_pos.z)
+	_investigate_timer = 5.5
+	if intensity >= 0.80 or dist <= 2.6:
+		ai_state = AiState.CHASE
+	elif ai_state == AiState.PATROL:
+		ai_state = AiState.INVESTIGATE
+	elif ai_state == AiState.INVESTIGATE and dist <= 4.2:
+		ai_state = AiState.CHASE
+	return true
+
+
+func trigger_eat_corpse_for_capture() -> void:
+	if not target_node or not is_instance_valid(target_node):
+		return
+	_clear_ragdoll()
+	is_dead = false
+	is_grabbing = false
+	is_eating_corpse = true
+	var corpse_pt := target_node.global_position
+	if target_node.has_method("get_corpse_torso_world_pos"):
+		corpse_pt = target_node.call("get_corpse_torso_world_pos") as Vector3
+	var body_dir := Vector3(0.75, 0.0, 0.65).normalized()
+	global_position = Vector3(
+		corpse_pt.x + body_dir.x * 0.54,
+		0.0,
+		corpse_pt.z + body_dir.z * 0.54
+	)
+	var to_t := corpse_pt - global_position
+	to_t.y = 0.0
+	if to_t.length() > 0.04:
+		model_root.rotation.y = atan2(to_t.x, to_t.z)
+	if anim_player and _eat_anim_name != "":
+		anim_player.play(_eat_anim_name, 0.0)
+		anim_player.seek(0.32, true)
+		_snapshot_smoother()
+
+
 func take_hit(hit_dir: Vector3, damage: int = 1, was_crit: bool = false, impulse_power: float = 1.0) -> void:
 	if is_dead:
 		return
 	if is_grabbing:
 		release_grab(true)
+	is_eating_corpse = false
+	ai_state = AiState.CHASE
 	hp = maxi(0, hp - maxi(1, damage))
 	_hit_stagger = 1.0
 	_bite_lunge_timer = 0.0
@@ -673,6 +753,12 @@ func reset_zombie() -> void:
 	_clear_ragdoll()
 	is_dead = false
 	is_grabbing = false
+	is_eating_corpse = false
+	_eat_fx_timer = 0.0
+	ai_state = AiState.PATROL
+	_investigate_timer = 0.0
+	_patrol_idx = 0
+	_patrol_wait = 0.0
 	_grab_bite_timer = 0.0
 	_shove_stun_timer = 0.0
 	hp = max_hp
@@ -775,21 +861,100 @@ func step_zombie(delta: float) -> void:
 		var to_p := target_node.global_position - global_position
 		to_p.y = 0.0
 		dist = to_p.length()
-		if dist > 0.05:
-			var desired_yaw := atan2(to_p.x, to_p.z)
-			model_root.rotation.y = lerp_angle(model_root.rotation.y, desired_yaw, clampf(turn_speed * delta, 0.0, 1.0))
 
+		# QUANDO MIRIAM CAI MORTA: zumbi caminha ate o torso caido dela, ajoelha e DEVORA ela (Zombie_Eat)!
 		if target_dead:
-			_attack_sway = sin(_time * 2.6) * 0.6
-		elif _shove_stun_timer > 0.0:
-			_attack_sway = 0.0
-		elif dist <= bite_reach_m and _bite_cooldown <= 0.0 and _hit_stagger <= 0.15:
-			start_grapple_now()
-		elif dist > bite_reach_m * 0.85 and dist < 12.0:
-			move_dir = to_p.normalized()
-			_attack_sway = move_toward(_attack_sway, 0.0, 4.0 * delta)
+			var corpse_pt := target_node.global_position
+			if target_node.has_method("get_corpse_torso_world_pos"):
+				corpse_pt = target_node.call("get_corpse_torso_world_pos") as Vector3
+			var corpse_ready := true
+			if target_node.has_method("is_corpse_on_floor"):
+				corpse_ready = bool(target_node.call("is_corpse_on_floor"))
+			var to_c := corpse_pt - global_position
+			to_c.y = 0.0
+			var c_dist := to_c.length()
+			if c_dist > 0.04:
+				model_root.rotation.y = lerp_angle(model_root.rotation.y, atan2(to_c.x, to_c.z), clampf(6.0 * delta, 0.0, 1.0))
+			if corpse_ready and c_dist <= EAT_CORPSE_DIST_M and _eat_anim_name != "":
+				is_eating_corpse = true
+				velocity = Vector3.ZERO
+				if c_dist < 0.36 and c_dist > 0.02:
+					var ideal_pos := corpse_pt - to_c.normalized() * 0.54
+					ideal_pos.y = global_position.y
+					global_position = global_position.lerp(ideal_pos, clampf(5.0 * delta, 0.0, 1.0))
+				if anim_player:
+					if anim_player.current_animation != _eat_anim_name or not anim_player.is_playing():
+						anim_player.play(_eat_anim_name, 0.0)
+					anim_player.advance(delta)
+				_smooth_pose(delta, 9.5)
+				_eat_fx_timer -= delta
+				if _eat_fx_timer <= 0.0:
+					_eat_fx_timer = 0.72
+					if target_node.has_method("spawn_corpse_eat_fx"):
+						target_node.call("spawn_corpse_eat_fx", corpse_pt + Vector3(0.0, 0.16, 0.0))
+				return
+			else:
+				is_eating_corpse = false
+				if c_dist > 0.54:
+					move_dir = to_c.normalized() * (0.95 if corpse_ready else 0.45)
+				else:
+					move_dir = Vector3.ZERO
+				_attack_sway = 0.0
 		else:
-			_attack_sway = sin(_time * 4.2)
+			is_eating_corpse = false
+			# Deteccao visual (cone frontal menor se Miriam agachada ou lanterna apagada) + proximidade fisica!
+			var z_fwd := (model_root.global_basis * Vector3(0.0, 0.0, 1.0)).normalized()
+			var to_p_dir := to_p.normalized() if dist > 0.04 else z_fwd
+			var in_sight_cone := z_fwd.dot(to_p_dir) >= 0.42
+			var p_crouch := bool(target_node.get("is_crouching"))
+			var p_fl := bool(target_node.get("flashlight_on"))
+			var sight_range := (3.1 if p_crouch else 5.2) if p_fl else (2.1 if p_crouch else 3.4)
+			if dist <= 1.45 or (in_sight_cone and dist <= sight_range):
+				ai_state = AiState.CHASE
+				_investigate_timer = 5.0
+
+			if _shove_stun_timer > 0.0:
+				_attack_sway = 0.0
+			elif ai_state == AiState.CHASE:
+				if dist > 0.05:
+					model_root.rotation.y = lerp_angle(model_root.rotation.y, atan2(to_p.x, to_p.z), clampf(turn_speed * delta, 0.0, 1.0))
+				if dist <= bite_reach_m and _bite_cooldown <= 0.0 and _hit_stagger <= 0.15:
+					start_grapple_now()
+				elif dist >= 14.0:
+					ai_state = AiState.PATROL
+				elif dist > bite_reach_m * 0.85:
+					move_dir = to_p.normalized()
+					_attack_sway = move_toward(_attack_sway, 0.0, 4.0 * delta)
+				else:
+					move_dir = Vector3.ZERO
+					_attack_sway = sin(_time * 3.0) * 0.20
+			elif ai_state == AiState.INVESTIGATE:
+				_investigate_timer -= delta
+				var to_inv := _investigate_target - global_position
+				to_inv.y = 0.0
+				if to_inv.length() > 0.55:
+					model_root.rotation.y = lerp_angle(model_root.rotation.y, atan2(to_inv.x, to_inv.z), clampf(turn_speed * 0.85 * delta, 0.0, 1.0))
+					move_dir = to_inv.normalized() * 0.78
+				else:
+					_attack_sway = sin(_time * 2.4) * 0.45
+				if _investigate_timer <= 0.0:
+					ai_state = AiState.PATROL
+			else:
+				# PATRULHA silenciosa entre pontos do deposito (Miriam agachada fora da visao consegue passar escondida!)
+				if _patrol_wait > 0.0:
+					_patrol_wait -= delta
+					_attack_sway = sin(_time * 1.8) * 0.25
+				elif not _patrol_points.is_empty():
+					var pt := _patrol_points[_patrol_idx]
+					var to_pt := pt - global_position
+					to_pt.y = 0.0
+					if to_pt.length() <= 0.45:
+						_patrol_idx = (_patrol_idx + 1) % _patrol_points.size()
+						_patrol_wait = 1.6
+					else:
+						model_root.rotation.y = lerp_angle(model_root.rotation.y, atan2(to_pt.x, to_pt.z), clampf(turn_speed * 0.65 * delta, 0.0, 1.0))
+						move_dir = to_pt.normalized() * 0.55
+						_attack_sway = 0.0
 
 	var phase := 0.0
 	if anim_player and _walk_anim_name != "":
@@ -832,7 +997,11 @@ func get_diagnostics() -> Dictionary:
 		"has_anim_player": anim_player != null,
 		"walk_anim": _walk_anim_name,
 		"death_anim": _death_anim_name,
+		"eat_anim": _eat_anim_name,
 		"has_death_anim": _death_anim_name != "",
+		"has_eat_anim": _eat_anim_name != "",
+		"is_eating_corpse": is_eating_corpse,
+		"ai_state": get_ai_state_label(),
 		"ragdoll_active": ragdoll_active,
 		"ragdoll_body_count": _ragdoll_parts.size(),
 		"head_y": snappedf(head_y, 0.02),

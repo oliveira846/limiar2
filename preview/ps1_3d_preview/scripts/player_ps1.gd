@@ -8,6 +8,7 @@ signal hp_changed(hp_now: int, max_hp: int)
 signal weapon_changed(weapon_id: String, weapon_name: String)
 signal grab_state_changed(is_grabbed_now: bool, progress: float)
 signal grab_escaped()
+signal noise_emitted(world_pos: Vector3, noise_radius_m: float, intensity: float, source_tag: String)
 
 @export var walk_speed: float = 2.25
 @export var run_speed: float = 4.35
@@ -24,6 +25,13 @@ const FIRE_COOLDOWN: float = 0.28
 const RELOAD_DURATION: float = 0.80
 const BITE_STAGGER_DURATION: float = 0.78
 const BITE_INVULN_DURATION: float = 1.65
+
+# Mecanica de Barulho / Furtividade (dados centralizados — Regra #3)
+const NOISE_CROUCH_M: float = 1.35
+const NOISE_WALK_M: float = 4.20
+const NOISE_RUN_M: float = 8.60
+const NOISE_RELOAD_M: float = 2.40
+const NOISE_CLICK_M: float = 1.40
 
 # Cone de mira lento e tenso (Miriam e investigadora civil, nao atiradora de elite!)
 const SPREAD_MAX_DEG: float = 26.0
@@ -60,6 +68,7 @@ const WEAPONS: Dictionary = {
 		"pitch_min": 0.94,
 		"pitch_max": 1.06,
 		"vol_off": 0.0,
+		"noise_m": 14.0,
 	},
 	"rifle": {
 		"id": "rifle",
@@ -86,6 +95,7 @@ const WEAPONS: Dictionary = {
 		"pitch_min": 0.78,
 		"pitch_max": 0.88,
 		"vol_off": 1.8,
+		"noise_m": 17.5,
 	},
 	"shotgun": {
 		"id": "shotgun",
@@ -112,6 +122,7 @@ const WEAPONS: Dictionary = {
 		"pitch_min": 0.55,
 		"pitch_max": 0.65,
 		"vol_off": 3.5,
+		"noise_m": 21.0,
 	},
 }
 
@@ -128,6 +139,8 @@ var grab_progress: float = 0.0
 var _grab_attacker: Node3D = null
 var _shove_timer: float = 0.0
 var _cone_smooth_dir: Vector3 = Vector3(0.0, 0.0, 1.0)
+var current_noise_level: float = 0.0
+var last_noise_radius_m: float = 0.0
 var ammo: int = MAG_SIZE
 var hp: int = MAX_HP
 var bites_taken: int = 0
@@ -1078,6 +1091,7 @@ func toggle_flashlight() -> void:
 	if personal_spill:
 		personal_spill.light_energy = 0.72 if flashlight_on else 0.24
 	_play_sfx(_sfx_click, 0.96, 1.04)
+	emit_noise(NOISE_CLICK_M, 0.16, "click")
 
 
 func toggle_crouch() -> void:
@@ -1136,6 +1150,7 @@ func start_reload() -> bool:
 	if pistol_node:
 		pistol_node.visible = true
 	_play_sfx(_sfx_reload, 0.94, 1.04)
+	emit_noise(NOISE_RELOAD_M, 0.28, "reload")
 	if _reload_anim_name != "":
 		_play_native_anim(_reload_anim_name, 0.14, true)
 	return true
@@ -1232,6 +1247,7 @@ func try_shoot() -> bool:
 		(col_obj as Object).call("take_hit", avg_dir, int(eh["dmg"]), is_crit, ragdoll_imp)
 
 	_spawn_shell_casing(muzzle_pos)
+	emit_noise(float(wdata.get("noise_m", 14.0)), 1.0, "shot_" + current_weapon_id)
 	var shake := float(wdata.get("cam_shake", 0.08)) * (1.35 if is_crit else 1.0)
 	shot_fired.emit(first_hit_pos, shake, is_crit)
 	return true
@@ -1446,6 +1462,8 @@ func reset_player() -> void:
 	_bite_stagger_timer = 0.0
 	_bite_invuln_timer = 0.0
 	_aim_blend = 0.0
+	current_noise_level = 0.0
+	last_noise_radius_m = 0.0
 	_turn_yaw_vel = 0.0
 	_turn_in_place_dir = 0
 	_turn_in_place_hold = 0.0
@@ -1548,6 +1566,59 @@ func _spawn_shell_casing(origin: Vector3) -> void:
 	_fx_items.append({"node": m, "vel": eject_dir * randf_range(1.6, 2.4), "life": 0.65, "gravity": 9.8})
 
 
+func emit_noise(radius_m: float, intensity: float, source_tag: String) -> void:
+	last_noise_radius_m = radius_m
+	current_noise_level = maxf(current_noise_level, clampf(intensity, 0.0, 1.0))
+	_spawn_noise_ring(Vector3(global_position.x, 0.045, global_position.z), radius_m, intensity, source_tag)
+	noise_emitted.emit(global_position, radius_m, clampf(intensity, 0.0, 1.0), source_tag)
+
+
+func _spawn_noise_ring(origin: Vector3, radius_m: float, intensity: float, source_tag: String) -> void:
+	var parent_world := get_parent()
+	if not parent_world or radius_m < 0.8:
+		return
+	var ring := MeshInstance3D.new()
+	var tm := TorusMesh.new()
+	tm.inner_radius = 0.94
+	tm.outer_radius = 1.00
+	tm.rings = 24
+	tm.ring_segments = 4
+	var col := Color(0.56, 0.68, 0.82, 0.22)
+	if source_tag.begins_with("shot"):
+		col = Color(0.96, 0.36, 0.24, 0.62)
+	elif intensity >= 0.65:
+		col = Color(0.95, 0.68, 0.30, 0.46)
+	elif intensity >= 0.32:
+		col = Color(0.84, 0.80, 0.68, 0.30)
+	var mat := StandardMaterial3D.new()
+	mat.albedo_color = col
+	mat.emission_enabled = true
+	mat.emission = Color(col.r, col.g, col.b)
+	mat.emission_energy_multiplier = 2.0 if intensity >= 0.65 else 1.2
+	mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	mat.cull_mode = BaseMaterial3D.CULL_DISABLED
+	ring.mesh = tm
+	ring.material_override = mat
+	ring.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	parent_world.add_child(ring)
+	ring.global_position = origin
+	ring.scale = Vector3(0.25, 0.04, 0.25)
+	var max_vis_r := clampf(radius_m * 0.42, 0.75, 5.2)
+	var life_sec := 0.52 if intensity >= 0.65 else 0.42
+	_fx_items.append({
+		"node": ring,
+		"vel": Vector3.ZERO,
+		"life": life_sec,
+		"max_life": life_sec,
+		"gravity": 0.0,
+		"is_ring": true,
+		"ring_max_r": max_vis_r,
+		"ring_mat": mat,
+		"ring_base_a": col.a,
+	})
+
+
 func _step_fx(delta: float) -> void:
 	for i in range(_fx_items.size() - 1, -1, -1):
 		var it := _fx_items[i]
@@ -1557,6 +1628,18 @@ func _step_fx(delta: float) -> void:
 			if is_instance_valid(n):
 				n.queue_free()
 			_fx_items.remove_at(i)
+			continue
+		if bool(it.get("is_ring", false)):
+			var ml := maxf(float(it.get("max_life", 0.45)), 0.05)
+			var prog := clampf(1.0 - float(it["life"]) / ml, 0.0, 1.0)
+			var ease_p := 1.0 - pow(1.0 - prog, 2.0)
+			var r_now := lerpf(0.22, float(it.get("ring_max_r", 2.0)), ease_p)
+			n.scale = Vector3(r_now, 0.04, r_now)
+			var rmat: StandardMaterial3D = it.get("ring_mat", null)
+			if rmat:
+				var c := rmat.albedo_color
+				c.a = float(it.get("ring_base_a", 0.35)) * (1.0 - prog)
+				rmat.albedo_color = c
 			continue
 		var grav := float(it["gravity"])
 		if grav > 0.0:
@@ -1724,6 +1807,9 @@ func step_movement(delta: float, cam_basis: Basis) -> void:
 		if _shove_timer <= 0.0:
 			_apply_active_weapon_rig()
 
+	if current_noise_level > 0.0:
+		current_noise_level = move_toward(current_noise_level, 0.0, 1.35 * delta)
+
 	_step_fx(delta)
 
 	# ANIMACAO REAL DE MORTE DA MIRIAM (controle explicito de _death_anim_time — NUNCA reseta em pe!):
@@ -1880,7 +1966,7 @@ func _update_animation(delta: float, horiz_speed: float, sprinting: bool) -> voi
 			_play_native_anim(cw_anim)
 			var spd := clampf(horiz_speed / maxf(crouch_speed, 0.1), 0.65, 1.25)
 			anim_player.advance(delta * spd)
-			_check_step_sfx(0.82, 0.94, -4.5)
+			_check_step_sfx(0.82, 0.94, -4.5, NOISE_CROUCH_M, 0.14, "step_crouch")
 			if is_aiming and _recoil_kick > 0.05:
 				_apply_additive_recoil_kick(_recoil_kick)
 			current_anim_label = "Mirando Agachada" if is_aiming else "Andando Agachada"
@@ -1895,7 +1981,7 @@ func _update_animation(delta: float, horiz_speed: float, sprinting: bool) -> voi
 			_play_native_anim(cturn_anim)
 			var cturn_spd := clampf(absf(_turn_yaw_vel) / 2.0, 0.75, 1.65)
 			anim_player.advance(delta * cturn_spd)
-			_check_step_sfx(0.80, 0.92, -6.5)
+			_check_step_sfx(0.80, 0.92, -6.5, NOISE_CROUCH_M * 0.85, 0.10, "step_crouch_turn")
 			if _recoil_kick > 0.05:
 				_apply_additive_recoil_kick(_recoil_kick)
 			current_anim_label = "Girando Agachada (Passos)"
@@ -1930,7 +2016,9 @@ func _update_animation(delta: float, horiz_speed: float, sprinting: bool) -> voi
 		_play_native_anim(target_anim)
 		var speed_scale := clampf(horiz_speed / (run_speed if sprinting else walk_speed), 0.60, 1.25)
 		anim_player.advance(delta * speed_scale)
-		_check_step_sfx(1.02 if sprinting else 0.94, 1.14 if sprinting else 1.06, 2.0 if sprinting else 0.0)
+		var step_nr := NOISE_RUN_M if sprinting else NOISE_WALK_M
+		var step_ni := 0.72 if sprinting else 0.38
+		_check_step_sfx(1.02 if sprinting else 0.94, 1.14 if sprinting else 1.06, 2.0 if sprinting else 0.0, step_nr, step_ni, "step_run" if sprinting else "step_walk")
 		if is_aiming and _recoil_kick > 0.05:
 			_apply_additive_recoil_kick(_recoil_kick)
 		smooth_rate = 22.0 if _recoil_kick > 0.15 else 12.5
@@ -1957,7 +2045,7 @@ func _update_animation(delta: float, horiz_speed: float, sprinting: bool) -> voi
 				_play_native_anim(turn_anim)
 				var turn_spd := clampf(absf(_turn_yaw_vel) / 2.2, 0.85, 1.85)
 				anim_player.advance(delta * turn_spd)
-				_check_step_sfx(0.88, 1.02, -6.0)
+				_check_step_sfx(0.88, 1.02, -6.0, NOISE_WALK_M * 0.65, 0.22, "step_turn")
 				if _recoil_kick > 0.05:
 					_apply_additive_recoil_kick(_recoil_kick)
 				smooth_rate = 14.0
@@ -1981,19 +2069,43 @@ func _update_animation(delta: float, horiz_speed: float, sprinting: bool) -> voi
 	_smooth_skeleton_pose(delta, smooth_rate)
 
 
-func _check_step_sfx(p_min: float, p_max: float, vol_off: float) -> void:
+func _check_step_sfx(p_min: float, p_max: float, vol_off: float, noise_m: float = NOISE_WALK_M, noise_int: float = 0.35, tag: String = "step") -> void:
 	var alen := maxf(anim_player.current_animation_length, 0.1)
 	var phase := (anim_player.current_animation_position / alen) * TAU
 	var half := 0 if phase < PI else 1
 	if half != _step_half_prev:
 		_step_half_prev = half
 		_play_sfx(_sfx_step, p_min, p_max, vol_off)
+		emit_noise(noise_m, noise_int, tag)
 
 
 func get_head_world_y() -> float:
 	if skeleton and _head_idx >= 0:
 		return skeleton.to_global(skeleton.get_bone_global_pose(_head_idx).origin).y
 	return 1.5
+
+
+func is_corpse_on_floor() -> bool:
+	return is_dead and _death_anim_time >= 0.92
+
+
+func get_corpse_torso_world_pos() -> Vector3:
+	if skeleton:
+		if _spine2_idx >= 0 and _hips_idx >= 0:
+			var p_chest := skeleton.to_global(skeleton.get_bone_global_pose(_spine2_idx).origin)
+			var p_hips := skeleton.to_global(skeleton.get_bone_global_pose(_hips_idx).origin)
+			var mid := (p_chest + p_hips) * 0.5
+			return Vector3(mid.x, 0.0, mid.z)
+		var idx := _spine2_idx if _spine2_idx >= 0 else _hips_idx
+		if idx >= 0:
+			var p := skeleton.to_global(skeleton.get_bone_global_pose(idx).origin)
+			return Vector3(p.x, 0.0, p.z)
+	return Vector3(global_position.x, 0.0, global_position.z)
+
+
+func spawn_corpse_eat_fx(world_pos: Vector3) -> void:
+	_spawn_impact_sparks(world_pos, Vector3.UP, true)
+	_play_sfx(_sfx_bite, 0.82, 0.96, -2.0)
 
 
 func get_diagnostics() -> Dictionary:

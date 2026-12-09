@@ -115,20 +115,34 @@ def main():
         b.rotation_quaternion = (base_w.inverted() @ R_des).to_quaternion()
         bpy.context.view_layer.update()
 
-    old = bpy.data.actions.get("Zombie_Death")
-    if old:
-        bpy.data.actions.remove(old)
-    act_zd = bpy.data.actions.new(name="Zombie_Death")
-    arm.animation_data.action = act_zd
-    if hasattr(act_zd, "slots"):
-        slot = act_zd.slots.new(id_type='OBJECT', name="Armature")
-        arm.animation_data.action_slot = slot
+    # Nota: act_zd e act_eat ja sao criados via bake_hemisphere_action acima!
 
     def key_all(frame):
         pb["mixamorig:Hips"].keyframe_insert(data_path="location", frame=frame)
         for bn in KEY_BONES:
             pb[bn].rotation_mode = 'QUATERNION'
             pb[bn].keyframe_insert(data_path="rotation_quaternion", frame=frame)
+
+    def bake_hemisphere_action(act_name, poses_list):
+        old_a = bpy.data.actions.get(act_name)
+        if old_a:
+            bpy.data.actions.remove(old_a)
+        act_new = bpy.data.actions.new(name=act_name)
+        arm.animation_data.action = act_new
+        if hasattr(act_new, "slots"):
+            sl = act_new.slots.new(id_type='OBJECT', name="Armature")
+            arm.animation_data.action_slot = sl
+        for i in range(1, len(poses_list)):
+            for bn in KEY_BONES:
+                if poses_list[i - 1][1][bn].dot(poses_list[i][1][bn]) < 0.0:
+                    poses_list[i][1][bn] = -poses_list[i][1][bn]
+        for f_num, qmap, hloc in poses_list:
+            pb["mixamorig:Hips"].location = hloc.copy()
+            for bn in KEY_BONES:
+                pb[bn].rotation_mode = 'QUATERNION'
+                pb[bn].rotation_quaternion = qmap[bn]
+            key_all(f_num)
+        return act_new
 
     stages = [
         (0,   8,   0,  18, -10, -10, -12,  22,  -6,  18,
@@ -145,6 +159,7 @@ def main():
          (0.88, -0.47, -0.03), (0.48, -0.88, -0.03), (-0.94,  0.34, -0.03), (-0.72, -0.69, -0.03), True),
     ]
 
+    death_poses = []
     for (f, pit, r_sp, spx, hdx, hdy, lul, llg, rul, rlg, la_d, lf_d, ra_d, rf_d, full_g) in stages:
         reset_pose()
         set_hips_world_fall(pit, r_sp, 0.0)
@@ -166,14 +181,60 @@ def main():
         aim_bone_y_and_roll("mixamorig:RightForeArm", Vector(rf_d), Vector((0, 0, 1)), Vector((0, 0, -1)))
         set_q("mixamorig:RightHand", 8.0, 0.0, 0.0)
         ground_hips(0.01 if full_g else 0.0, use_all=full_g)
-        key_all(f)
+        death_poses.append((f, {bn: pb[bn].rotation_quaternion.copy() for bn in KEY_BONES}, pb["mixamorig:Hips"].location.copy()))
+    bake_hemisphere_action("Zombie_Death", death_poses)
+
+    # 2. Zombie_Eat: ajoelhado debrucado sobre o corpo caido da Miriam devorando/rasgando em loop visceral (36f = 1.2s)!
+    # (frame, hips_pitch, spine_tot, head_pitch, head_yaw, head_roll, claw_pull)
+    eat_stages = [
+        (0,  46.0, 38.0,  16.0,  -4.0,  -6.0, 0.0),
+        (9,  56.0, 52.0,  34.0,   6.0,   8.0, 1.0),  # mergulha mordendo fundo!
+        (16, 42.0, 30.0,  -8.0, -18.0, -14.0, 0.3),  # puxa/rasga a carne para cima-esquerda!
+        (24, 55.0, 50.0,  32.0,  14.0,  10.0, 0.9),  # segunda mordida rapida a direita!
+        (30, 44.0, 34.0,   2.0,  -8.0,  -8.0, 0.2),  # mastiga / prepara proximo bote
+        (36, 46.0, 38.0,  16.0,  -4.0,  -6.0, 0.0),  # fecha ciclo perfeitamente!
+    ]
+    eat_poses = []
+    eat_head_zs = []
+    for (f, h_pit, spx, hdx, hdy, hdr, cp) in eat_stages:
+        reset_pose()
+        set_hips_world_fall(h_pit, 0.0, 0.0)
+        set_q("mixamorig:Spine", spx * 0.38, hdy * 0.12, hdr * 0.12)
+        set_q("mixamorig:Spine1", spx * 0.34, hdy * 0.14, hdr * 0.14)
+        set_q("mixamorig:Spine2", spx * 0.28, hdy * 0.16, hdr * 0.12)
+        set_q("mixamorig:Neck", hdx * 0.42, hdy * 0.42, hdr * 0.35)
+        set_q("mixamorig:Head", hdx * 0.58, hdy * 0.58, hdr * 0.50)
+        # Joelhos dobrados apoiados no chao atras do corpo da Miriam
+        set_q("mixamorig:LeftUpLeg", -68.0 - h_pit * 0.35, -10.0, -7.0)
+        set_q("mixamorig:LeftLeg", 128.0, 0.0, 0.0)
+        set_q("mixamorig:LeftFoot", -34.0, 0.0, 0.0)
+        set_q("mixamorig:RightUpLeg", -74.0 - h_pit * 0.35, 10.0, 7.0)
+        set_q("mixamorig:RightLeg", 132.0, 0.0, 0.0)
+        set_q("mixamorig:RightFoot", -34.0, 0.0, 0.0)
+        # Maos alcancando o chao a frente segurando e rasgando o corpo caido!
+        la_dir = Vector((0.20 - 0.10 * cp, -0.52 - 0.18 * cp, -0.82)).normalized()
+        lf_dir = Vector((-0.16 - 0.12 * cp, -0.66 - 0.10 * cp, -0.72 + 0.14 * cp)).normalized()
+        ra_dir = Vector((-0.20 + 0.10 * cp, -0.50 - 0.18 * cp, -0.84)).normalized()
+        rf_dir = Vector((0.18 + 0.12 * cp, -0.68 - 0.10 * cp, -0.70 + 0.14 * cp)).normalized()
+        aim_bone_y_and_roll("mixamorig:LeftArm", la_dir, Vector((0, 0, 1)), Vector((0.25, 0.25, -0.94)))
+        aim_bone_y_and_roll("mixamorig:LeftForeArm", lf_dir, Vector((0, 0, 1)), Vector((0.15, -0.35, -0.92)))
+        set_q("mixamorig:LeftHand", 24.0 + 18.0 * cp, 0.0, -10.0)
+        aim_bone_y_and_roll("mixamorig:RightArm", ra_dir, Vector((0, 0, 1)), Vector((-0.25, 0.25, -0.94)))
+        aim_bone_y_and_roll("mixamorig:RightForeArm", rf_dir, Vector((0, 0, 1)), Vector((-0.15, -0.35, -0.92)))
+        set_q("mixamorig:RightHand", 24.0 + 18.0 * cp, 0.0, 10.0)
+        ground_hips(0.015, use_all=True)
+        bpy.context.view_layer.update()
+        eat_head_zs.append((arm.matrix_world @ pb["mixamorig:Head"].head).z)
+        eat_poses.append((f, {bn: pb[bn].rotation_quaternion.copy() for bn in KEY_BONES}, pb["mixamorig:Hips"].location.copy()))
+    bake_hemisphere_action("Zombie_Eat", eat_poses)
+    print(f"[add_zombie_death_blender] Zombie_Eat OK: head_z range=[{min(eat_head_zs):.2f}m, {max(eat_head_zs):.2f}m]")
 
     for tr in list(arm.animation_data.nla_tracks):
         arm.animation_data.nla_tracks.remove(tr)
     if "Running" in bpy.data.actions:
         bpy.data.actions.remove(bpy.data.actions["Running"])
 
-    for name in ["Walking", "Zombie_Death"]:
+    for name in ["Walking", "Zombie_Death", "Zombie_Eat"]:
         act = bpy.data.actions[name]
         tr = arm.animation_data.nla_tracks.new()
         tr.name = name

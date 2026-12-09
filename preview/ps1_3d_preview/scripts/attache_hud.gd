@@ -86,6 +86,9 @@ var portrait_frame: PanelContainer
 var portrait_rect: TextureRect
 var _portrait_base_left: float = 18.0
 const PORTRAIT_BOX_SIZE: float = 84.0
+var noise_meter: NoiseWaveMeter
+var _noise_level: float = 0.0
+var _zombie_ai_state: int = 0
 
 # Canto Inferior Direito — Capsula Minimalista (mini icone + municao + [TAB] + linha foco)
 var re4_dock: PanelContainer
@@ -110,6 +113,47 @@ var btn_use: Button
 var btn_move: Button
 var btn_rotate: Button
 var btn_discard: Button
+
+
+class NoiseWaveMeter extends Control:
+	var level: float = 0.0
+	var alert_state: int = 0  # 0=patrol, 1=investigate(heard!), 2=chase
+	var t_phase: float = 0.0
+
+	func _init() -> void:
+		custom_minimum_size = Vector2(36, 22)
+		size = Vector2(36, 22)
+		mouse_filter = Control.MOUSE_FILTER_IGNORE
+
+	func _draw() -> void:
+		var lv := clampf(level, 0.0, 1.0)
+		var bg := Color(0.04, 0.06, 0.09, 0.68)
+		var border := Color("#334155")
+		if alert_state == 2 or lv >= 0.78:
+			border = Color("#dc2626")
+		elif alert_state == 1 or lv >= 0.36:
+			border = Color("#d99a4e")
+		draw_rect(Rect2(Vector2.ZERO, size), bg, true)
+		draw_rect(Rect2(Vector2.ZERO, size), border, false, 1.0)
+
+		var bar_w := 3.5
+		var gap := 2.5
+		var start_x := 5.0
+		var base_y := size.y - 4.0
+		var heights := [0.45, 0.75, 1.0, 0.80, 0.50]
+		for i in range(5):
+			var wob := 0.82 + 0.18 * sin(t_phase * 14.0 + float(i) * 1.4)
+			var h_norm := maxf(0.14, lv * float(heights[i]) * wob)
+			var bh := h_norm * 13.0
+			var bx := start_x + float(i) * (bar_w + gap)
+			var col := Color("#55667a")
+			if lv >= 0.78:
+				col = Color("#ef4444")
+			elif lv >= 0.36:
+				col = Color("#e8a848")
+			elif lv >= 0.10:
+				col = Color("#94a3b8")
+			draw_rect(Rect2(bx, base_y - bh, bar_w, bh), col, true)
 
 
 class GrapplePromptRing extends Control:
@@ -554,6 +598,19 @@ func _build_ui() -> void:
 	portrait_rect.texture = portrait_textures.get(3, null)
 	portrait_dock.add_child(portrait_rect)
 
+	# Micro-medidor acustico minimalista (5 barras silenciosas ao lado do retrato — sem texto!)
+	noise_meter = NoiseWaveMeter.new()
+	noise_meter.name = "NoiseWaveMeter"
+	noise_meter.anchor_left = 0.0
+	noise_meter.anchor_right = 0.0
+	noise_meter.anchor_top = 1.0
+	noise_meter.anchor_bottom = 1.0
+	noise_meter.offset_left = _portrait_base_left + PORTRAIT_BOX_SIZE + 8.0
+	noise_meter.offset_right = _portrait_base_left + PORTRAIT_BOX_SIZE + 44.0
+	noise_meter.offset_top = -40.0
+	noise_meter.offset_bottom = -18.0
+	root_ctrl.add_child(noise_meter)
+
 	# 4. CANTO INFERIOR DIREITO — CAPSULA MINIMALISTA (Icone + Municao + [TAB] + Linha Foco sob demanda!)
 	re4_dock = PanelContainer.new()
 	re4_dock.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -642,19 +699,19 @@ func _build_ui() -> void:
 	grapple_prompt.name = "GrapplePromptRing"
 	root_ctrl.add_child(grapple_prompt)
 
-	# 6. Banner de Morte (3/3 mordidas)
+	# 6. Banner de Morte no topo (mantem centro 100% livre para assistir o zumbi devorando o corpo!)
 	death_banner = PanelContainer.new()
 	death_banner.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	death_banner.anchor_left = 0.5
 	death_banner.anchor_right = 0.5
-	death_banner.anchor_top = 0.5
-	death_banner.anchor_bottom = 0.5
+	death_banner.anchor_top = 0.0
+	death_banner.anchor_bottom = 0.0
 	death_banner.offset_left = -255
 	death_banner.offset_right = 255
-	death_banner.offset_top = -54
-	death_banner.offset_bottom = 54
+	death_banner.offset_top = 22
+	death_banner.offset_bottom = 104
 	death_banner.visible = false
-	death_banner.add_theme_stylebox_override("panel", _make_panel_style(Color(0.14, 0.02, 0.03, 0.94), Color("#ef4444"), 8, 2, 16, 12))
+	death_banner.add_theme_stylebox_override("panel", _make_panel_style(Color(0.14, 0.02, 0.03, 0.86), Color("#ef4444"), 8, 2, 16, 10))
 	root_ctrl.add_child(death_banner)
 
 	var dvb := VBoxContainer.new()
@@ -1349,12 +1406,16 @@ func sync_hud_state(
 	z_ragdoll: bool = false,
 	grabbed: bool = false,
 	grab_prog: float = 0.0,
-	grab_screen_pos: Vector2 = Vector2(-1.0, -1.0)
+	grab_screen_pos: Vector2 = Vector2(-1.0, -1.0),
+	noise_val: float = 0.0,
+	z_ai_state: int = 0
 ) -> void:
 	var changed := (_hp != hp_val) or (_is_dead != dead) or (_mag_ammo != mag_ammo) or (equipped_weapon_id != weapon_id)
 	_hp = hp_val
 	_max_hp = max_hp_val
 	_is_dead = dead
+	_noise_level = noise_val
+	_zombie_ai_state = z_ai_state
 	_weapon_name = weapon_name
 	_weapon_caliber = weapon_caliber
 	_weapon_ammo_prefix = ammo_prefix
@@ -1381,6 +1442,13 @@ func sync_hud_state(
 				grid_canvas.queue_redraw()
 
 	_update_portrait_widget(delta)
+
+	if noise_meter:
+		noise_meter.visible = not _is_dead
+		noise_meter.level = _noise_level
+		noise_meter.alert_state = _zombie_ai_state
+		noise_meter.t_phase += maxf(delta, 0.016)
+		noise_meter.queue_redraw()
 
 	if _hint_timer > 0.0:
 		_hint_timer -= delta
