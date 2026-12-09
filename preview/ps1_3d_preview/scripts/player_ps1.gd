@@ -14,10 +14,25 @@ signal noise_emitted(world_pos: Vector3, noise_radius_m: float, intensity: float
 @export var run_speed: float = 4.35
 @export var crouch_speed: float = 1.38
 @export var aim_speed: float = 1.32
-@export var accel: float = 10.5
-@export var decel: float = 12.0
-@export var turn_speed: float = 9.0
-@export var aim_turn_speed: float = 6.8
+@export var accel: float = 15.0
+@export var decel: float = 24.0
+@export var turn_speed: float = 16.5
+@export var turn_traction: float = 34.0
+@export var aim_turn_speed: float = 7.2
+
+const OVERRIDES_PATH: String = "res://assets/data/character_overrides.json"
+const EDITABLE_BONES: Array = [
+	{"key": "Spine2", "label": "Tronco (Peito)"},
+	{"key": "Head", "label": "Cabeça"},
+	{"key": "LeftShoulder", "label": "Ombro Esq."},
+	{"key": "LeftArm", "label": "Braço Esq."},
+	{"key": "LeftForeArm", "label": "Antebraço Esq."},
+	{"key": "LeftHand", "label": "Mão Esq."},
+	{"key": "RightShoulder", "label": "Ombro Dir."},
+	{"key": "RightArm", "label": "Braço Dir."},
+	{"key": "RightForeArm", "label": "Antebraço Dir."},
+	{"key": "RightHand", "label": "Mão Dir."},
+]
 
 const MAG_SIZE: int = 12
 const MAX_HP: int = 3
@@ -312,6 +327,9 @@ var _l_hand_idx: int = -1
 var _r_hand_idx: int = -1
 var _l_upleg_idx: int = -1
 var _r_leg_idx: int = -1
+var _editable_bone_indices: Dictionary = {}
+var _equip_base_transforms: Dictionary = {}
+var _character_overrides: Dictionary = {}
 
 # Suavizacao continua por osso (zero cortes bruscos / gatilhos roboticos!)
 var _prev_bone_quats: Array[Quaternion] = []
@@ -357,6 +375,8 @@ func _ready() -> void:
 		_configure_ps1_materials(model_instance)
 		_setup_animations_and_skeleton(model_instance)
 		_attach_hand_equipment()
+		_cache_equipment_base_transforms()
+		load_character_overrides(true)
 
 	_setup_lights_and_aim_cone()
 	_setup_audio()
@@ -448,6 +468,10 @@ func _setup_animations_and_skeleton(root: Node) -> void:
 		_r_hand_idx = _find_mixamo_bone("RightHand")
 		_l_upleg_idx = _find_mixamo_bone("LeftUpLeg")
 		_r_leg_idx = _find_mixamo_bone("RightLeg")
+		_editable_bone_indices.clear()
+		for eb in EDITABLE_BONES:
+			var k: String = String(eb["key"])
+			_editable_bone_indices[k] = _find_mixamo_bone(k)
 
 	if anim_player:
 		anim_player.callback_mode_process = AnimationMixer.ANIMATION_CALLBACK_MODE_PROCESS_MANUAL
@@ -2287,8 +2311,218 @@ func play_pose_for_capture(anim_name: String, seek_sec: float, overlay_aim: bool
 	anim_player.seek(seek_sec, true)
 	if recoil_weight > 0.02:
 		_apply_additive_recoil_kick(recoil_weight)
+	_apply_custom_bone_offsets(anim_name)
 	_snapshot_pose_smoother()
 	_update_blend_shapes(1.0)
+
+
+func _cache_equipment_base_transforms() -> void:
+	_equip_base_transforms.clear()
+	for wid in _weapon_meshes.keys():
+		var wn: Node3D = _weapon_meshes[wid]
+		if wn:
+			_equip_base_transforms[String(wid)] = {"node": wn, "base": wn.transform, "use_inv_s": false}
+	if hand_flashlight_node:
+		_equip_base_transforms["flashlight"] = {"node": hand_flashlight_node, "base": hand_flashlight_node.transform, "use_inv_s": true}
+	if back_holster_node:
+		_equip_base_transforms["back_holster"] = {"node": back_holster_node, "base": back_holster_node.transform, "use_inv_s": true}
+	if belt_pistol_node:
+		_equip_base_transforms["belt_pistol"] = {"node": belt_pistol_node, "base": belt_pistol_node.transform, "use_inv_s": true}
+	if belt_knife_node:
+		_equip_base_transforms["belt_knife"] = {"node": belt_knife_node, "base": belt_knife_node.transform, "use_inv_s": true}
+
+
+func get_default_overrides() -> Dictionary:
+	return {
+		"version": 1,
+		"movement": {
+			"walk_speed": 2.25,
+			"run_speed": 4.35,
+			"crouch_speed": 1.38,
+			"accel": 15.0,
+			"decel": 24.0,
+			"turn_speed": 16.5,
+			"turn_traction": 34.0,
+		},
+		"bone_offsets": {
+			"Idle_Female": {
+				"RightArm": [0.0, 0.0, 16.0],
+				"RightForeArm": [0.0, 0.0, -8.0],
+			},
+			"Walk_Female": {
+				"RightArm": [0.0, 0.0, 14.0],
+				"RightForeArm": [0.0, 0.0, -6.0],
+			},
+			"Run_Female": {
+				"RightArm": [0.0, 0.0, 18.0],
+				"RightForeArm": [0.0, 0.0, -8.0],
+				"LeftArm": [0.0, 0.0, -14.0],
+				"LeftForeArm": [0.0, 0.0, 6.0],
+			},
+		},
+		"equipment": {},
+	}
+
+
+func load_character_overrides(from_disk: bool = true) -> Dictionary:
+	var data := get_default_overrides()
+	if from_disk:
+		var abs_path := ProjectSettings.globalize_path(OVERRIDES_PATH)
+		var fpath := abs_path if FileAccess.file_exists(abs_path) else (OVERRIDES_PATH if FileAccess.file_exists(OVERRIDES_PATH) else "")
+		if fpath != "":
+			var raw := FileAccess.get_file_as_string(fpath)
+			if raw.strip_edges() != "":
+				var parsed: Variant = JSON.parse_string(raw)
+				if parsed is Dictionary:
+					var pd: Dictionary = parsed
+					if pd.has("movement") and pd["movement"] is Dictionary:
+						for mk in (pd["movement"] as Dictionary).keys():
+							data["movement"][mk] = float(pd["movement"][mk])
+					if pd.has("bone_offsets") and pd["bone_offsets"] is Dictionary:
+						data["bone_offsets"] = (pd["bone_offsets"] as Dictionary).duplicate(true)
+					if pd.has("equipment") and pd["equipment"] is Dictionary:
+						data["equipment"] = (pd["equipment"] as Dictionary).duplicate(true)
+	apply_overrides_dict(data)
+	return data
+
+
+func apply_overrides_dict(data: Dictionary) -> void:
+	_character_overrides = data.duplicate(true)
+	if not _character_overrides.has("movement") or not (_character_overrides["movement"] is Dictionary):
+		_character_overrides["movement"] = get_default_overrides()["movement"]
+	if not _character_overrides.has("bone_offsets") or not (_character_overrides["bone_offsets"] is Dictionary):
+		_character_overrides["bone_offsets"] = {}
+	if not _character_overrides.has("equipment") or not (_character_overrides["equipment"] is Dictionary):
+		_character_overrides["equipment"] = {}
+	_apply_custom_movement_params()
+	_apply_custom_equipment_offsets()
+
+
+func save_character_overrides(data: Dictionary) -> bool:
+	apply_overrides_dict(data)
+	var abs_path := ProjectSettings.globalize_path(OVERRIDES_PATH)
+	var dir_path := abs_path.get_base_dir()
+	DirAccess.make_dir_recursive_absolute(dir_path)
+	var fa := FileAccess.open(abs_path, FileAccess.WRITE)
+	if not fa:
+		return false
+	fa.store_string(JSON.stringify(_character_overrides, "  ") + "\n")
+	fa.close()
+	return true
+
+
+func get_character_overrides() -> Dictionary:
+	return _character_overrides.duplicate(true)
+
+
+func _apply_custom_movement_params() -> void:
+	var mv: Dictionary = _character_overrides.get("movement", {})
+	walk_speed = clampf(float(mv.get("walk_speed", 2.25)), 0.8, 5.0)
+	run_speed = clampf(float(mv.get("run_speed", 4.35)), 1.5, 8.0)
+	crouch_speed = clampf(float(mv.get("crouch_speed", 1.38)), 0.5, 3.5)
+	accel = clampf(float(mv.get("accel", 15.0)), 4.0, 50.0)
+	decel = clampf(float(mv.get("decel", 24.0)), 6.0, 60.0)
+	turn_speed = clampf(float(mv.get("turn_speed", 16.5)), 4.0, 36.0)
+	turn_traction = clampf(float(mv.get("turn_traction", 34.0)), 8.0, 80.0)
+
+
+func _apply_custom_equipment_offsets() -> void:
+	if _equip_base_transforms.is_empty():
+		return
+	var eq: Dictionary = _character_overrides.get("equipment", {})
+	var inv_s := _compute_skeleton_inv_scale()
+	for key in _equip_base_transforms.keys():
+		var rec: Dictionary = _equip_base_transforms[key]
+		var node: Node3D = rec["node"]
+		if not is_instance_valid(node):
+			continue
+		var base_xf: Transform3D = rec["base"]
+		var scale_m: float = inv_s if bool(rec["use_inv_s"]) else 1.0
+		var entry: Variant = eq.get(key, null)
+		if entry is Dictionary:
+			var d: Dictionary = entry
+			var pv: Array = d.get("pos", [0.0, 0.0, 0.0])
+			var rv: Array = d.get("rot", [0.0, 0.0, 0.0])
+			var dp := Vector3(
+				float(pv[0]) if pv.size() > 0 else 0.0,
+				float(pv[1]) if pv.size() > 1 else 0.0,
+				float(pv[2]) if pv.size() > 2 else 0.0
+			)
+			var dr := Vector3(
+				deg_to_rad(float(rv[0]) if rv.size() > 0 else 0.0),
+				deg_to_rad(float(rv[1]) if rv.size() > 1 else 0.0),
+				deg_to_rad(float(rv[2]) if rv.size() > 2 else 0.0)
+			)
+			var b_scale := base_xf.basis.get_scale()
+			var b_rot := base_xf.basis.orthonormalized() * Basis.from_euler(dr)
+			node.transform = Transform3D(b_rot.scaled(b_scale), base_xf.origin + dp * scale_m)
+		else:
+			node.transform = base_xf
+
+
+func _apply_custom_bone_offsets(anim_name: String) -> void:
+	if not skeleton or anim_name == "":
+		return
+	var all_offs: Variant = _character_overrides.get("bone_offsets", null)
+	if not (all_offs is Dictionary):
+		return
+	var anim_offs: Variant = (all_offs as Dictionary).get(anim_name, null)
+	if not (anim_offs is Dictionary) or (anim_offs as Dictionary).is_empty():
+		return
+	var d: Dictionary = anim_offs
+	for eb in EDITABLE_BONES:
+		var k: String = String(eb["key"])
+		if not d.has(k):
+			continue
+		var arr: Variant = d[k]
+		if not (arr is Array) or (arr as Array).size() < 3:
+			continue
+		var rx := float(arr[0])
+		var ry := float(arr[1])
+		var rz := float(arr[2])
+		if absf(rx) < 0.02 and absf(ry) < 0.02 and absf(rz) < 0.02:
+			continue
+		var bidx: int = int(_editable_bone_indices.get(k, -1))
+		if bidx < 0:
+			continue
+		var delta_b := Basis.from_euler(Vector3(deg_to_rad(rx), deg_to_rad(ry), deg_to_rad(rz)))
+		var p_idx := skeleton.get_bone_parent(bidx)
+		var parent_g := skeleton.get_bone_global_pose(p_idx).basis.orthonormalized() if p_idx >= 0 else Basis.IDENTITY
+		var cur_local := Basis(skeleton.get_bone_pose_rotation(bidx))
+		var fixed_local := parent_g.inverse() * delta_b * parent_g * cur_local
+		skeleton.set_bone_pose_rotation(bidx, fixed_local.orthonormalized().get_rotation_quaternion())
+
+
+func get_editable_bone_world_pos(bone_key: String) -> Vector3:
+	if not skeleton:
+		return global_position + Vector3(0.0, 1.2, 0.0)
+	var bidx: int = int(_editable_bone_indices.get(bone_key, -1))
+	if bidx < 0:
+		return global_position + Vector3(0.0, 1.2, 0.0)
+	return skeleton.to_global(skeleton.get_bone_global_pose(bidx).origin)
+
+
+func apply_editor_preview_pose(anim_name: String, seek_sec: float) -> void:
+	if not anim_player or anim_name == "":
+		return
+	_active_anim = anim_name
+	var hand_wid := "combat_knife" if _quick_knife_active else current_weapon_id
+	if pistol_node:
+		pistol_node.visible = (hand_wid != "") and (not is_dead)
+	if hand_flashlight_node:
+		hand_flashlight_node.visible = belt_flashlight_equipped and (not is_using_long_gun()) and (not is_dead)
+	if flashlight_spot:
+		flashlight_spot.visible = flashlight_on and belt_flashlight_equipped and (not is_dead)
+	_update_body_holster_visibility()
+	if anim_player.current_animation != anim_name:
+		anim_player.play(anim_name, 0.0)
+	var anim_res := anim_player.get_animation(anim_name)
+	var alen := maxf(anim_res.length, 0.01) if anim_res else 1.0
+	anim_player.seek(clampf(seek_sec, 0.0, alen), true)
+	_apply_custom_bone_offsets(anim_name)
+	_snapshot_pose_smoother()
+	_update_blend_shapes(1.0)
+	sync_equipment_rigs(1.0, true)
 
 
 func sync_equipment_rigs(delta: float = 1.0, instant: bool = false) -> void:
@@ -2439,14 +2673,8 @@ func step_movement(delta: float, cam_basis: Basis) -> void:
 	var sprinting := Input.is_action_pressed("sprint") and (not is_aiming) and (not is_crouching) and move_dir.length() > 0.1 and hp > 1
 	var wounded_mult := 0.82 if hp == 1 else 1.0
 	var target_speed := (aim_speed if is_aiming else (crouch_speed if is_crouching else (run_speed if sprinting else walk_speed))) * wounded_mult
-	var target_vel := move_dir * target_speed
 
-	var rate := accel if move_dir.length() > 0.05 else decel
-	velocity.x = move_toward(velocity.x, target_vel.x, rate * delta)
-	velocity.z = move_toward(velocity.z, target_vel.z, rate * delta)
-	velocity.y = 0.0
-	move_and_slide()
-
+	# 1. Rotacao do corpo ANTES da velocidade (locomocao acoplada a direcao real dos pes — ZERO efeito gelo!)
 	var prev_body_yaw := model_root.rotation.y
 	if is_aiming and _bite_stagger_timer <= 0.1:
 		var look_vec := aim_world_point - global_position
@@ -2457,7 +2685,49 @@ func step_movement(delta: float, cam_basis: Basis) -> void:
 	else:
 		if move_dir.length() > 0.12:
 			_facing_yaw = atan2(move_dir.x, move_dir.z)
-		model_root.rotation.y = lerp_angle(model_root.rotation.y, _facing_yaw, clampf(turn_speed * delta, 0.0, 1.0))
+		var yaw_err := absf(angle_difference(model_root.rotation.y, _facing_yaw))
+		var eff_turn := turn_speed * (1.35 if yaw_err > 1.15 else 1.0)
+		model_root.rotation.y = lerp_angle(model_root.rotation.y, _facing_yaw, clampf(eff_turn * delta, 0.0, 1.0))
+
+	# 2. Tracao direcional anti-gelo: mata inercia contraria/lateral na troca de direcao e acopla avanco ao giro!
+	var cur_v2 := Vector2(velocity.x, velocity.z)
+	if move_dir.length() > 0.05:
+		var req_v2 := Vector2(move_dir.x, move_dir.z).normalized()
+		if is_aiming:
+			var tgt_aim := req_v2 * target_speed
+			var aim_align := cur_v2.normalized().dot(req_v2) if cur_v2.length() > 0.15 else 1.0
+			var aim_rate := turn_traction if aim_align < 0.45 else accel
+			var next_aim := cur_v2.move_toward(tgt_aim, aim_rate * delta)
+			velocity.x = next_aim.x
+			velocity.z = next_aim.y
+		else:
+			var body_v2 := Vector2(sin(model_root.rotation.y), cos(model_root.rotation.y)).normalized()
+			var face_align := body_v2.dot(req_v2)
+			var vel_align := cur_v2.normalized().dot(req_v2) if cur_v2.length() > 0.15 else 1.0
+			# Cancela deriva lateral/oposta imediatamente para os pes nao patinarem de lado ou de costas!
+			if vel_align < 0.65:
+				var fwd_comp := cur_v2.dot(req_v2)
+				var lat_vec := cur_v2 - req_v2 * fwd_comp
+				lat_vec = lat_vec.move_toward(Vector2.ZERO, turn_traction * 1.45 * delta)
+				if fwd_comp < 0.0:
+					fwd_comp = move_toward(fwd_comp, 0.0, turn_traction * 1.55 * delta)
+				cur_v2 = req_v2 * fwd_comp + lat_vec
+			# Enquanto o corpo pivota >45 graus, segura a arrancada ate os pes apontarem na nova direcao!
+			var pivot_mult := clampf((face_align + 0.25) / 1.15, 0.15, 1.0)
+			var drive_dir := body_v2.lerp(req_v2, clampf(face_align, 0.0, 1.0)).normalized()
+			var tgt_v2 := drive_dir * (target_speed * pivot_mult)
+			var move_rate := turn_traction if (vel_align < 0.55 or face_align < 0.55) else accel
+			var next_v2 := cur_v2.move_toward(tgt_v2, move_rate * delta)
+			velocity.x = next_v2.x
+			velocity.z = next_v2.y
+	else:
+		var stopped_v2 := cur_v2.move_toward(Vector2.ZERO, decel * delta)
+		if stopped_v2.length() < 0.06:
+			stopped_v2 = Vector2.ZERO
+		velocity.x = stopped_v2.x
+		velocity.z = stopped_v2.y
+	velocity.y = 0.0
+	move_and_slide()
 
 	# Detecta giro no lugar enquanto mira para dar passos reais de ajuste (zero deslize no chao!)
 	var yaw_step := angle_difference(prev_body_yaw, model_root.rotation.y)
@@ -2510,6 +2780,7 @@ func _update_animation(delta: float, horiz_speed: float, sprinting: bool) -> voi
 	if _shove_timer > 0.0 and _shove_push_anim_name != "":
 		_play_native_anim(_shove_push_anim_name, 0.06)
 		anim_player.advance(delta)
+		_apply_custom_bone_offsets(_active_anim)
 		_smooth_skeleton_pose(delta, 22.0)
 		current_anim_label = "Empurrando Zumbi!"
 		return
@@ -2524,6 +2795,7 @@ func _update_animation(delta: float, horiz_speed: float, sprinting: bool) -> voi
 		_knife_slash_just_started = false
 		_play_native_anim(sl_anim, 0.0, restart_sl)
 		anim_player.advance(delta * 1.15)
+		_apply_custom_bone_offsets(_active_anim)
 		_smooth_skeleton_pose(delta, 26.0)
 		current_anim_label = ("Corte Agachada (Faca)!" if is_crouching else ("Corte Rápido (Faca)!" if _quick_knife_active else "Golpe de Faca!"))
 		return
@@ -2531,6 +2803,7 @@ func _update_animation(delta: float, horiz_speed: float, sprinting: bool) -> voi
 	if _bite_stagger_timer > 0.0 and _hit_bite_anim_name != "":
 		_play_native_anim(_hit_bite_anim_name, 0.10)
 		anim_player.advance(delta)
+		_apply_custom_bone_offsets(_active_anim)
 		_smooth_skeleton_pose(delta, 18.0)
 		current_anim_label = "Mordida! (%d/3)" % bites_taken
 		return
@@ -2538,6 +2811,7 @@ func _update_animation(delta: float, horiz_speed: float, sprinting: bool) -> voi
 	if _reload_timer > 0.0 and _reload_anim_name != "":
 		_play_native_anim(_reload_anim_name, 0.16)
 		anim_player.advance(delta)
+		_apply_custom_bone_offsets(_active_anim)
 		_smooth_skeleton_pose(delta, 13.0)
 		current_anim_label = "Recarregando..."
 		return
@@ -2590,10 +2864,11 @@ func _update_animation(delta: float, horiz_speed: float, sprinting: bool) -> voi
 			_play_native_anim(cidle_anim)
 			anim_player.advance(delta)
 			current_anim_label = "Agachada (Faca)" if is_using_knife() else "Agachada (Furtiva)"
+		_apply_custom_bone_offsets(_active_anim)
 		_smooth_skeleton_pose(delta, 20.0 if _recoil_kick > 0.15 else 11.5)
 		return
 
-	if horiz_speed > 0.20:
+	if horiz_speed > 0.26:
 		var target_anim := _walk_anim_name
 		if sprinting:
 			target_anim = _longgun_run_anim_name if (long_gun and _longgun_run_anim_name != "") else _run_anim_name
@@ -2605,7 +2880,7 @@ func _update_animation(delta: float, horiz_speed: float, sprinting: bool) -> voi
 		elif is_aiming and _pistol_walk_anim_name != "":
 			target_anim = _pistol_walk_anim_name
 		_play_native_anim(target_anim)
-		var speed_scale := clampf(horiz_speed / (run_speed if sprinting else walk_speed), 0.60, 1.25)
+		var speed_scale := clampf(horiz_speed / (run_speed if sprinting else walk_speed), 0.42, 1.25)
 		anim_player.advance(delta * speed_scale)
 		var step_nr := NOISE_RUN_M if sprinting else NOISE_WALK_M
 		var step_ni := 0.72 if sprinting else 0.38
@@ -2657,6 +2932,7 @@ func _update_animation(delta: float, horiz_speed: float, sprinting: bool) -> voi
 			smooth_rate = 10.5
 			current_anim_label = "Pronta (%s)" % String(get_current_weapon_data().get("name", "")) if (long_gun or is_using_knife()) else ("Parada (%s)" % get_health_state_label())
 
+	_apply_custom_bone_offsets(_active_anim)
 	_smooth_skeleton_pose(delta, smooth_rate)
 
 

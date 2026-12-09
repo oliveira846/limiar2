@@ -85,7 +85,7 @@ limiar2/
 ├── raw_videos/                      # Vídeos 1080p Chroma Blue originais (Google Flow)
 ├── docs/
 │   ├── contexto.md                  # Este documento mestre (V2)
-│   └── erros.md                     # Diário contínuo de erros (ERR-001..ERR-040+)
+│   └── erros.md                     # Diário contínuo de erros (ERR-001..ERR-041+)
 ├── tools/
 │   ├── extract_flow_walk.py         # Extrator Google Flow -> player_iso* (96x96 Hi-Bit)
 │   ├── validate_assets.py           # Auditoria anti-IA-slop

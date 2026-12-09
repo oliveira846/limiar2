@@ -1,0 +1,29 @@
+{
+  "version": 1,
+  "movement": {
+    "walk_speed": 2.25,
+    "run_speed": 4.35,
+    "crouch_speed": 1.38,
+    "accel": 15.0,
+    "decel": 24.0,
+    "turn_speed": 16.5,
+    "turn_traction": 34.0
+  },
+  "bone_offsets": {
+    "Idle_Female": {
+      "RightArm": [0.0, 0.0, 16.0],
+      "RightForeArm": [0.0, 0.0, -8.0]
+    },
+    "Walk_Female": {
+      "RightArm": [0.0, 0.0, 14.0],
+      "RightForeArm": [0.0, 0.0, -6.0]
+    },
+    "Run_Female": {
+      "RightArm": [0.0, 0.0, 18.0],
+      "RightForeArm": [0.0, 0.0, -8.0],
+      "LeftArm": [0.0, 0.0, -14.0],
+      "LeftForeArm": [0.0, 0.0, 6.0]
+    }
+  },
+  "equipment": {}
+}

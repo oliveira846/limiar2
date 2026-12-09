@@ -427,6 +427,11 @@ func _input(event: InputEvent) -> void:
 				_apply_resolution_preset(2)
 			KEY_F4, KEY_Z:
 				_set_cam_zoom_level(0 if _cam_zoom_idx == (CAM_ZOOM_PRESETS.size() - 1) else (CAM_ZOOM_PRESETS.size() - 1), true)
+			KEY_F5:
+				if player:
+					player.load_character_overrides(true)
+					if hud:
+						hud.show_notice("Ajustes do Editor recarregados (F5)!", 2.0)
 			KEY_F:
 				if player:
 					player.toggle_flashlight()
@@ -1488,6 +1493,47 @@ func _run_headless_self_check() -> void:
 		_reset_encounter()
 	diag["camera_closeup_chest_ok"] = camera_closeup_chest_ok
 
+	# 7f. Testa TRAÇÃO ANTI-GELO NA TROCA DE DIREÇÃO (180 graus correndo -> mata deriva contrária rápido!)
+	var no_ice_skating_ok := false
+	if player:
+		_reset_encounter()
+		player.position = Vector3(0.0, 0.0, 0.0)
+		player.set_facing_yaw(PI)
+		player.velocity = Vector3(0.0, 0.0, -player.run_speed)
+		Input.action_press("move_down")
+		Input.action_press("sprint")
+		for _rf in range(10):
+			player.step_movement(1.0 / 60.0, Basis.IDENTITY)
+		Input.action_release("move_down")
+		Input.action_release("sprint")
+		# Com tracao anti-gelo, em 0.16s ja matou o deslize para tras (vel.z >= -0.25 vs -2.68 antes!)
+		no_ice_skating_ok = (player.velocity.z >= -0.25) and (player.turn_traction >= 25.0) and (player.decel >= 20.0)
+		diag["reverse_vel_z_after_160ms"] = snappedf(player.velocity.z, 0.02)
+		_reset_encounter()
+	diag["no_ice_skating_ok"] = no_ice_skating_ok
+
+	# 7g. Testa EDITOR VISUAL 3D + character_overrides.json (carrega cena + aplica ajuste de osso e movimento!)
+	var character_editor_ok := false
+	if player:
+		var ed_scene: PackedScene = load("res://scenes/character_editor.tscn") as PackedScene
+		var saved_ov := player.get_character_overrides()
+		var ov_test := player.get_default_overrides()
+		ov_test["bone_offsets"]["Idle_Female"] = {"RightArm": [0.0, 0.0, 22.0]}
+		ov_test["movement"]["turn_traction"] = 42.0
+		var ov_zero := {"version": 1, "movement": {}, "bone_offsets": {}, "equipment": {}}
+		player.apply_overrides_dict(ov_zero)
+		player.play_pose_for_capture(player._idle_anim_name, 0.0, false, 0.0)
+		var q_base := player.skeleton.get_bone_pose_rotation(player._r_arm_idx) if (player.skeleton and player._r_arm_idx >= 0) else Quaternion.IDENTITY
+		player.apply_overrides_dict(ov_test)
+		player.play_pose_for_capture(player._idle_anim_name, 0.0, false, 0.0)
+		var q_mod := player.skeleton.get_bone_pose_rotation(player._r_arm_idx) if (player.skeleton and player._r_arm_idx >= 0) else Quaternion.IDENTITY
+		var bone_delta_deg := rad_to_deg(2.0 * acos(clampf(absf(q_base.dot(q_mod)), 0.0, 1.0)))
+		player.apply_overrides_dict(saved_ov)
+		character_editor_ok = (ed_scene != null) and FileAccess.file_exists(PlayerPS1.OVERRIDES_PATH) and (bone_delta_deg >= 15.0)
+		diag["editor_bone_delta_deg"] = snappedf(bone_delta_deg, 0.1)
+		_reset_encounter()
+	diag["character_editor_ok"] = character_editor_ok
+
 	# 8. Testa Inventario RPG 3D + Bau + 4 Retratos + 11 Icones + Cura Real!
 	var inv_check := hud.run_inventory_self_check() if hud else {"all_ok": false}
 	var heal_via_case_ok := false
@@ -1555,6 +1601,8 @@ func _run_headless_self_check() -> void:
 		and bool(diag.get("crouch_elbow_ok", false))
 		and bool(diag.get("death_hides_gear_ok", false))
 		and bool(diag.get("camera_closeup_chest_ok", false))
+		and bool(diag.get("no_ice_skating_ok", false))
+		and bool(diag.get("character_editor_ok", false))
 		and longgun_poses_ok
 		and longgun_palm_up_ok
 		and longgun_barrel_grip_ok

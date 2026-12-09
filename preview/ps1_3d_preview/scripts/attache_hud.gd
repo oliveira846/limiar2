@@ -1428,7 +1428,7 @@ func _build_ui() -> void:
 	hvb.add_child(lbl_help_mode)
 
 	var hbody := Label.new()
-	hbody.text = "WASD: Andar | Shift: Correr | Ctrl/C: Agachar | 1: Pistola (Cinto) | 2: Arma Grande (Costas) | 3: Faca\nDir./Q: Focar Cone | Esq.: Atirar / Cortar | V: Golpe Rápido de Faca (ou Contra-Ataque!) | R: Recarregar\nE: Baú de Suprimentos / Afastar Zumbi | TAB/I: Inventário 3D | F: Lanterna | Scroll/Z/F4: Zoom Câmera | B: Agarrão | T: Reiniciar"
+	hbody.text = "WASD: Andar | Shift: Correr | Ctrl/C: Agachar | 1: Pistola (Cinto) | 2: Arma Grande (Costas) | 3: Faca\nDir./Q: Focar Cone | Esq.: Atirar / Cortar | V: Golpe Rápido de Faca (ou Contra-Ataque!) | R: Recarregar\nE: Baú de Suprimentos / Afastar Zumbi | TAB/I: Inventário 3D | F: Lanterna | Scroll/Z/F4: Zoom | F5: Recarregar Editor | B: Agarrão | T: Reiniciar"
 	hbody.add_theme_font_size_override("font_size", 10)
 	hbody.add_theme_color_override("font_color", Color("#cbd5e1"))
 	hbody.mouse_filter = Control.MOUSE_FILTER_IGNORE
