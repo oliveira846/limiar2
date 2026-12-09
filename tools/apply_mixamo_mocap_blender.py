@@ -65,13 +65,21 @@ ARM_BONES = [
 
 MOCAP_DIR = Path("raw_models/mocap")
 
-# Matriz exata da arma no espaco local de mixamorig:RightHand (identica a p_basis em player_ps1.gd!)
+# Matriz e offset exatos da arma no espaco local de mixamorig:RightHand (identicos a pistol_node em player_ps1.gd!)
+P_POS_IN_RH = Vector((-0.02369, 0.08425, 0.01494))
 R_GUN_IN_RH = Matrix((
     Vector((-0.78426, -0.02988,  0.61971)),
     Vector(( 0.62014, -0.07003,  0.78136)),
     Vector(( 0.01895,  0.99705,  0.07432)),
 )).transposed()
 R_GUN_IN_RH_INV = R_GUN_IN_RH.inverted()
+
+# Centro exato do berco fechado da palma+dedos da mao esquerda em GripLeft=1.0 (identico a hand_flashlight_node.position em player_ps1.gd!)
+LH_GRIP_CENTER_IN_LH = Vector((0.01914, 0.07395, 0.00990))
+
+# Offsets dos modelos de arma longa em pistol_node space (identicos a WEAPONS[*]["model_offset"] em player_ps1.gd!)
+SHOTGUN_MODEL_OFFSET = Vector((0.0, -0.022, 0.044))
+RIFLE_MODEL_OFFSET = Vector((0.0, 0.008, 0.006))
 
 # Matriz exata da lanterna no espaco local de mixamorig:LeftHand (identica a fl_basis em player_ps1.gd!)
 # Colunas em rest-pose mundial: col[0]=dedos(+X), col[1]=costas da mao(+Z), col[2]=facho(-Y)
@@ -565,65 +573,92 @@ def main() -> None:
             set_q("mixamorig:RightHand", 0.0, 0.0, -6.0)
         bpy.context.view_layer.update()
 
+    def get_pistol_world_matrix() -> Matrix:
+        """Retorna a transformacao 4x4 mundial exata (escala 1:1m) do no pistol_node do Godot."""
+        M_rh_w = arm_obj.matrix_world @ pb["mixamorig:RightHand"].matrix
+        T_rh_m = Matrix.Translation(M_rh_w.translation) @ M_rh_w.to_3x3().normalized().to_4x4()
+        return T_rh_m @ Matrix.Translation(P_POS_IN_RH) @ R_GUN_IN_RH.to_4x4()
+
+    def compute_forend_lh_rot(des_fwd_w: Vector, des_up_w: Vector) -> tuple[Matrix, Vector]:
+        """Calcula rotacao mundial da LeftHand para abracar a telha/guarda-mao por baixo:
+        - palma 96% para cima (+des_up) e levemente para esquerda (+left_side), colada na madeira da telha;
+        - 4 dedos cruzando da esquerda para a direita (-left_side) e subindo no lado direito do cano;
+        - polegar apontando para frente (+des_fwd) ao longo do lado esquerdo da telha.
+        """
+        fwd = des_fwd_w.normalized()
+        up = des_up_w.normalized()
+        left_s = up.cross(fwd).normalized()
+        up = fwd.cross(left_s).normalized()
+        p_w = (up * 0.96 + left_s * 0.28).normalized()
+        f_hint = (-left_s * 0.86 + fwd * 0.38 + up * 0.34).normalized()
+        f_w = (f_hint - p_w * f_hint.dot(p_w)).normalized()
+        t_w = p_w.cross(f_w).normalized()
+        R_des_palm_w = Matrix((p_w, f_w, t_w)).transposed()
+        return (R_des_palm_w @ R_PALM_IN_LH_INV), p_w
+
     def pose_long_gun_low_ready(breath: float = 0.0, crouch: bool = False) -> None:
-        """Patrulha low-ready (postura feminina ereta, 2 maos na diagonal na frente do corpo, mao esq. no CANO/GUARDA-MAO!)."""
-        set_q("mixamorig:RightShoulder", 0.0, 4.0, -4.0)
-        set_q("mixamorig:LeftShoulder", 0.0, 14.0, 4.0)
+        """Patrulha low-ready (postura feminina ereta, arma atravessada na cintura, mao esquerda 100% colada na telha/guarda-mao!)."""
+        set_q("mixamorig:RightShoulder", 0.0, 6.0, -2.0)
+        set_q("mixamorig:LeftShoulder", 0.0, 18.0, 4.0)
         bpy.context.view_layer.update()
         sh_r = arm_obj.matrix_world @ pb["mixamorig:RightArm"].head
-        des_fwd = Vector((0.56, -0.70, (-0.38 if crouch else -0.44) + 0.010 * breath)).normalized()
+        des_fwd = Vector((0.68, -0.58, (-0.36 if crouch else -0.44) + 0.010 * breath)).normalized()
         des_up = Vector((-0.24, -0.34, 0.91)).normalized()
-        left_side = des_up.cross(des_fwd).normalized()
-        target_rh = Vector((sh_r.x - 0.01, sh_r.y - 0.165, sh_r.z - (0.24 if crouch else 0.29) + 0.006 * breath))
+        target_rh = Vector((sh_r.x + 0.025, sh_r.y - 0.135, sh_r.z - (0.18 if crouch else 0.22) + 0.006 * breath))
         solve_two_bone_ik_arm("Right", target_rh, Vector((-0.78, 0.45, -0.42)), Vector((0.0, 0.0, 1.0)), Vector((0.35, -0.65, 0.65)))
         align_right_hand_for_gun(des_fwd, des_up)
-        rh_w = arm_obj.matrix_world @ pb["mixamorig:RightHand"].head
-        # Mao esquerda bem a frente segurando o guarda-mao/cano (0.315m adiante da mao direita!)
-        target_lh = rh_w + des_fwd * 0.315 + des_up * 0.012 + left_side * 0.044
-        des_palm = (des_up * 0.84 - left_side * 0.54).normalized()
-        des_finger = (-left_side * 0.68 + des_fwd * 0.36 + des_up * 0.63).normalized()
-        solve_two_bone_ik_arm("Left", target_lh, Vector((0.46, 0.24, -0.85)), l_palm_in_lf, des_palm)
-        align_left_hand_palm(des_palm, des_finger)
+        T_gun_w = get_pistol_world_matrix()
+        # Ancora o CENTRO DA PALMA (LH_GRIP_CENTER_IN_LH) exatamente na telha/guarda-mao dentro do alcance real do braco esq!
+        forend_center_w = T_gun_w @ Vector((0.012, 0.066, 0.275))
+        R_des_lh_w, des_palm_w = compute_forend_lh_rot(des_fwd, des_up)
+        target_wrist_lh = forend_center_w - (R_des_lh_w @ LH_GRIP_CENTER_IN_LH)
+        solve_two_bone_ik_arm("Left", target_wrist_lh, Vector((0.46, 0.24, -0.85)), l_palm_in_lf, des_palm_w)
+        set_bone_world_rot("mixamorig:LeftHand", R_des_lh_w)
 
     def pose_long_gun_aim(recoil: float = 0.0, breath: float = 0.0) -> None:
-        """Mira Rifle M4 / Escopeta Cano Duplo:
-        - Coronha firmemente encostada NA FRENTE do ombro direito (bolso clavicular),
-        - Mao esquerda estendida a frente SEGURANDO O CANO / TELHA FRONTAL (+0.325m a frente da mao dir., palma supinada +Z>=0.82)!
+        """Mira Rifle M4 / Escopeta Cano Duplo (encaixe geometrico exato medido contra shotgun.glb & rifle.glb):
+        - Coronha encostada NA FRENTE do ombro direito (0 mm de atravessamento na camisa/manga!);
+        - Centro da palma esquerda (LH_GRIP_CENTER_IN_LH) travado diretamente sobre a telha de madeira / guarda-mao!
         """
-        set_q("mixamorig:RightShoulder", -2.0, 10.0 - 6.0 * recoil, 3.0)
-        set_q("mixamorig:LeftShoulder", -2.0, 34.0, 6.0)
+        set_q("mixamorig:RightShoulder", -1.5, 8.0 - 5.0 * recoil, 3.0)
+        set_q("mixamorig:LeftShoulder", -2.0, 32.0, 6.0)
         bpy.context.view_layer.update()
         sh_r = arm_obj.matrix_world @ pb["mixamorig:RightArm"].head
         sh_l = arm_obj.matrix_world @ pb["mixamorig:LeftArm"].head
         pitch_up = 0.14 * recoil + 0.005 * breath
         des_fwd = Vector((0.0, -math.cos(pitch_up), math.sin(pitch_up))).normalized()
         des_up = Vector((0.0, math.sin(pitch_up), math.cos(pitch_up))).normalized()
-        left_side = Vector((1.0, 0.0, 0.0))
-        # Recua o punho direito para a soleira encostar firme no ombro e garante alcance anatomico da mao esquerda no CANO!
+        R_des_lh_w, des_palm_w = compute_forend_lh_rot(des_fwd, des_up)
+        # Avanca punho direito no bolso frontal do ombro direito para a coronha encostar SEM atravessar a manga!
         target_rh = Vector((
-            sh_r.x + 0.052,
-            sh_r.y - 0.214 + 0.032 * recoil,
-            sh_r.z - 0.044 + 0.012 * recoil + 0.004 * breath,
+            sh_r.x + 0.026,
+            sh_r.y - 0.268 + 0.028 * recoil,
+            sh_r.z - 0.022 + 0.012 * recoil + 0.004 * breath,
         ))
-        lh_offset = des_fwd * 0.325 + des_up * 0.054 + left_side * 0.044
-        # Garante que target_lh sempre cabe dentro do alcance natural do braco esquerdo (<= 0.438m) sem recuar demais o cotovelo direito!
-        cand_lh = target_rh + lh_offset
+        # Calcula previamente o alvo do pulso esquerdo a partir de T_pistol_w previsto para verificar alcance do braco!
+        w_z = des_fwd
+        w_x = des_up.cross(w_z).normalized()
+        w_y = w_z.cross(w_x).normalized()
+        R_des_gun_w = Matrix((w_x, w_y, w_z)).transposed()
+        R_des_rh_w = R_des_gun_w @ R_GUN_IN_RH_INV
+        gun_forend_local = Vector((0.012, 0.068, 0.310))
+        lh_wrist_delta_from_rh = (R_des_rh_w @ P_POS_IN_RH) + (R_des_gun_w @ gun_forend_local) - (R_des_lh_w @ LH_GRIP_CENTER_IN_LH)
+        cand_lh = target_rh + lh_wrist_delta_from_rh
         reach_l = (cand_lh - sh_l).length
-        if reach_l > 0.438:
-            pull = min(0.15, reach_l - 0.428)
+        if reach_l > 0.440:
+            pull = min(0.22, reach_l - 0.428)
             to_shl = (sh_l - cand_lh).normalized()
-            target_rh = target_rh + to_shl * (pull * 1.05)
-            target_rh.y = min(target_rh.y, sh_r.y - 0.070)
+            target_rh = target_rh + to_shl * (pull * 1.06)
+            target_rh.y = min(target_rh.y, sh_r.y - 0.080)
         # Pole outward-right (-0.82, 0.35, -0.45) + roll anatomico da dobra do cotovelo (None): ZERO flip 180 deg garantido!
         solve_two_bone_ik_arm("Right", target_rh, Vector((-0.82, 0.35, -0.45)), Vector((0.0, 0.0, 1.0)), None)
         align_right_hand_for_gun(des_fwd, des_up)
-        rh_w = arm_obj.matrix_world @ pb["mixamorig:RightHand"].head
-        # Mao esquerda avancada (+0.325m) segurando firmemente o CANO / GUARDA-MAO FRONTAL por baixo (palma supinada)!
-        target_lh = rh_w + lh_offset
-        des_palm = (des_up * 0.85 - left_side * 0.52).normalized()
-        des_finger = (-left_side * 0.50 + des_up * 0.82 + des_fwd * 0.26).normalized()
-        solve_two_bone_ik_arm("Left", target_lh, Vector((0.28, 0.14, -0.95)), l_palm_in_lf, des_palm)
-        align_left_hand_palm(des_palm, des_finger)
+        # Resolve o pulso esquerdo usando a matriz EXATA da arma ja posicionada na mao direita!
+        T_gun_w = get_pistol_world_matrix()
+        forend_center_w = T_gun_w @ gun_forend_local
+        target_wrist_lh = forend_center_w - (R_des_lh_w @ LH_GRIP_CENTER_IN_LH)
+        solve_two_bone_ik_arm("Left", target_wrist_lh, Vector((0.32, 0.16, -0.93)), l_palm_in_lf, des_palm_w)
+        set_bone_world_rot("mixamorig:LeftHand", R_des_lh_w)
 
     def pose_pistol_harries(recoil: float = 0.0, breath: float = 0.0) -> None:
         """Mira Pistola Glock 19 Harries: cano reto a frente + lanterna em PEGADA LATERAL firme sob o punho direito!"""
@@ -791,7 +826,8 @@ def main() -> None:
                     rotate_bone_world_z("mixamorig:Hips", -hips_y * 0.65)
                 else:
                     if mode == "crouch_lg_aim_walk":
-                        rotate_bone_world_z("mixamorig:Hips", math.radians(-10.0))
+                        hips_y = get_bone_world_yaw("mixamorig:Hips")
+                        rotate_bone_world_z("mixamorig:Hips", (-math.radians(26.0) - hips_y) * 0.80)
                     feminize_posture(target_lean_deg=(7.0 if is_cr else 4.5), narrow_legs_deg=3.8, is_crouch=is_cr)
                 guide_torso_yaw(-28.0, 0.92, 0.96)
                 pose_long_gun_aim(0.0, br)
@@ -969,10 +1005,7 @@ def main() -> None:
     reset_pose()
     arm_obj.animation_data.action = None
 
-    # Salva tambem copia .blend pronta para edicao manual no Blender 5.3 caso o criador queira ajustar poses a mao!
-    blend_out = dst_path.parent / "miriam_editable.blend"
-    bpy.ops.wm.save_as_mainfile(filepath=str(blend_out.resolve()))
-
+    # 1) Exporta o GLB LIMPO primeiro (apenas Miriam + 33 anims NLA + Shape Keys — sem armas duplicadas!)
     dst_path.parent.mkdir(parents=True, exist_ok=True)
     bpy.ops.export_scene.gltf(
         filepath=str(dst_path),
@@ -986,7 +1019,57 @@ def main() -> None:
         export_normals=True,
         export_materials="EXPORT",
     )
-    print(f"[apply_mixamo_mocap] OK -> {dst_path} ({dst_path.stat().st_size / 1024.0:.1f} KB, {len(all_final)} anims NLA) + {blend_out.name}")
+
+    # 2) Anexa Shotgun_Ref e Rifle_Ref na mao direita SOMENTE no arquivo .blend editavel para referencia visual do criador!
+    weapon_col = bpy.data.collections.new("Weapon_Refs")
+    bpy.context.scene.collection.children.link(weapon_col)
+    weapons_dir = Path("preview/ps1_3d_preview/assets/models/weapons")
+    arm_obj.animation_data.use_nla = False
+    arm_obj.animation_data.action = new_actions["LongGun_Aim"]
+    bpy.context.scene.frame_set(0)
+    if mesh_obj.data.shape_keys:
+        for kb in mesh_obj.data.shape_keys.key_blocks:
+            if kb.name in ("GripRight", "GripLeft"):
+                kb.value = 1.0
+    bpy.context.view_layer.update()
+    T_gun_ref = get_pistol_world_matrix()
+    # Conversao glTF/Godot (gx, gy, gz) -> Blender root da arma (bx=gx, by=-gz, bz=gy): rot_x(-90 deg)
+    R_BL_TO_GD = Matrix(((1, 0, 0), (0, 0, 1), (0, -1, 0)))
+    R_GD_TO_BL = R_BL_TO_GD.transposed()
+    for ref_name, fname, moff, show_vp in [
+        ("Shotgun_Ref", "shotgun.glb", SHOTGUN_MODEL_OFFSET, True),
+        ("Rifle_Ref", "rifle.glb", RIFLE_MODEL_OFFSET, False),
+    ]:
+        wpath = weapons_dir / fname
+        if wpath.is_file():
+            before = set(bpy.data.objects)
+            bpy.ops.import_scene.gltf(filepath=str(wpath))
+            imported = [o for o in bpy.data.objects if o not in before]
+            holder = bpy.data.objects.new(ref_name, None)
+            holder.empty_display_size = 0.05
+            weapon_col.objects.link(holder)
+            # Posiciona holder no mundo exatamente igual a pistol_node + model_offset no Godot
+            M_holder_w = T_gun_ref @ Matrix.Translation(moff) @ R_BL_TO_GD.to_4x4()
+            holder.parent = arm_obj
+            holder.parent_type = "BONE"
+            holder.parent_bone = "mixamorig:RightHand"
+            bpy.context.view_layer.update()
+            # Parenteia usando matrix_world exato (evita deformacao de parent_inverse!)
+            holder.matrix_world = M_holder_w
+            for io in imported:
+                for c in list(io.users_collection):
+                    c.objects.unlink(io)
+                weapon_col.objects.link(io)
+                if io.parent is None:
+                    io.parent = holder
+                io.hide_viewport = not show_vp
+                io.hide_render = not show_vp
+            holder.hide_viewport = not show_vp
+            holder.hide_render = not show_vp
+
+    blend_out = dst_path.parent / "miriam_editable.blend"
+    bpy.ops.wm.save_as_mainfile(filepath=str(blend_out.resolve()))
+    print(f"[apply_mixamo_mocap] OK -> {dst_path} ({dst_path.stat().st_size / 1024.0:.1f} KB, {len(all_final)} anims NLA) + {blend_out.name} (c/ Shotgun_Ref & Rifle_Ref)")
 
 
 if __name__ == "__main__":

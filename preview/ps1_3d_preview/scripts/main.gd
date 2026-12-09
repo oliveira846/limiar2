@@ -896,18 +896,39 @@ func _run_headless_self_check() -> void:
 		var shotgun_hides_fl := (player.hand_flashlight_node == null) or (not player.hand_flashlight_node.visible)
 		var sw_glock := player.equip_weapon("glock", false) and player.current_weapon_id == "glock" and player.get_current_mag_size() == 12
 		var lg_hand_dist := 0.0
-		if r_hand >= 0 and l_hand >= 0:
-			player.equip_weapon("rifle", false)
-			player.play_pose_for_capture(player._longgun_aim_anim_name, 0.0, false, 0.0)
-			lg_hand_dist = sk.to_global(sk.get_bone_global_pose(r_hand).origin).distance_to(sk.to_global(sk.get_bone_global_pose(l_hand).origin))
+		var max_forend_palm_err := 9.0
+		if r_hand >= 0 and l_hand >= 0 and player.pistol_node:
+			player.equip_weapon("shotgun", false)
+			max_forend_palm_err = 0.0
+			var lh_grip_local := Vector3(0.01914, 0.07395, 0.00990)
+			var p_pos_local := Vector3(-0.02369, 0.08425, 0.01494)
+			var p_basis_unit := player.pistol_node.basis.orthonormalized()
+			for fspec in [
+				[player._longgun_aim_anim_name, Vector3(0.012, 0.068, 0.310)],
+				[player._crouch_longgun_aim_anim_name, Vector3(0.012, 0.068, 0.310)],
+				[player._longgun_idle_anim_name, Vector3(0.012, 0.066, 0.275)],
+			]:
+				player.play_pose_for_capture(String(fspec[0]), 0.0, false, 0.0)
+				var rh_t := sk.global_transform * sk.get_bone_global_pose(r_hand)
+				var lh_t := sk.global_transform * sk.get_bone_global_pose(l_hand)
+				var rh_rot := rh_t.basis.orthonormalized()
+				var lh_rot := lh_t.basis.orthonormalized()
+				var gun_o := rh_t.origin + rh_rot * p_pos_local
+				var gun_r := (rh_rot * p_basis_unit).orthonormalized()
+				var forend_w := gun_o + gun_r * (fspec[1] as Vector3)
+				var palm_w := lh_t.origin + lh_rot * lh_grip_local
+				max_forend_palm_err = maxf(max_forend_palm_err, forend_w.distance_to(palm_w))
+				if String(fspec[0]) == player._longgun_aim_anim_name:
+					lg_hand_dist = rh_t.origin.distance_to(lh_t.origin)
 			player.equip_weapon("glock", false)
-		longgun_barrel_grip_ok = lg_hand_dist >= 0.30
+		longgun_barrel_grip_ok = (lg_hand_dist >= 0.30) and (max_forend_palm_err <= 0.025)
 		weapon_switch_ok = (int(diag.get("weapons_loaded", 0)) == 3) and sw_rifle and sw_shotgun and sw_glock
 		longgun_palm_up_ok = lh_palm_up_y >= 0.65
 		longgun_poses_ok = (player._longgun_idle_anim_name != "") and (player._longgun_aim_anim_name != "") and (player._aim_turn_left_anim_name != "") and (player._aim_turn_right_anim_name != "") and (player._grab_struggle_anim_name != "") and (player._shove_push_anim_name != "") and (lg_fwd_z >= 0.85) and longgun_palm_up_ok and longgun_barrel_grip_ok and rifle_hides_fl and shotgun_hides_fl
 		diag["longgun_aim_fwd_z"] = snappedf(lg_fwd_z, 0.02)
 		diag["longgun_lh_palm_up_y"] = snappedf(lh_palm_up_y, 0.02)
 		diag["longgun_barrel_grip_dist_m"] = snappedf(lg_hand_dist, 0.02)
+		diag["longgun_forend_palm_err_m"] = snappedf(max_forend_palm_err, 0.003)
 		diag["focus_at_06s"] = snappedf(focus_at_06s, 0.02)
 
 		# 2c. Testa GIRO COM PASSOS MIRANDO (Turn-in-Place — Pistola E Rifle, em pe e agachada!)

@@ -372,6 +372,19 @@ Todo novo erro adicionado a este arquivo deve seguir exatamente os campos abaixo
 
 ---
 
+### `ERR-033` — Mão esquerda flutuando sob a telha da escopeta, coronha atravessando a manga do ombro e mão solta em *low-ready* (`PG-PS1-13`)
+- **Data:** `2026-12-09`
+- **Categoria:** `3D/Animation/WeaponFit`
+- **Sintoma:** No close-up enviado pelo criador (`media_1796815811591_ce6f7b71.png`), (1) havia um vão preto de `~3 cm` entre a palma esquerda e a telha de madeira da escopeta; (2) a coronha afundava `10.2 cm` para dentro do ombro/manga branca; (3) o cabo da escopeta/pistol grip do rifle ficava ligeiramente desalinhado na palma direita; e (4) em `LongGun_Idle/Walk/Run` (*low-ready*), a mão esquerda ficava `8 cm` fora da arma.
+- **Causa Raiz:** O solver mirava a origem do **pulso** (`LeftHand.head`) em offset aproximado de `RightHand`, ignorando o deslocamento real de `pistol_node` (`P_POS_IN_RH`) e o centro real do berço fechado da palma (`LH_GRIP_CENTER_IN_LH = (0.01914, 0.07395, 0.00990)`); além disso, `RightHand` estava muito recuada (`sh_r.y - 0.214`) e em `low_ready` o alvo na telha ficava a `0.64 m` do ombro esquerdo (além dos `0.455 m` do braço).
+- **Solução:**
+  1. Em `tools/apply_mixamo_mocap_blender.py`: implementar `get_pistol_world_matrix()` (exatamente igual a `pistol_node` em `player_ps1.gd`) e `compute_forend_lh_rot()` (palma `+0.96` para cima, 4 dedos subindo no lado direito da telha e polegar à frente no lado esquerdo), resolvendo o pulso de trás para frente (`target_wrist_lh = forend_center_w - R_des_lh_w @ LH_GRIP_CENTER_IN_LH`) em todas as 14 animações de arma longa (mira em pé/andando/girando/agachada/recuo + patrulha *low-ready* na cintura dentro dos `0.43 m` de alcance).
+  2. Avançar o punho direito no bolso frontal do ombro (`sh_r.y - 0.268`) e calibrar `SHOTGUN_MODEL_OFFSET = (0.0, -0.022, 0.044)` e `RIFLE_MODEL_OFFSET = (0.0, 0.008, 0.006)` sincronizados com `muzzle_local` em `preview/ps1_3d_preview/scripts/player_ps1.gd`.
+  3. Exportar `protagonist.glb` (`1725.6 KB`) **antes** de anexar a coleção `Weapon_Refs` (`Shotgun_Ref` e `Rifle_Ref` parenteados em `mixamorig:RightHand`) no `raw_models/miriam_editable.blend`.
+- **Prevenção:** Adicionar medição em runtime `longgun_forend_palm_err_m <= 0.025 m` no `--self-check` de `main.gd` para `LongGun_Aim`, `Crouch_LongGun_Aim` e `LongGun_Idle`, impedindo qualquer regressão de "mão flutuando sob a telha".
+
+---
+
 ## Registro de Rodadas de Build, Testes e CI
 
 > Preencher abaixo a cada rodada de implementação em `preview/` ou `src/`, mesmo quando houver apenas warnings relevantes.
@@ -404,5 +417,6 @@ Todo novo erro adicionado a este arquivo deve seguir exatamente os campos abaixo
 | `PS1-R10 — 2026-12-09` | **Integração Completa de 3 Packs de Mocap Real do Mixamo (`Pro_Rifle`, `Pistol`, `Female` → `22` Anims NLA via World-Space Retargeting `tools/apply_mixamo_mocap_blender.py`)** | **`PG-PS1-10` APROVADO (`9.8 / 10`)**; `20/20` em `testes/rodar_testes.py` (0 erros/warnings/leaks Godot `4.4.1`) | `ERR-030` resolvido (`anims=22`, `protag=1539 KB`, `walkYaw=0.7°`, `walk/run_fsep=0.18/0.16 m`, `Harries=0.14 m`, `palm_up=0.86`, `Crouch_LongGun_Aim`, `Crouch_Turn_Left/Right`, `Death_Fall` mocap `0.26 m`, 8 renders OpenGL3). |
 | `PS1-R11 — 2026-12-09` | **Correção Definitiva dos Braços da Miriam no Mocap Mixamo (Solver Ortonormal `-pole`, Hemisfério de Quaternions, 33 Anims NLA Autocontidas, Zero Double-Blending & Auditoria Multiframe)** | **`PG-PS1-11` APROVADO (`9.7 / 10`)**; `20/20` em `testes/rodar_testes.py` + stress 420f 60 FPS (0 flips, `maxTrans<=18.3°`) | `ERR-031` resolvido (`anims=33`, `protag=1725 KB`, `armIntegrity=OK(flips=0, max=28.7°)`, zero rifle fantasma agachada, `Crouch_Turn_Right` 155.5°→3.9°, 12 estados ao vivo + 8 renders OpenGL3). |
 | `PS1-R12 — 2026-12-09` | **Pegada no Cano (Rifle/Escopeta) + Postura Feminina + Lanterna Lateral + Zero Clipping Agachada + `Zombie_Eat` no Torso Caído + Mecânica de Barulho 3D & Furtividade** | **`PG-PS1-12` APROVADO (`9.6 / 10`)**; `20/20` em `testes/rodar_testes.py` (`armIntegrity=OK(flips=0,max=28.7°)`, `barrelGrip=0.34m`, `crouchClear=OK`, `noiseStealth=OK`, `zombieEat=OK`) | `ERR-032` resolvido (IK analítico sem singularidade em `90°`, `R_FL_IN_LH` lateral, `+12.5 cm` folga na coxa, `Zombie_Eat` + `death_banner` no topo, `CHASE` estável em cooldown, `.blend` editável + 8 painéis close-up + 8 renders OpenGL3). |
+| `PS1-R13 — 2026-12-09` | **Encaixe Geométrico Exato da Escopeta & Rifle (`T_pistol_w` + `LH_GRIP_CENTER_IN_LH`, Zero Vão na Telha, Zero Clipping no Ombro, Pistol Grip & `Weapon_Refs` no `.blend`)** | **`PG-PS1-13` APROVADO (`9.7 / 10`)**; `20/20` em `testes/rodar_testes.py` (`anims=33`, `protag=1725KB`, `barrelGrip=0.38m`, `forend_palm_err<=0.025m`, `palmZ=+0.96`) | `ERR-033` resolvido (palma esquerda colada na telha/guarda-mão nas 14 anims de arma longa incl. *low-ready*, coronha encostada sem rasgar a manga, `Shotgun_Ref`/`Rifle_Ref` no `miriam_editable.blend` + 8 close-ups + 8 renders OpenGL3). |
 
-*(Adicione novos blocos `ERR-033`... acima desta tabela sempre que surgir um defeito real durante o desenvolvimento ou CI.)*
+*(Adicione novos blocos `ERR-034`... acima desta tabela sempre que surgir um defeito real durante o desenvolvimento ou CI.)*
