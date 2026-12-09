@@ -89,8 +89,8 @@ const WEAPONS: Dictionary = {
 		"shot_bloom": 0.48,
 		"ragdoll_impulse": 1.48,
 		"cam_shake": 0.10,
-		"muzzle_local": Vector3(0.0, 0.099, 0.550),
-		"model_offset": Vector3(0.0, -0.010, 0.010),
+		"muzzle_local": Vector3(-0.005, 0.095, 0.550),
+		"model_offset": Vector3(-0.005, -0.014, 0.010),
 		"flash_scale": 1.25,
 		"pitch_min": 0.78,
 		"pitch_max": 0.88,
@@ -763,7 +763,8 @@ func _apply_active_weapon_rig() -> void:
 		# Com Rifle/Escopeta, a mao esquerda segura o guarda-mao/telha sem atravessar lanterna!
 		hand_flashlight_node.visible = (not is_using_long_gun()) and (not is_grabbed)
 	if pistol_node:
-		pistol_node.visible = (is_using_long_gun() or is_aiming or _aim_blend > 0.12 or _reload_timer > 0.0) and (not is_dead) and (not is_grabbed)
+		# Pistola, Rifle e Escopeta ficam SEMPRE visiveis na mao direita enquanto equipadas (Foto 4 — nunca mao vazia!)
+		pistol_node.visible = (not is_dead) and (not is_grabbed) and (_shove_timer <= 0.0)
 
 
 func equip_weapon(weapon_id: String, play_sound: bool = true) -> bool:
@@ -1479,7 +1480,7 @@ func reset_player() -> void:
 	set_crouching(false)
 	set_aiming(false)
 	if pistol_node:
-		pistol_node.visible = false
+		pistol_node.visible = true
 	if _idle_anim_name != "":
 		_play_native_anim(_idle_anim_name, 0.0, true)
 		_snapshot_pose_smoother()
@@ -1664,7 +1665,7 @@ func _update_blend_shapes(delta: float) -> void:
 	if not char_mesh:
 		return
 	var using_lg := is_using_long_gun() and (not is_dead) and (not is_grabbed)
-	var t_r := 1.0 if ((is_aiming or is_using_long_gun() or _reload_timer > 0.0) and not is_dead and not is_grabbed) else 0.0
+	var t_r := 1.0 if ((not is_dead) and (not is_grabbed) and (_shove_timer <= 0.0)) else 0.0
 	var t_l := 1.0 if (flashlight_on and (not is_using_long_gun()) and not is_dead and not is_grabbed) else 0.0
 	var t_f := 1.0 if using_lg else 0.0
 	if _bs_grip_forend < 0 and using_lg:
@@ -1723,7 +1724,7 @@ func play_pose_for_capture(anim_name: String, seek_sec: float, overlay_aim: bool
 	_active_anim = anim_name
 	_aim_blend = 1.0 if (is_aiming or overlay_aim) else 0.0
 	if pistol_node:
-		pistol_node.visible = (is_using_long_gun() or is_aiming or overlay_aim) and (not is_dead) and (not is_grabbed)
+		pistol_node.visible = (not is_dead) and (not is_grabbed) and (_shove_timer <= 0.0)
 	if hand_flashlight_node:
 		hand_flashlight_node.visible = (not is_using_long_gun()) and (not is_grabbed)
 	anim_player.play(anim_name, 0.0)
@@ -1929,7 +1930,7 @@ func step_movement(delta: float, cam_basis: Basis) -> void:
 	var aim_target := 1.0 if (is_aiming and _reload_timer <= 0.0 and _bite_stagger_timer <= 0.0 and _shove_timer <= 0.0) else 0.0
 	_aim_blend = move_toward(_aim_blend, aim_target, 4.2 * delta)
 	if pistol_node:
-		pistol_node.visible = (is_using_long_gun() or is_aiming or _aim_blend > 0.12 or _reload_timer > 0.0) and (not is_dead) and (not is_grabbed) and (_shove_timer <= 0.0)
+		pistol_node.visible = (not is_dead) and (not is_grabbed) and (_shove_timer <= 0.0)
 	if hand_flashlight_node:
 		hand_flashlight_node.visible = (not is_using_long_gun()) and (not is_grabbed) and (_shove_timer <= 0.0)
 

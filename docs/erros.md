@@ -409,6 +409,18 @@ Todo novo erro adicionado a este arquivo deve seguir exatamente os campos abaixo
 
 ---
 
+### `ERR-036` — Vão de `2 cm` sob o M4, pulso `110°` na lanterna mirando pistola, mão vazia com Glock equipada e `--import` assíncrono no Windows (`PG-PS1-16`)
+- **Data:** `2026-12-09`
+- **Categoria:** `3D/Animation/Pipeline`
+- **Sintoma:** Prints reais do criador mostraram: (1) vão visível de `~2 cm` entre a palma esquerda e o guarda-mão do Rifle M4; (2) na mira de pistola, o pulso esquerdo ainda dobrava `90°–110°` para baixo segurando a lanterna; (3) parada com a Glock 19 equipada, Miriam ficava com a mão direita vazia e a lanterna colada na coxa; (4) na 1ª tentativa de captura, rodar `Godot --headless --import --quit` com `&` no PowerShell encerrou no `step 0/104` e renderizou o `.glb` antigo em cache.
+- **Causa Raiz:** (1) `RIFLE_MODEL_OFFSET` deixava o M4 `+5.3 mm` à direita e `+3.6 mm` acima da Escopeta, e `gun_forend_local.y = 0.040` punha a superfície da palma `18–21 mm` abaixo; (2) `pose_pistol_harries()` chamava `align_left_hand_flashlight_side_grip()` sem `follow_forearm=True` e estava fora da trava `wristBend <= 34°`; (3) `pistol_node.visible` e `GripRight` só ligavam mirando ou com arma longa; (4) binário GUI Windows não bloqueia `&` no PowerShell (`ERR-016`).
+- **Solução:**
+  1. Em `tools/apply_mixamo_mocap_blender.py` + `player_ps1.gd` + `main.gd`: alinhar `RIFLE_MODEL_OFFSET = (-0.005, -0.014, 0.010)` e subir `gun_forend_local.y` para `0.053` (`[FOREND FIT] shotgun=0, rifle=0`, `longgun_forend_palm_err_m = 0.0`); reescrever `pose_pistol_harries()` com apoio diagonal e `follow_forearm=True`, estendendo a trava `wristBend <= 34°` a todos os **13 clipes com lanterna** (`19.2°–32.9°`); posicionar a lanterna parada/andando claramente fora da coxa (referência Foto 4) e adicionar `pose_right_arm_pistol_ready()` mantendo `pistol_node.visible = true` e `GripRight = 1.0` sempre que Miriam estiver viva/livre.
+  2. Gerar preview artístico conceitual do novo **Inventário RPG (`Costas: 1 Arma Grande`, `Cinto: 1 Arma Curta + 1 Lanterna`, `6` Bolsos) + Baú de Suprimentos** antes de programar, conforme pedido do criador.
+- **Prevenção:** Sempre usar `Start-Process -Wait -NoNewWindow` ao chamar `Godot_v4.4.1-stable_win64.exe --import --quit` no Windows PowerShell e manter a trava `wristBend <= 34°` ativa em **todas** as animações com lanterna (inclusive mira de pistola).
+
+---
+
 ## Registro de Rodadas de Build, Testes e CI
 
 > Preencher abaixo a cada rodada de implementação em `preview/` ou `src/`, mesmo quando houver apenas warnings relevantes.
@@ -444,5 +456,6 @@ Todo novo erro adicionado a este arquivo deve seguir exatamente os campos abaixo
 | `PS1-R13 — 2026-12-09` | **Encaixe Geométrico Exato da Escopeta & Rifle (`T_pistol_w` + `LH_GRIP_CENTER_IN_LH`, Zero Vão na Telha, Zero Clipping no Ombro, Pistol Grip & `Weapon_Refs` no `.blend`)** | **`PG-PS1-13` APROVADO (`9.7 / 10`)**; `20/20` em `testes/rodar_testes.py` (`anims=33`, `protag=1725KB`, `barrelGrip=0.38m`, `forend_palm_err<=0.025m`, `palmZ=+0.96`) | `ERR-033` resolvido (palma esquerda colada na telha/guarda-mão nas 14 anims de arma longa incl. *low-ready*, coronha encostada sem rasgar a manga, `Shotgun_Ref`/`Rifle_Ref` no `miriam_editable.blend` + 8 close-ups + 8 renders OpenGL3). |
 | `PS1-R14 — 2026-12-09` | **Mãos Estilizadas PS1/Signalis em Bloco Unido (`GripForend` U `84°`) + Pulso Reto na Lanterna (`13°–21°`) + Trava Geométrica `0` Vértices Penetrando Telha/Trilho** | R1 `7.8` (reprovado em recorte 1:1) → **R2 `PG-PS1-14` APROVADO (`9.6 / 10`)**; `20/20` em `testes/rodar_testes.py` (`protag=1707KB`, `[FOREND FIT] shotgun=0, rifle=0`, `wristBend<=21.4°`) | `ERR-034` resolvido (zero efeito garfo, zero dedo penetrando madeira/trilho, zero pulso quebrado na lanterna, 6 recortes 1:1 validados + 8 renders OpenGL3). |
 | `PS1-R15 — 2026-12-09` | **Marcação Esculpida dos Dedinhos no Bloco PS1 (Lóbulos Contínuos, Escadinha Natural e Sulcos Pêssego Suaves `0.86×` Sem Efeito Playmobil)** | **`PG-PS1-15` APROVADO (`9.7 / 10`)**; `20/20` em `testes/rodar_testes.py` (`protag=1750KB`, `9097` verts, `[FOREND FIT] shotgun=0, rifle=0`, `wristBend<=21.4°`) | `ERR-035` resolvido (zero Playmobil, zero listras escuras artificiais, zero garfo, zero penetração em armas longas, 6 recortes 1:1 + 8 renders OpenGL3 validados). |
+| `PS1-R16 — 2026-12-09` | **Mão Colada no M4/Escopeta (`0` Vão/`0` Penetração) + Pulso Reto na Lanterna Mirando & Parada (Foto 4) + Glock Pronta Sempre na Mão + Preview Artístico do Inventário RPG & Baú** | **`PG-PS1-16` APROVADO (`9.8 / 10`)**; `20/20` em `testes/rodar_testes.py` (`protag=1749KB`, `armIntegrity=OK(flips=0,max=22.5°)`, `wristBend=19.2°–32.9°`, `[FOREND FIT]=0/0`) | `ERR-036` resolvido (mão colada no M4/Escopeta, pulso reto nos 13 clipes de lanterna, Glock sempre pronta na mão, reimport com `Start-Process -Wait` e concept RPG+Baú pronto para aprovação). |
 
-*(Adicione novos blocos `ERR-036`... acima desta tabela sempre que surgir um defeito real durante o desenvolvimento ou CI.)*
+*(Adicione novos blocos `ERR-037`... acima desta tabela sempre que surgir um defeito real durante o desenvolvimento ou CI.)*
