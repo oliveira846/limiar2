@@ -440,6 +440,10 @@ def check_ps1_3d_preview(tr: TestRunner) -> None:
         body_holsters_ok = bool(diag.get("body_holsters_ok", False))
         bullet_crate_block_ok = bool(diag.get("bullet_crate_block_ok", False))
         knife_combat_ok = bool(diag.get("knife_combat_ok", False))
+        crouch_elbow_ok = bool(diag.get("crouch_elbow_ok", False))
+        crouch_knife_ok = bool(diag.get("crouch_knife_ok", False))
+        death_hides_gear_ok = bool(diag.get("death_hides_gear_ok", False))
+        camera_closeup_chest_ok = bool(diag.get("camera_closeup_chest_ok", False))
         re4_ok = (
             bool(re4_case.get("all_ok", False))
             and bool(re4_case.get("heal_via_case_ok", False))
@@ -467,13 +471,17 @@ def check_ps1_3d_preview(tr: TestRunner) -> None:
             proc.returncode == 0
             and ("RESULTADO:PASSOU" in out)
             and bool(diag.get("bones_resolved", False))
-            and anim_count >= 36
+            and anim_count >= 38
             and arm_integrity_ok
             and arm_flips == 0
             and weapons_loaded == 4
             and weapon_switch_ok
             and bullet_crate_block_ok
             and knife_combat_ok
+            and crouch_elbow_ok
+            and crouch_knife_ok
+            and death_hides_gear_ok
+            and camera_closeup_chest_ok
             and slow_focus_ok
             and longgun_poses_ok
             and longgun_palm_up_ok
@@ -512,7 +520,7 @@ def check_ps1_3d_preview(tr: TestRunner) -> None:
         tr.check(
             "Preview 3D PS1 — Godot 4.4.1 --headless --self-check",
             ok_run,
-            f"exit 0, anims={anim_count}, armIntegrity=OK(flips={arm_flips},max={arm_max_deg:.1f}deg), barrelGrip={float(diag.get('longgun_barrel_grip_dist_m', 0.0)):.2f}m, crateBlock=OK, knife=OK, inv3D+Holsters=OK, ragdoll={zombie_ragdoll_bodies}b({zombie_dead_y:.2f}m)"
+            f"exit 0, anims={anim_count}, armIntegrity=OK(flips={arm_flips},max={arm_max_deg:.1f}deg), crouchElbow=OK, camChest=OK, crateBlock=OK, knife=OK, inv3D+Holsters=OK, ragdoll={zombie_ragdoll_bodies}b({zombie_dead_y:.2f}m)"
             if ok_run
             else out.strip()[:260],
         )

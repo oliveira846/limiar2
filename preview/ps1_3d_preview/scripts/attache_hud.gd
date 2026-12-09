@@ -135,6 +135,7 @@ var btn_open_case: Button
 # Modal do Inventario RPG 3D + Bau de Suprimentos
 var case_backdrop: ColorRect
 var case_shell: PanelContainer
+var _case_tween: Tween = null
 var lbl_modal_title: Label
 var lbl_drag_guide: Label
 
@@ -439,6 +440,20 @@ class Body3DOverlay extends Control:
 		if not hud_owner or not hud_owner.is_open:
 			return
 		if event is InputEventMouseButton:
+			if event.button_index == MOUSE_BUTTON_WHEEL_UP and event.pressed:
+				hud_owner.turntable_yaw += 0.35
+				hud_owner.turntable_target_yaw = hud_owner.turntable_yaw
+				hud_owner._turntable_auto_spin = false
+				queue_redraw()
+				accept_event()
+				return
+			if event.button_index == MOUSE_BUTTON_WHEEL_DOWN and event.pressed:
+				hud_owner.turntable_yaw -= 0.35
+				hud_owner.turntable_target_yaw = hud_owner.turntable_yaw
+				hud_owner._turntable_auto_spin = false
+				queue_redraw()
+				accept_event()
+				return
 			if event.button_index == MOUSE_BUTTON_RIGHT:
 				# Botao direito SEMPRE gira a Miriam 3D (inclusive enquanto arrasta um item com o botao esquerdo!)
 				hud_owner._spin_dragging = event.pressed
@@ -483,13 +498,13 @@ class Body3DOverlay extends Control:
 				accept_event()
 
 	func _hit_test_body_slot(local_pt: Vector2) -> String:
-		# Se estiver arrastando um item corporal, da prioridade generosa para o alvo valido visivel!
+		# Se estiver arrastando um item corporal, da prioridade generosa para o alvo valido visivel (incluindo Bainha da Faca)!
 		var drag_st := String(hud_owner.drag_item.get("slot_type", "")) if (hud_owner and not hud_owner.drag_item.is_empty()) else ""
-		if drag_st in ["back", "belt_pistol", "belt_flashlight"]:
+		if drag_st in ["back", "belt_pistol", "belt_flashlight", "belt_knife"]:
 			var r_pref: Rect2 = slot_rects.get(drag_st, Rect2())
 			if r_pref.size.x > 1.0 and r_pref.grow(28.0).has_point(local_pt):
 				return drag_st
-		for sk in ["back", "belt_pistol", "belt_flashlight"]:
+		for sk in ["back", "belt_pistol", "belt_flashlight", "belt_knife"]:
 			var r: Rect2 = slot_rects.get(sk, Rect2())
 			if r.size.x > 1.0 and r.has_point(local_pt):
 				return sk
@@ -1248,9 +1263,12 @@ func _process(delta: float) -> void:
 		preview_anim.advance(delta)
 
 	if body_overlay:
-		if preview_vp and body_overlay.size.x >= 32.0 and body_overlay.size.y >= 32.0:
-			var want_sz := Vector2i(int(round(body_overlay.size.x)), int(round(body_overlay.size.y)))
-			if preview_vp.size != want_sz:
+		if preview_vp and body_overlay.size.x >= 64.0 and body_overlay.size.y >= 64.0:
+			var want_sz := Vector2i(
+				clampi(int(round(body_overlay.size.x)), 240, 640),
+				clampi(int(round(body_overlay.size.y)), 200, 640)
+			)
+			if abs(preview_vp.size.x - want_sz.x) >= 4 or abs(preview_vp.size.y - want_sz.y) >= 4:
 				preview_vp.size = want_sz
 		body_overlay.queue_redraw()
 	if not drag_item.is_empty():
@@ -1410,7 +1428,7 @@ func _build_ui() -> void:
 	hvb.add_child(lbl_help_mode)
 
 	var hbody := Label.new()
-	hbody.text = "WASD: Andar | Shift: Correr | Ctrl/C: Agachar | 1: Pistola (Cinto) | 2: Arma Grande (Costas) | 3: Faca\nDir./Q: Focar Cone | Esq.: Atirar / Cortar | V: Golpe Rápido de Faca (ou Contra-Ataque!) | R: Recarregar\nE: Baú de Suprimentos / Afastar Zumbi | TAB/I: Inventário 3D | F: Lanterna | F4: Close-up | B: Agarrão | T: Reiniciar"
+	hbody.text = "WASD: Andar | Shift: Correr | Ctrl/C: Agachar | 1: Pistola (Cinto) | 2: Arma Grande (Costas) | 3: Faca\nDir./Q: Focar Cone | Esq.: Atirar / Cortar | V: Golpe Rápido de Faca (ou Contra-Ataque!) | R: Recarregar\nE: Baú de Suprimentos / Afastar Zumbi | TAB/I: Inventário 3D | F: Lanterna | Scroll/Z/F4: Zoom Câmera | B: Agarrão | T: Reiniciar"
 	hbody.add_theme_font_size_override("font_size", 10)
 	hbody.add_theme_color_override("font_color", Color("#cbd5e1"))
 	hbody.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -2148,19 +2166,19 @@ func _attach_preview_3d_holsters(skel: Skeleton3D) -> void:
 		preview_belt_fl_node.add_child(flm)
 
 		preview_belt_knife_node = Node3D.new()
-		var k_fwd := Vector3(0.96, -0.26, -0.08).normalized()
+		var k_fwd := Vector3(0.985, -0.10, 0.11).normalized()
 		var k_side := Vector3(0.0, 0.0, -1.0)
 		var k_up := k_fwd.cross(k_side).normalized()
-		preview_belt_knife_node.position = Vector3(-0.045, 0.025, -0.142) * inv_s
-		preview_belt_knife_node.basis = Basis(k_side, k_up, k_fwd).orthonormalized().scaled(Vector3.ONE * inv_s)
+		preview_belt_knife_node.position = Vector3(-0.084, 0.044, -0.104) * inv_s
+		preview_belt_knife_node.basis = Basis(k_side, k_up, k_fwd).orthonormalized().scaled(Vector3.ONE * (inv_s * 0.88))
 		ha.add_child(preview_belt_knife_node)
 
 		var sh_m := MeshInstance3D.new()
 		var sbm := BoxMesh.new()
-		sbm.size = Vector3(0.026, 0.048, 0.178)
+		sbm.size = Vector3(0.024, 0.042, 0.165)
 		sh_m.mesh = sbm
 		sh_m.material_override = leather_mat
-		sh_m.position = Vector3(0.0, -0.004, 0.155)
+		sh_m.position = Vector3(0.0, -0.004, 0.145)
 		preview_belt_knife_node.add_child(sh_m)
 
 		if ResourceLoader.exists("res://assets/models/weapons/knife.glb"):
@@ -2283,9 +2301,12 @@ func _refresh_all_views() -> void:
 	for cc in chest_slot_ctrls:
 		cc.queue_redraw()
 	if body_overlay:
-		if preview_vp and body_overlay.size.x >= 32.0 and body_overlay.size.y >= 32.0:
-			var want_sz := Vector2i(int(round(body_overlay.size.x)), int(round(body_overlay.size.y)))
-			if preview_vp.size != want_sz:
+		if preview_vp and body_overlay.size.x >= 64.0 and body_overlay.size.y >= 64.0:
+			var want_sz := Vector2i(
+				clampi(int(round(body_overlay.size.x)), 240, 640),
+				clampi(int(round(body_overlay.size.y)), 200, 640)
+			)
+			if abs(preview_vp.size.x - want_sz.x) >= 4 or abs(preview_vp.size.y - want_sz.y) >= 4:
 				preview_vp.size = want_sz
 		body_overlay.queue_redraw()
 	_refresh_inspector()
@@ -2355,6 +2376,20 @@ func _refresh_dock_weapon_visual() -> void:
 	dock_weapon_icon.visible = tex != null
 
 
+func _fit_case_shell_to_viewport() -> void:
+	if not case_shell:
+		return
+	var vp_sz := get_viewport().get_visible_rect().size if get_viewport() else Vector2(1280, 720)
+	var half_w := clampf((vp_sz.x - 40.0) * 0.5, 420.0, 520.0)
+	var half_h := clampf((vp_sz.y - 36.0) * 0.5, 290.0, 318.0)
+	case_shell.offset_left = -half_w
+	case_shell.offset_right = half_w
+	case_shell.offset_top = -half_h
+	case_shell.offset_bottom = half_h
+	case_shell.pivot_offset = Vector2.ZERO
+	case_shell.scale = Vector2.ONE
+
+
 func open_case(with_chest: bool = false) -> void:
 	if _is_dead or _is_grabbed:
 		return
@@ -2362,6 +2397,12 @@ func open_case(with_chest: bool = false) -> void:
 		return
 	is_open = true
 	chest_open = with_chest
+	if _case_tween and _case_tween.is_valid():
+		_case_tween.kill()
+		_case_tween = null
+	if help_panel:
+		help_panel.visible = false
+	clear_notice()
 	if case_backdrop:
 		case_backdrop.color = Color(0.02, 0.03, 0.05, 0.86)
 		case_backdrop.visible = true
@@ -2376,12 +2417,10 @@ func open_case(with_chest: bool = false) -> void:
 	if preview_vp and DisplayServer.get_name() != "headless":
 		preview_vp.render_target_update_mode = SubViewport.UPDATE_ALWAYS
 	if case_shell:
-		case_shell.pivot_offset = case_shell.size * 0.5
-		case_shell.scale = Vector2(0.95, 0.95)
+		_fit_case_shell_to_viewport()
 		case_shell.modulate.a = 0.0
-		var tw := case_shell.create_tween().set_parallel(true).set_ease(Tween.EASE_OUT).set_trans(Tween.TRANS_BACK)
-		tw.tween_property(case_shell, "scale", Vector2.ONE, 0.16)
-		tw.tween_property(case_shell, "modulate:a", 1.0, 0.12)
+		_case_tween = case_shell.create_tween().set_ease(Tween.EASE_OUT).set_trans(Tween.TRANS_QUAD)
+		_case_tween.tween_property(case_shell, "modulate:a", 1.0, 0.11)
 	_sync_preview_3d_holsters()
 	_refresh_all_views()
 	play_ui_click.emit(1.04)
@@ -2391,12 +2430,18 @@ func open_case(with_chest: bool = false) -> void:
 func close_case() -> void:
 	if not is_open:
 		return
+	if _case_tween and _case_tween.is_valid():
+		_case_tween.kill()
+		_case_tween = null
 	cancel_drag()
 	is_open = false
 	chest_open = false
 	_spin_dragging = false
 	if preview_vp:
 		preview_vp.render_target_update_mode = SubViewport.UPDATE_DISABLED
+	if case_shell:
+		case_shell.scale = Vector2.ONE
+		case_shell.modulate.a = 1.0
 	if case_backdrop:
 		case_backdrop.visible = false
 	if portrait_dock:

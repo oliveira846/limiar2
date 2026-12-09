@@ -269,6 +269,8 @@ var _crouch_longgun_aim_anim_name: String = ""
 var _crouch_longgun_aim_walk_anim_name: String = ""
 var _crouch_longgun_turn_left_anim_name: String = ""
 var _crouch_longgun_turn_right_anim_name: String = ""
+var _crouch_knife_idle_anim_name: String = ""
+var _crouch_knife_slash_anim_name: String = ""
 var _aim_idle_anim_name: String = ""
 var _knife_idle_anim_name: String = ""
 var _knife_slash1_anim_name: String = ""
@@ -459,7 +461,11 @@ func _setup_animations_and_skeleton(root: Node) -> void:
 					anim.loop_mode = Animation.LOOP_NONE
 				else:
 					anim.loop_mode = Animation.LOOP_LINEAR
-			if "knife_slash_1" in low:
+			if "crouch_knife_slash" in low:
+				_crouch_knife_slash_anim_name = sname
+			elif "crouch_knife_idle" in low:
+				_crouch_knife_idle_anim_name = sname
+			elif "knife_slash_1" in low:
 				_knife_slash1_anim_name = sname
 			elif "knife_slash_2" in low:
 				_knife_slash2_anim_name = sname
@@ -892,23 +898,23 @@ func _attach_body_holsters(inv_s: float) -> void:
 		b_tube.position = Vector3(0.0, 0.0, 0.02)
 		belt_flashlight_node.add_child(b_tube)
 
-		# 4. BAINHA DA FACA (mixamorig_Hips — porte horizontal tatico traseiro no cinto, cabo voltado para a mao direita!)
+		# 4. BAINHA DA FACA (mixamorig_Hips — rente ao cinto lombar, acompanhando a curva da cintura sem folga nem sobra!)
 		belt_knife_node = Node3D.new()
 		belt_knife_node.name = "BeltKnifeMount"
-		var k_fwd := Vector3(0.96, -0.26, -0.08).normalized()
+		var k_fwd := Vector3(0.985, -0.10, 0.11).normalized()
 		var k_side := Vector3(0.0, 0.0, -1.0)
 		var k_up := k_fwd.cross(k_side).normalized()
 		var bk_basis := Basis(k_side, k_up, k_fwd).orthonormalized()
-		belt_knife_node.position = Vector3(-0.045, 0.025, -0.142) * inv_s
-		belt_knife_node.basis = bk_basis.scaled(Vector3.ONE * inv_s)
+		belt_knife_node.position = Vector3(-0.084, 0.044, -0.104) * inv_s
+		belt_knife_node.basis = bk_basis.scaled(Vector3.ONE * (inv_s * 0.88))
 		hips_att.add_child(belt_knife_node)
 
 		var sheath := MeshInstance3D.new()
 		var sh_box := BoxMesh.new()
-		sh_box.size = Vector3(0.026, 0.048, 0.178)
+		sh_box.size = Vector3(0.024, 0.042, 0.165)
 		sheath.mesh = sh_box
 		sheath.material_override = leather_mat
-		sheath.position = Vector3(0.0, -0.004, 0.155)
+		sheath.position = Vector3(0.0, -0.004, 0.145)
 		belt_knife_node.add_child(sheath)
 
 		var knife_path: String = String(WEAPONS["combat_knife"]["glb"])
@@ -1021,6 +1027,17 @@ func _update_body_holster_visibility() -> void:
 		belt_knife_node.visible = (belt_knife_id == "combat_knife") and (hand_wid != "combat_knife" or not alive_free)
 
 
+func cancel_transient_actions() -> void:
+	_quick_knife_active = false
+	_knife_slash_timer = 0.0
+	_knife_slash_just_started = false
+	_reload_timer = 0.0
+	_pending_reload_bullets = 0
+	_recoil_anim_timer = 0.0
+	_recoil_just_fired = false
+	_apply_active_weapon_rig()
+
+
 func _apply_active_weapon_rig() -> void:
 	var hand_wid := "combat_knife" if _quick_knife_active else current_weapon_id
 	var wdata: Dictionary = WEAPONS.get(hand_wid, {}) as Dictionary
@@ -1036,13 +1053,13 @@ func _apply_active_weapon_rig() -> void:
 	if muzzle_flash_light:
 		muzzle_flash_light.position = mpos + Vector3(0.0, 0.0, 0.10)
 	if hand_flashlight_node:
-		# Com Rifle/Escopeta (ou se a lanterna foi guardada no Bau), a mao esquerda fica livre! Com Glock ou Faca, segura a lanterna!
-		hand_flashlight_node.visible = belt_flashlight_equipped and (not is_using_long_gun()) and (not is_grabbed)
+		# Com Rifle/Escopeta, morta, agarrada, empurrando ou sem lanterna no cinto, a mao esquerda fica limpa!
+		hand_flashlight_node.visible = belt_flashlight_equipped and (not is_using_long_gun()) and (not is_dead) and (not is_grabbed) and (_shove_timer <= 0.0)
 	if pistol_node:
 		# Pistola, Rifle, Escopeta e Faca ficam SEMPRE visiveis na mao direita enquanto empunhadas!
 		pistol_node.visible = (hand_wid != "") and (not is_dead) and (not is_grabbed) and (_shove_timer <= 0.0)
 	if flashlight_spot:
-		flashlight_spot.visible = flashlight_on and belt_flashlight_equipped
+		flashlight_spot.visible = flashlight_on and belt_flashlight_equipped and (not is_dead)
 	_update_body_holster_visibility()
 
 
@@ -1051,6 +1068,9 @@ func equip_weapon(weapon_id: String, play_sound: bool = true, allow_unequipped_o
 		return false
 	if (not allow_unequipped_override) and (not has_weapon_on_body(weapon_id)):
 		return false
+	_quick_knife_active = false
+	_knife_slash_timer = 0.0
+	_knife_slash_just_started = false
 	if current_weapon_id == weapon_id and _weapon_meshes.has(weapon_id):
 		_apply_active_weapon_rig()
 		return true
@@ -1828,12 +1848,22 @@ func receive_zombie_bite(attacker_pos: Vector3, force_ignore_invuln: bool = fals
 		is_dead = true
 		_death_anim_time = 0.0
 		_bite_stagger_timer = 0.0
+		_quick_knife_active = false
+		_knife_slash_timer = 0.0
+		_shove_timer = 0.0
 		if pistol_node:
 			pistol_node.visible = false
+		if hand_flashlight_node:
+			hand_flashlight_node.visible = false
+		if flashlight_spot:
+			flashlight_spot.visible = false
 		if aim_cone_rig:
 			aim_cone_rig.visible = false
+		if personal_spill:
+			personal_spill.light_energy = 0.28
 		if col_node:
 			col_node.disabled = true
+		_update_body_holster_visibility()
 		current_anim_label = "Morta (3/3 Mordidas)"
 		if anim_player and _death_fall_anim_name != "":
 			_active_anim = _death_fall_anim_name
@@ -1858,14 +1888,24 @@ func play_death_pose_for_capture(t_sec: float = 1.40) -> void:
 	is_dead = true
 	hp = 0
 	bites_taken = MAX_HP
+	_quick_knife_active = false
+	_knife_slash_timer = 0.0
+	_shove_timer = 0.0
 	set_aiming(false)
 	set_crouching(false)
 	if pistol_node:
 		pistol_node.visible = false
+	if hand_flashlight_node:
+		hand_flashlight_node.visible = false
+	if flashlight_spot:
+		flashlight_spot.visible = false
 	if aim_cone_rig:
 		aim_cone_rig.visible = false
+	if personal_spill:
+		personal_spill.light_energy = 0.28
 	if col_node:
 		col_node.disabled = true
+	_update_body_holster_visibility()
 	current_anim_label = "Morta (3/3 Mordidas)"
 	if anim_player and _death_fall_anim_name != "":
 		var dlen := maxf(anim_player.get_animation(_death_fall_anim_name).length, 0.1)
@@ -2175,9 +2215,10 @@ func _step_fx(delta: float) -> void:
 func _update_blend_shapes(delta: float) -> void:
 	if not char_mesh:
 		return
-	var using_lg := is_using_long_gun() and (not is_dead) and (not is_grabbed)
-	var t_r := 1.0 if ((not is_dead) and (not is_grabbed) and (_shove_timer <= 0.0)) else 0.0
-	var t_l := 1.0 if (flashlight_on and (not is_using_long_gun()) and not is_dead and not is_grabbed) else 0.0
+	var hand_wid := "combat_knife" if _quick_knife_active else current_weapon_id
+	var using_lg := is_using_long_gun() and (not is_dead) and (not is_grabbed) and (_shove_timer <= 0.0)
+	var t_r := 1.0 if ((hand_wid != "") and (not is_dead) and (not is_grabbed) and (_shove_timer <= 0.0)) else 0.0
+	var t_l := 1.0 if (belt_flashlight_equipped and (not is_using_long_gun()) and (not is_dead) and (not is_grabbed) and (_shove_timer <= 0.0)) else 0.0
 	var t_f := 1.0 if using_lg else 0.0
 	if _bs_grip_forend < 0 and using_lg:
 		t_l = 0.55
@@ -2234,10 +2275,14 @@ func play_pose_for_capture(anim_name: String, seek_sec: float, overlay_aim: bool
 		return
 	_active_anim = anim_name
 	_aim_blend = 1.0 if (is_aiming or overlay_aim) else 0.0
+	var hand_wid := "combat_knife" if _quick_knife_active else current_weapon_id
 	if pistol_node:
-		pistol_node.visible = (not is_dead) and (not is_grabbed) and (_shove_timer <= 0.0)
+		pistol_node.visible = (hand_wid != "") and (not is_dead) and (not is_grabbed) and (_shove_timer <= 0.0)
 	if hand_flashlight_node:
-		hand_flashlight_node.visible = (not is_using_long_gun()) and (not is_grabbed)
+		hand_flashlight_node.visible = belt_flashlight_equipped and (not is_using_long_gun()) and (not is_dead) and (not is_grabbed) and (_shove_timer <= 0.0)
+	if flashlight_spot:
+		flashlight_spot.visible = flashlight_on and belt_flashlight_equipped and (not is_dead)
+	_update_body_holster_visibility()
 	anim_player.play(anim_name, 0.0)
 	anim_player.seek(seek_sec, true)
 	if recoil_weight > 0.02:
@@ -2447,9 +2492,10 @@ func step_movement(delta: float, cam_basis: Basis) -> void:
 	var aim_target := 1.0 if (is_aiming and _reload_timer <= 0.0 and _bite_stagger_timer <= 0.0 and _shove_timer <= 0.0) else 0.0
 	_aim_blend = move_toward(_aim_blend, aim_target, 4.2 * delta)
 	if pistol_node:
-		pistol_node.visible = (current_weapon_id != "") and (not is_dead) and (not is_grabbed) and (_shove_timer <= 0.0)
+		var hand_wid_s := "combat_knife" if _quick_knife_active else current_weapon_id
+		pistol_node.visible = (hand_wid_s != "") and (not is_dead) and (not is_grabbed) and (_shove_timer <= 0.0)
 	if hand_flashlight_node:
-		hand_flashlight_node.visible = belt_flashlight_equipped and (not is_using_long_gun()) and (not is_grabbed) and (_shove_timer <= 0.0)
+		hand_flashlight_node.visible = belt_flashlight_equipped and (not is_using_long_gun()) and (not is_dead) and (not is_grabbed) and (_shove_timer <= 0.0)
 	_update_body_holster_visibility()
 
 	_update_animation(delta, horiz_speed, sprinting)
@@ -2468,14 +2514,18 @@ func _update_animation(delta: float, horiz_speed: float, sprinting: bool) -> voi
 		current_anim_label = "Empurrando Zumbi!"
 		return
 
-	if _knife_slash_timer > 0.0 and (_knife_slash1_anim_name != "" or _knife_slash2_anim_name != ""):
-		var sl_anim := _knife_slash2_anim_name if (_knife_slash_combo == 0 and _knife_slash2_anim_name != "") else _knife_slash1_anim_name
+	if _knife_slash_timer > 0.0 and (_knife_slash1_anim_name != "" or _knife_slash2_anim_name != "" or _crouch_knife_slash_anim_name != ""):
+		var sl_anim := ""
+		if is_crouching and _crouch_knife_slash_anim_name != "":
+			sl_anim = _crouch_knife_slash_anim_name
+		else:
+			sl_anim = _knife_slash2_anim_name if (_knife_slash_combo == 0 and _knife_slash2_anim_name != "") else _knife_slash1_anim_name
 		var restart_sl := _knife_slash_just_started
 		_knife_slash_just_started = false
 		_play_native_anim(sl_anim, 0.0, restart_sl)
 		anim_player.advance(delta * 1.15)
 		_smooth_skeleton_pose(delta, 26.0)
-		current_anim_label = "Corte Rápido (Faca)!" if _quick_knife_active else "Golpe de Faca!"
+		current_anim_label = ("Corte Agachada (Faca)!" if is_crouching else ("Corte Rápido (Faca)!" if _quick_knife_active else "Golpe de Faca!"))
 		return
 
 	if _bite_stagger_timer > 0.0 and _hit_bite_anim_name != "":
@@ -2527,19 +2577,19 @@ func _update_animation(delta: float, horiz_speed: float, sprinting: bool) -> voi
 				_apply_additive_recoil_kick(_recoil_kick)
 			current_anim_label = "Girando Agachada (Passos)"
 		elif is_aiming:
-			var caim_anim := _crouch_longgun_aim_anim_name if long_gun else _crouch_pistol_aim_anim_name
+			var caim_anim := _crouch_longgun_aim_anim_name if long_gun else (_crouch_knife_idle_anim_name if (is_using_knife() and _crouch_knife_idle_anim_name != "") else _crouch_pistol_aim_anim_name)
 			if caim_anim == "":
 				caim_anim = _crouch_idle_anim_name
 			_play_native_anim(caim_anim)
 			anim_player.advance(delta)
 			if _recoil_kick > 0.05:
 				_apply_additive_recoil_kick(_recoil_kick)
-			current_anim_label = "Disparando Agachada!" if _recoil_kick > 0.2 else "Mira Agachada"
+			current_anim_label = "Faca Agachada (Pronta)" if is_using_knife() else ("Disparando Agachada!" if _recoil_kick > 0.2 else "Mira Agachada")
 		else:
-			var cidle_anim := _crouch_longgun_idle_anim_name if (long_gun and _crouch_longgun_idle_anim_name != "") else _crouch_idle_anim_name
+			var cidle_anim := _crouch_longgun_idle_anim_name if (long_gun and _crouch_longgun_idle_anim_name != "") else (_crouch_knife_idle_anim_name if (is_using_knife() and _crouch_knife_idle_anim_name != "") else _crouch_idle_anim_name)
 			_play_native_anim(cidle_anim)
 			anim_player.advance(delta)
-			current_anim_label = "Agachada (Furtiva)"
+			current_anim_label = "Agachada (Faca)" if is_using_knife() else "Agachada (Furtiva)"
 		_smooth_skeleton_pose(delta, 20.0 if _recoil_kick > 0.15 else 11.5)
 		return
 
@@ -2687,5 +2737,7 @@ func get_diagnostics() -> Dictionary:
 		"knife_idle_anim": _knife_idle_anim_name,
 		"knife_slash1_anim": _knife_slash1_anim_name,
 		"knife_slash2_anim": _knife_slash2_anim_name,
+		"crouch_knife_idle_anim": _crouch_knife_idle_anim_name,
+		"crouch_knife_slash_anim": _crouch_knife_slash_anim_name,
 		"has_belt_knife": belt_knife_node != null,
 	}

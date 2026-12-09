@@ -13,8 +13,15 @@ const RES_PRESETS := [
 	{"name": "Hi-Bit HD (960×540)",    "size": Vector2i(960, 540)},
 ]
 
+const CAM_ZOOM_PRESETS := [
+	{"name": "3/4 Zomboid", "offset": Vector3(-5.80, 6.70, 6.20), "look_stand": 0.85, "look_crouch": 0.72, "ahead": 0.24},
+	{"name": "Média",       "offset": Vector3(-3.65, 3.85, 4.05), "look_stand": 0.98, "look_crouch": 0.76, "ahead": 0.18},
+	{"name": "Close-up",    "offset": Vector3(-1.90, 1.92, 2.28), "look_stand": 1.12, "look_crouch": 0.78, "ahead": 0.10},
+]
+
 var _res_idx: int = 1
 var _dither_on: bool = true
+var _cam_zoom_idx: int = 0
 var _closeup_cam: bool = false
 var _capture_mode: bool = false
 var _self_check_running: bool = false
@@ -204,11 +211,29 @@ func _on_attache_item_used(_item_id: String, heal_amount: int) -> void:
 		_sync_hud_now(0.0)
 
 
+func _set_cam_zoom_level(idx: int, notify: bool = true) -> void:
+	_cam_zoom_idx = clampi(idx, 0, CAM_ZOOM_PRESETS.size() - 1)
+	_closeup_cam = (_cam_zoom_idx == CAM_ZOOM_PRESETS.size() - 1)
+	if notify and hud:
+		var cname: String = String(CAM_ZOOM_PRESETS[_cam_zoom_idx]["name"])
+		hud.show_notice("Câmera: %s (Scroll / Z / F4)" % cname, 1.5, true)
+	_sync_hud_now(0.0)
+
+
 func _on_attache_case_toggled(opened: bool) -> void:
-	if opened and player:
-		_rmb_held = false
-		_aim_toggle_q = false
-		player.set_aiming(false)
+	if opened:
+		if player:
+			_rmb_held = false
+			_aim_toggle_q = false
+			player.set_aiming(false)
+			player.cancel_transient_actions()
+		# Pausa a renderizacao do mundo 3D enquanto o SubViewport da Miriam 3D esta ativo (evita conflito de FBO / tela bugada no OpenGL3!)
+		if sub_viewport:
+			sub_viewport.render_target_update_mode = SubViewport.UPDATE_DISABLED
+	else:
+		if sub_viewport:
+			sub_viewport.render_target_update_mode = SubViewport.UPDATE_ALWAYS
+		_sync_hud_now(0.0)
 
 
 func _on_player_shot_fired(_hit_pos: Vector3, kick: float, _was_crit: bool) -> void:
@@ -276,7 +301,7 @@ func _sync_hud_now(delta: float) -> void:
 	if not hud or not player:
 		return
 	var preset_name: String = RES_PRESETS[_res_idx]["name"]
-	var cam_str := "Close-up" if _closeup_cam else "3/4 Zomboid"
+	var cam_str: String = String(CAM_ZOOM_PRESETS[clampi(_cam_zoom_idx, 0, CAM_ZOOM_PRESETS.size() - 1)]["name"])
 	var dith_str := "Dither ON" if _dither_on else "Limpo"
 	var mode_s := "%s • %s • %s" % [preset_name, dith_str, cam_str]
 	var wdata := player.get_current_weapon_data()
@@ -312,6 +337,9 @@ func _sync_hud_now(delta: float) -> void:
 	var chest_scr := Vector2(-1.0, -1.0)
 	if near_chest and warehouse:
 		chest_scr = _project_world_to_screen(warehouse.get_supply_chest_pos() + Vector3(0.0, 0.88, 0.0))
+		if chest_scr.x < 0.0 or chest_scr.y < 0.0:
+			var wsz := get_viewport_rect().size
+			chest_scr = Vector2(wsz.x * 0.5, wsz.y - 92.0)
 	hud.set_chest_world_prompt(near_chest, chest_scr)
 
 
@@ -397,8 +425,8 @@ func _input(event: InputEvent) -> void:
 				_apply_resolution_preset(1)
 			KEY_F3:
 				_apply_resolution_preset(2)
-			KEY_F4:
-				_closeup_cam = not _closeup_cam
+			KEY_F4, KEY_Z:
+				_set_cam_zoom_level(0 if _cam_zoom_idx == (CAM_ZOOM_PRESETS.size() - 1) else (CAM_ZOOM_PRESETS.size() - 1), true)
 			KEY_F:
 				if player:
 					player.toggle_flashlight()
@@ -451,6 +479,13 @@ func _input(event: InputEvent) -> void:
 			return
 		# Ignora cliques sobre a capsula de municao / botao TAB
 		if hud and hud.re4_dock and hud.re4_dock.get_global_rect().has_point(event.position):
+			return
+		# Scroll do mouse controla o zoom suave da camera (3/4 Zomboid <-> Media <-> Close-up)!
+		if event.button_index == MOUSE_BUTTON_WHEEL_UP and event.pressed:
+			_set_cam_zoom_level(_cam_zoom_idx + 1, true)
+			return
+		if event.button_index == MOUSE_BUTTON_WHEEL_DOWN and event.pressed:
+			_set_cam_zoom_level(_cam_zoom_idx - 1, true)
 			return
 		# Botao lateral do mouse tambem faz golpe rapido / contra-ataque de faca mesmo durante agarrao!
 		if (event.button_index == MOUSE_BUTTON_XBUTTON1 or event.button_index == MOUSE_BUTTON_XBUTTON2) and event.pressed and player:
@@ -506,15 +541,46 @@ func _compute_mouse_aim_world() -> Vector3:
 	return player.global_position + Vector3(2.0, 0.95, 2.0)
 
 
+func _resolve_camera_collision(focus_pt: Vector3, desired_cam: Vector3) -> Vector3:
+	if not sub_viewport or not sub_viewport.world_3d:
+		return desired_cam
+	var space := sub_viewport.world_3d.direct_space_state
+	if not space:
+		return desired_cam
+	var seg := desired_cam - focus_pt
+	var full_dist := seg.length()
+	if full_dist < 0.5:
+		return desired_cam
+	var dir := seg / full_dist
+	var best_dist := full_dist
+	# Testa o eixo central e a borda inferior/laterais do frustum contra caixas, pilares e paredes (mask=1)!
+	for probe_off in [Vector3.ZERO, Vector3(0.0, -0.24, 0.0), Vector3(0.20, -0.10, 0.0), Vector3(-0.20, -0.10, 0.0)]:
+		var q := PhysicsRayQueryParameters3D.create(focus_pt, desired_cam + probe_off, 1)
+		q.hit_from_inside = true
+		var res := space.intersect_ray(q)
+		if res and res.has("position"):
+			var hit_p: Vector3 = res["position"]
+			var hd := (hit_p - focus_pt).dot(dir)
+			if hd > 0.25 and hd < best_dist:
+				best_dist = hd
+	if best_dist < full_dist - 0.02:
+		var safe_d := maxf(1.25, best_dist - 0.34)
+		var blocked_ratio := clampf(1.0 - (safe_d / maxf(full_dist, 0.1)), 0.0, 1.0)
+		return focus_pt + dir * safe_d + Vector3(0.0, 0.32 * blocked_ratio, 0.0)
+	return desired_cam
+
+
 func _snap_camera_immediately() -> void:
 	if not camera or not player:
 		return
-	var offset := Vector3(-2.15, 2.00, 2.55) if _closeup_cam else Vector3(-5.8, 6.7, 6.2)
-	var look_y := (0.78 if player.is_crouching else 1.15) if _closeup_cam else 0.85
-	_cam_pos_smooth = player.global_position + offset
+	var zinfo: Dictionary = CAM_ZOOM_PRESETS[clampi(_cam_zoom_idx, 0, CAM_ZOOM_PRESETS.size() - 1)]
+	var offset: Vector3 = zinfo["offset"]
+	var look_y: float = float(zinfo["look_crouch"]) if player.is_crouching else float(zinfo["look_stand"])
+	var focus_pt := player.global_position + Vector3(0.0, look_y, 0.0)
+	_cam_pos_smooth = _resolve_camera_collision(focus_pt, player.global_position + offset)
 	_cam_ahead_smooth = Vector3.ZERO
 	camera.position = _cam_pos_smooth
-	camera.look_at(player.global_position + Vector3(0.0, look_y, 0.0), Vector3.UP)
+	camera.look_at(focus_pt, Vector3.UP)
 
 
 func _physics_process(delta: float) -> void:
@@ -540,24 +606,28 @@ func _physics_process(delta: float) -> void:
 		zombie.step_zombie(delta)
 
 	if aim_reticle:
-		aim_reticle.visible = player.is_aiming and not player.is_dead
+		aim_reticle.visible = player.is_aiming and (not player.is_using_knife()) and not player.is_dead
 		if aim_reticle.visible:
 			aim_reticle.global_position = Vector3(aim_pt.x, 0.04, aim_pt.z)
 			var rsc := lerpf(1.45, 0.65, player.aim_focus)
 			aim_reticle.scale = Vector3(rsc, 1.0, rsc)
 
+	var zinfo: Dictionary = CAM_ZOOM_PRESETS[clampi(_cam_zoom_idx, 0, CAM_ZOOM_PRESETS.size() - 1)]
 	var desired_ahead := Vector3.ZERO
-	if player.is_aiming and not player.is_dead:
+	if player.is_aiming and (not player.is_using_knife()) and not player.is_dead:
 		var look_offset := aim_pt - player.global_position
 		look_offset.y = 0.0
 		if look_offset.length() > 4.2:
 			look_offset = look_offset.normalized() * 4.2
-		desired_ahead = look_offset * (0.12 if _closeup_cam else 0.24)
+		desired_ahead = look_offset * float(zinfo["ahead"])
 	_cam_ahead_smooth = _cam_ahead_smooth.lerp(desired_ahead, clampf(5.5 * delta, 0.0, 1.0))
 
-	var base_off := Vector3(-2.15, 2.00, 2.55) if _closeup_cam else Vector3(-5.8, 6.7, 6.2)
-	var target_cam := player.global_position + base_off + _cam_ahead_smooth
-	_cam_pos_smooth = _cam_pos_smooth.lerp(target_cam, clampf(6.5 * delta, 0.0, 1.0))
+	var focus_y: float = float(zinfo["look_crouch"]) if player.is_crouching else float(zinfo["look_stand"])
+	var focus_pt := player.global_position + Vector3(0.0, focus_y, 0.0) + _cam_ahead_smooth * 0.55
+	var base_off: Vector3 = zinfo["offset"]
+	var raw_target_cam := player.global_position + base_off + _cam_ahead_smooth
+	var target_cam := _resolve_camera_collision(focus_pt, raw_target_cam)
+	_cam_pos_smooth = _cam_pos_smooth.lerp(target_cam, clampf(7.2 * delta, 0.0, 1.0))
 
 	var shake_vec := Vector3.ZERO
 	if _cam_shake > 0.001:
@@ -565,8 +635,6 @@ func _physics_process(delta: float) -> void:
 		_cam_shake = move_toward(_cam_shake, 0.0, 0.65 * delta)
 
 	camera.position = _cam_pos_smooth + shake_vec
-	var focus_y := (0.78 if player.is_crouching else 1.15) if _closeup_cam else 0.85
-	var focus_pt := player.global_position + Vector3(0.0, focus_y, 0.0) + _cam_ahead_smooth * 0.55
 	camera.look_at(focus_pt, Vector3.UP)
 	_sync_hud_now(delta)
 
@@ -581,7 +649,7 @@ func _process_capture_sequence(_delta: float) -> void:
 
 	if _capture_stage == 0:
 		if _capture_frame == 1:
-			_closeup_cam = false
+			_set_cam_zoom_level(0, false)
 			_dither_on = true
 			_apply_resolution_preset(1)
 			_reset_encounter()
@@ -1205,17 +1273,27 @@ func _run_headless_self_check() -> void:
 					walk_spine_yaw_span_deg = max_syaw - min_syaw
 					walk_torso_stable_ok = walk_spine_yaw_span_deg <= 6.0
 
-		# 5. Agachamento natural + mao esquerda livre acima da coxa + mira agachada nivelada
+		# 5. Agachamento natural + mao esquerda livre acima da coxa + cotovelo ABAIXO do ombro (zero braco levantado!) + mira agachada nivelada
 		player.set_facing_yaw(0.0)
 		player.set_crouching(true)
 		player.set_aiming(false)
 		player.play_pose_for_capture(player._crouch_idle_anim_name, 0.0, false, 0.0)
 		var l_knee_b := sk.find_bone("mixamorig_LeftLeg")
+		var crouch_elbow_ok := false
 		if l_hand >= 0 and l_knee_b >= 0:
 			var lh_cy := sk.to_global(sk.get_bone_global_pose(l_hand).origin).y
 			var lk_cy := sk.to_global(sk.get_bone_global_pose(l_knee_b).origin).y
 			crouch_hand_clear_ok = (lh_cy - lk_cy) >= 0.08
 			diag["crouch_hand_above_knee_m"] = snappedf(lh_cy - lk_cy, 0.02)
+		if l_arm_b >= 0 and l_fa_b >= 0:
+			var lsh_ci := sk.to_global(sk.get_bone_global_pose(l_arm_b).origin).y
+			var lel_ci := sk.to_global(sk.get_bone_global_pose(l_fa_b).origin).y
+			player.play_pose_for_capture(player._crouch_walk_anim_name, 0.25, false, 0.0)
+			var lsh_cw := sk.to_global(sk.get_bone_global_pose(l_arm_b).origin).y
+			var lel_cw := sk.to_global(sk.get_bone_global_pose(l_fa_b).origin).y
+			crouch_elbow_ok = ((lel_ci - lsh_ci) <= -0.07) and ((lel_cw - lsh_cw) <= -0.07)
+			diag["crouch_l_elbow_dz_m"] = snappedf(maxf(lel_ci - lsh_ci, lel_cw - lsh_cw), 0.01)
+		diag["crouch_elbow_ok"] = crouch_elbow_ok
 		player.set_aiming(true)
 		var cpa_name := player._crouch_pistol_aim_anim_name if player._crouch_pistol_aim_anim_name != "" else player._crouch_idle_anim_name
 		player.play_pose_for_capture(cpa_name, 0.0, false, 0.0)
@@ -1233,6 +1311,8 @@ func _run_headless_self_check() -> void:
 		var b1 := player.receive_zombie_bite(Vector3(1.0, 0.0, 0.0), true) and player.hp == 2 and (not player.is_dead)
 		var b2 := player.receive_zombie_bite(Vector3(1.0, 0.0, 0.0), true) and player.hp == 1 and (not player.is_dead)
 		var b3 := player.receive_zombie_bite(Vector3(1.0, 0.0, 0.0), true) and player.hp == 0 and player.is_dead
+		var death_hides_gear_ok := (player.pistol_node == null or not player.pistol_node.visible) and (player.hand_flashlight_node == null or not player.hand_flashlight_node.visible) and (player.flashlight_spot == null or not player.flashlight_spot.visible)
+		diag["death_hides_gear_ok"] = death_hides_gear_ok
 		var dead_blocks_shoot := not player.try_shoot()
 		for _d in range(40):
 			player.step_movement(0.06, Basis.IDENTITY)
@@ -1362,10 +1442,51 @@ func _run_headless_self_check() -> void:
 		var zhp_kbox_before := zombie.hp
 		player.try_knife_slash(true)
 		var knife_blocked_by_crate := (not player.last_knife_hit_enemy) and (zombie.hp == zhp_kbox_before)
-		knife_combat_ok = eq_knife and sheath_back_vis and knife_hit_ok and quick_restored_glock and knife_blocked_by_crate and (player._knife_idle_anim_name != "") and (player._knife_slash1_anim_name != "") and (player._knife_slash2_anim_name != "")
+		# (4) Faca agachada permanece 100% agachada (sem estalo/pop-up para em pe!)
+		var crouch_knife_ok := false
+		player.reset_player()
+		player.set_crouching(true)
+		player.equip_weapon("combat_knife", false)
+		player.try_knife_slash(false)
+		for _ckf in range(6):
+			player.step_movement(0.03, Basis.IDENTITY)
+		if player.skeleton:
+			var ck_hips := player.skeleton.find_bone("mixamorig_Hips")
+			var ck_hips_y := player.skeleton.to_global(player.skeleton.get_bone_global_pose(ck_hips).origin).y if ck_hips >= 0 else 1.0
+			crouch_knife_ok = (player._crouch_knife_idle_anim_name != "") and (player._crouch_knife_slash_anim_name != "") and (player.anim_player.current_animation == player._crouch_knife_slash_anim_name) and (ck_hips_y <= 0.68)
+			diag["crouch_knife_hips_y"] = snappedf(ck_hips_y, 0.02)
+		diag["crouch_knife_ok"] = crouch_knife_ok
+		knife_combat_ok = eq_knife and sheath_back_vis and knife_hit_ok and quick_restored_glock and knife_blocked_by_crate and crouch_knife_ok and (player._knife_idle_anim_name != "") and (player._knife_slash1_anim_name != "") and (player._knife_slash2_anim_name != "")
 		_reset_encounter()
 	diag["bullet_crate_block_ok"] = bullet_crate_block_ok
 	diag["knife_combat_ok"] = knife_combat_ok
+
+	# 7e. Testa CAMERA CLOSE-UP + SPRING-ARM ANTI-CAIXA + ENTRAR/SAIR DO BAU SEM BUGAR TELA!
+	var camera_closeup_chest_ok := false
+	if player and hud and warehouse:
+		_reset_encounter()
+		player.position = Vector3(-1.45, 0.0, 1.05)
+		_set_cam_zoom_level(2, false)
+		await get_tree().physics_frame
+		_snap_camera_immediately()
+		var raw_close := player.global_position + (CAM_ZOOM_PRESETS[2]["offset"] as Vector3)
+		var focus_close := player.global_position + Vector3(0.0, 1.12, 0.0)
+		var resolved_close := _resolve_camera_collision(focus_close, raw_close)
+		var spring_pulled_ok := resolved_close.distance_to(focus_close) <= raw_close.distance_to(focus_close) + 0.05
+		# Simula abrir o Bau durante Close-up (mesmo com golpe rapido de faca e toast/ajuda ativos!) e fechar limpo!
+		player.try_knife_slash(true)
+		hud.show_notice("Câmera: Close-up (Scroll / Z / F4)", 2.0)
+		if hud.help_panel:
+			hud.help_panel.visible = true
+		hud.open_case(true)
+		var ui_no_bleed_ok := (hud.toast_panel == null or not hud.toast_panel.visible) and (hud.help_panel == null or not hud.help_panel.visible)
+		var open_clean_ok := hud.is_open and hud.chest_open and ui_no_bleed_ok and (not player._quick_knife_active) and (sub_viewport.render_target_update_mode == SubViewport.UPDATE_DISABLED) and (hud.case_shell.scale == Vector2.ONE)
+		hud.close_case()
+		var close_clean_ok := (not hud.is_open) and (sub_viewport.render_target_update_mode == SubViewport.UPDATE_ALWAYS)
+		_set_cam_zoom_level(0, false)
+		camera_closeup_chest_ok = spring_pulled_ok and open_clean_ok and close_clean_ok
+		_reset_encounter()
+	diag["camera_closeup_chest_ok"] = camera_closeup_chest_ok
 
 	# 8. Testa Inventario RPG 3D + Bau + 4 Retratos + 11 Icones + Cura Real!
 	var inv_check := hud.run_inventory_self_check() if hud else {"all_ok": false}
@@ -1424,12 +1545,16 @@ func _run_headless_self_check() -> void:
 		and bool(diag.get("has_grip_left_bs", false))
 		and bool(diag.get("bones_resolved", false))
 		and bool(diag.get("has_anim_player", false))
-		and anim_count >= 36
+		and anim_count >= 38
 		and arm_integrity_ok
 		and int(diag.get("weapons_loaded", 0)) == 4
 		and weapon_switch_ok
 		and bullet_crate_block_ok
 		and knife_combat_ok
+		and bool(diag.get("crouch_knife_ok", false))
+		and bool(diag.get("crouch_elbow_ok", false))
+		and bool(diag.get("death_hides_gear_ok", false))
+		and bool(diag.get("camera_closeup_chest_ok", false))
 		and longgun_poses_ok
 		and longgun_palm_up_ok
 		and longgun_barrel_grip_ok
