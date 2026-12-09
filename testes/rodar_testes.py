@@ -420,6 +420,9 @@ def check_ps1_3d_preview(tr: TestRunner) -> None:
         longgun_palm_up_ok = bool(diag.get("longgun_palm_up_ok", False))
         turn_in_place_ok = bool(diag.get("turn_in_place_ok", False))
         walk_torso_stable_ok = bool(diag.get("walk_torso_stable_ok", False))
+        arm_integrity_ok = bool(diag.get("arm_integrity_ok", False))
+        arm_flips = int(diag.get("arm_hemisphere_flips", 99))
+        arm_max_deg = float(diag.get("arm_max_step_deg", 99.0))
         grapple_struggle_ok = bool(diag.get("grapple_struggle_ok", False))
         zomboid_facing_ok = bool(diag.get("zomboid_facing_ok", False))
         bite_3x_ok = bool(diag.get("bite_3x_ok", False))
@@ -449,7 +452,9 @@ def check_ps1_3d_preview(tr: TestRunner) -> None:
             proc.returncode == 0
             and ("RESULTADO:PASSOU" in out)
             and bool(diag.get("bones_resolved", False))
-            and anim_count >= 22
+            and anim_count >= 33
+            and arm_integrity_ok
+            and arm_flips == 0
             and weapons_loaded == 3
             and weapon_switch_ok
             and slow_focus_ok
@@ -486,7 +491,7 @@ def check_ps1_3d_preview(tr: TestRunner) -> None:
         tr.check(
             "Preview 3D PS1 — Godot 4.4.1 --headless --self-check",
             ok_run,
-            f"exit 0, anims={anim_count}, armas=3/3, longgun(palmUp)=OK, turnSteps=OK, walkYaw={float(diag.get('walk_spine_yaw_span_deg', 0.0)):.1f}deg, grapple=OK, ragdoll={zombie_ragdoll_bodies}b({zombie_dead_y:.2f}m)"
+            f"exit 0, anims={anim_count}, armIntegrity=OK(flips={arm_flips},max={arm_max_deg:.1f}deg), armas=3/3, longgun(palmUp)=OK, turnSteps=OK, walkYaw={float(diag.get('walk_spine_yaw_span_deg', 0.0)):.1f}deg, grapple=OK, ragdoll={zombie_ragdoll_bodies}b({zombie_dead_y:.2f}m)"
             if ok_run
             else out.strip()[:260],
         )

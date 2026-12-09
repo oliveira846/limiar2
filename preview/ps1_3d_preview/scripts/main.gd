@@ -581,7 +581,8 @@ func _process_capture_sequence(_delta: float) -> void:
 			player.aim_focus = 0.76
 			player.set_facing_yaw(atan2(2.6, 1.4))
 			player.set_aim_target(player.global_position + Vector3(2.6, 0.95, 1.4))
-			player.play_pose_for_capture(player._aim_turn_left_anim_name, 0.25, true, 0.0)
+			var lg_tl := player._longgun_turn_left_anim_name if player._longgun_turn_left_anim_name != "" else player._longgun_aim_anim_name
+			player.play_pose_for_capture(lg_tl, 0.25, false, 0.0)
 			if hud:
 				hud.reset_visual_feedback()
 			camera.position = player.global_position + Vector3(1.15, 1.42, 2.35)
@@ -792,6 +793,7 @@ func _run_headless_self_check() -> void:
 	var turn_in_place_ok := false
 	var walk_torso_stable_ok := false
 	var walk_spine_yaw_span_deg := 99.0
+	var arm_integrity_ok := false
 	var grapple_struggle_ok := false
 	var weapon_switch_ok := false
 	var zomboid_facing_ok := false
@@ -888,7 +890,8 @@ func _run_headless_self_check() -> void:
 		diag["longgun_lh_palm_up_y"] = snappedf(lh_palm_up_y, 0.02)
 		diag["focus_at_06s"] = snappedf(focus_at_06s, 0.02)
 
-		# 2c. Testa GIRO COM PASSOS MIRANDO (Turn-in-Place — zero deslize no chao!)
+		# 2c. Testa GIRO COM PASSOS MIRANDO (Turn-in-Place — Pistola E Rifle, em pe e agachada!)
+		player.equip_weapon("glock", false)
 		player.set_facing_yaw(0.0)
 		player.set_crouching(false)
 		player.set_aiming(true)
@@ -906,16 +909,131 @@ func _run_headless_self_check() -> void:
 		player.set_aim_target(player.global_position + Vector3(3.0, 0.95, -2.0))
 		for _tc in range(6):
 			player.step_movement(0.06, Basis.IDENTITY)
-		var exp_crouch_turn_l := player._crouch_turn_left_anim_name if player._crouch_turn_left_anim_name != "" else player._crouch_walk_anim_name
-		var turned_crouch_l_ok := (player._turn_in_place_hold > 0.0) and (player.anim_player.current_animation == exp_crouch_turn_l)
+		var turned_crouch_l_ok := (player._turn_in_place_hold > 0.0) and (player.anim_player.current_animation == player._crouch_turn_left_anim_name)
 		player.set_facing_yaw(0.0)
 		player.set_aim_target(player.global_position + Vector3(-3.0, 0.95, -2.0))
 		for _tcr in range(6):
 			player.step_movement(0.06, Basis.IDENTITY)
-		var exp_crouch_turn_r := player._crouch_turn_right_anim_name if player._crouch_turn_right_anim_name != "" else player._crouch_walk_anim_name
-		var turned_crouch_r_ok := (player._turn_in_place_hold > 0.0) and (player.anim_player.current_animation == exp_crouch_turn_r)
+		var turned_crouch_r_ok := (player._turn_in_place_hold > 0.0) and (player.anim_player.current_animation == player._crouch_turn_right_anim_name)
+		# Verifica tambem os turnos dedicados de Rifle (LongGun_Turn_Left/Right + Crouch_LongGun_Turn_Right)!
+		player.equip_weapon("rifle", false)
 		player.set_crouching(false)
-		turn_in_place_ok = turned_left_ok and turned_right_ok and turned_crouch_l_ok and turned_crouch_r_ok
+		player.set_facing_yaw(0.0)
+		player.set_aim_target(player.global_position + Vector3(3.0, 0.95, -2.0))
+		for _ltl in range(6):
+			player.step_movement(0.06, Basis.IDENTITY)
+		var lg_turned_l_ok := (player._turn_in_place_hold > 0.0) and (player.anim_player.current_animation == player._longgun_turn_left_anim_name)
+		player.set_crouching(true)
+		player.set_facing_yaw(0.0)
+		player.set_aim_target(player.global_position + Vector3(-3.0, 0.95, -2.0))
+		for _ltcr in range(6):
+			player.step_movement(0.06, Basis.IDENTITY)
+		var lg_turned_cr_ok := (player._turn_in_place_hold > 0.0) and (player.anim_player.current_animation == player._crouch_longgun_turn_right_anim_name)
+		player.equip_weapon("glock", false)
+		player.set_crouching(false)
+		turn_in_place_ok = turned_left_ok and turned_right_ok and turned_crouch_l_ok and turned_crouch_r_ok and lg_turned_l_ok and lg_turned_cr_ok
+
+		# 2d. Auditoria multiframe de integridade de bracos e quaternions (ERR-031: ZERO flip 180 deg, ZERO arma apontada pro ceu ou pras costas!)
+		var raw_arm_flips := 0
+		var worst_arm_deg := 0.0
+		var l_arm_b := sk.find_bone("mixamorig_LeftArm")
+		var r_arm_b := sk.find_bone("mixamorig_RightArm")
+		var l_fa_b := sk.find_bone("mixamorig_LeftForeArm")
+		var r_fa_b := sk.find_bone("mixamorig_RightForeArm")
+		var arm_check_bones := [l_arm_b, l_fa_b, l_hand, r_arm_b, r_fa_b, r_hand]
+		for aname_raw in player.anim_player.get_animation_list():
+			var s_an := String(aname_raw)
+			var anim_res := player.anim_player.get_animation(aname_raw)
+			if not anim_res:
+				continue
+			var alen_raw := maxf(anim_res.length, 0.05)
+			player.anim_player.play(aname_raw, 0.0)
+			var prev_qs: Dictionary = {}
+			var is_fast_action := ("death" in s_an.to_lower()) or ("shove" in s_an.to_lower()) or ("bite" in s_an.to_lower())
+			for si in range(17):
+				player.anim_player.seek(alen_raw * float(si) / 16.0, true)
+				for bi in arm_check_bones:
+					if bi < 0:
+						continue
+					var qn := sk.get_bone_pose_rotation(bi)
+					if prev_qs.has(bi):
+						var pq: Quaternion = prev_qs[bi]
+						if pq.dot(qn) < -0.05:
+							raw_arm_flips += 1
+						if not is_fast_action:
+							var step_deg := rad_to_deg(2.0 * acos(clampf(absf(pq.dot(qn)), 0.0, 1.0)))
+							worst_arm_deg = maxf(worst_arm_deg, step_deg)
+					prev_qs[bi] = qn
+		# Verifica cano nivelado + palma supinada ao vivo em Rifle_Walk, Rifle_Aim_TurnL e Rifle_Crouch_TurnR
+		var live_rifle_checks_ok := true
+		for live_spec in [
+			["rifle", false, false, 2.2, Vector3(0, 0.95, 4), 0.55, 0.25, false],
+			["rifle", true,  false, 0.0, Vector3(3.0, 0.95, -2.0), 0.92, 0.14, true],
+			["rifle", true,  true,  0.0, Vector3(-3.0, 0.95, -2.0), 0.92, 0.14, true],
+			["glock", true,  true,  0.0, Vector3(-3.0, 0.95, -2.0), 0.92, 0.14, false],
+		]:
+			player.reset_player()
+			player.equip_weapon(live_spec[0], false)
+			player.set_facing_yaw(0.0)
+			player.set_crouching(live_spec[2])
+			player.set_aiming(live_spec[1])
+			player.set_aim_target(player.global_position + (live_spec[4] as Vector3))
+			for _lf in range(18):
+				if float(live_spec[3]) > 0.1:
+					player._aim_blend = 1.0 if live_spec[1] else 0.0
+					player._update_animation(1.0 / 30.0, float(live_spec[3]), false)
+				else:
+					player.step_movement(1.0 / 30.0, Basis.IDENTITY)
+			var body_inv := player.model_root.global_basis.inverse()
+			var rh_lg2 := sk.global_transform * sk.get_bone_global_pose(r_hand)
+			var gf2 := (body_inv * (rh_lg2.basis * player.pistol_node.basis).orthonormalized().z).normalized()
+			if gf2.z < float(live_spec[5]):
+				live_rifle_checks_ok = false
+			if live_spec[1] and absf(gf2.y) > float(live_spec[6]):
+				live_rifle_checks_ok = false
+			if live_spec[7]:
+				var lh_lg2 := sk.global_transform * sk.get_bone_global_pose(l_hand)
+				var py2 := (lh_lg2.basis.orthonormalized() * Vector3(0.9705, -0.0670, 0.2315).normalized()).normalized().y
+				if py2 < 0.72:
+					live_rifle_checks_ok = false
+		# Verifica suavidade continua de transicao ao vivo (Crouch_Idle -> Crouch_LongGun_Aim -> Crouch_LongGun_Turn_Right -> LongGun_Walk)
+		player.reset_player()
+		player.equip_weapon("rifle", false)
+		player.set_facing_yaw(0.0)
+		player.set_crouching(true)
+		player.set_aiming(false)
+		player.step_movement(1.0 / 60.0, Basis.IDENTITY)
+		var prev_tr_qs: Dictionary = {}
+		for bi in arm_check_bones:
+			if bi >= 0:
+				prev_tr_qs[bi] = sk.get_bone_pose_rotation(bi)
+		var max_tr_deg := 0.0
+		for tf in range(48):
+			if tf == 8:
+				player.set_aiming(true)
+				player.set_aim_target(player.global_position + Vector3(0.0, 0.95, 4.0))
+			elif tf == 20:
+				player.set_aim_target(player.global_position + Vector3(-3.0, 0.95, -2.0))
+			elif tf == 34:
+				player.set_crouching(false)
+				player.set_aiming(false)
+			if tf >= 34:
+				player._update_animation(1.0 / 60.0, 2.2, false)
+			else:
+				player.step_movement(1.0 / 60.0, Basis.IDENTITY)
+			for bi in arm_check_bones:
+				if bi < 0:
+					continue
+				var qt := sk.get_bone_pose_rotation(bi)
+				var dt := rad_to_deg(2.0 * acos(clampf(absf((prev_tr_qs[bi] as Quaternion).dot(qt)), 0.0, 1.0)))
+				max_tr_deg = maxf(max_tr_deg, dt)
+				prev_tr_qs[bi] = qt
+		arm_integrity_ok = (raw_arm_flips == 0) and (worst_arm_deg <= 42.0) and (max_tr_deg <= 25.0) and live_rifle_checks_ok
+		diag["arm_hemisphere_flips"] = raw_arm_flips
+		diag["arm_max_step_deg"] = snappedf(worst_arm_deg, 0.1)
+		diag["arm_max_transition_deg"] = snappedf(max_tr_deg, 0.1)
+		diag["arm_integrity_ok"] = arm_integrity_ok
+		player.reset_player()
 
 		# 3. Testa Project Zomboid facing
 		var ev_rmb_up := InputEventMouseButton.new()
@@ -957,11 +1075,12 @@ func _run_headless_self_check() -> void:
 					walk_spine_yaw_span_deg = max_syaw - min_syaw
 					walk_torso_stable_ok = walk_spine_yaw_span_deg <= 6.0
 
-		# 5. Agachamento natural + mira agachada nivelada
+		# 5. Agachamento natural + mira agachada nivelada (clipe nativo dedicado Crouch_Pistol_Aim!)
 		player.set_facing_yaw(0.0)
 		player.set_crouching(true)
 		player.set_aiming(true)
-		player.play_pose_for_capture(player._crouch_idle_anim_name, 0.0, true, 0.0)
+		var cpa_name := player._crouch_pistol_aim_anim_name if player._crouch_pistol_aim_anim_name != "" else player._crouch_idle_anim_name
+		player.play_pose_for_capture(cpa_name, 0.0, false, 0.0)
 		var crouch_hips_y := sk.to_global(sk.get_bone_global_pose(hips).origin).y if hips >= 0 else 0.97
 		crouch_drop_m = stand_hips_y - crouch_hips_y
 		var crouch_p_fwd := Vector3(0.0, 0.0, 1.0)
@@ -1077,7 +1196,8 @@ func _run_headless_self_check() -> void:
 		and bool(diag.get("has_grip_left_bs", false))
 		and bool(diag.get("bones_resolved", false))
 		and bool(diag.get("has_anim_player", false))
-		and anim_count >= 22
+		and anim_count >= 33
+		and arm_integrity_ok
 		and int(diag.get("weapons_loaded", 0)) == 3
 		and weapon_switch_ok
 		and longgun_poses_ok
