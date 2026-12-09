@@ -5,6 +5,7 @@ signal shot_fired(hit_pos: Vector3, kick: float, was_crit: bool)
 signal bite_received(bites_taken: int, hp_left: int, is_fatal: bool)
 signal player_died()
 signal hp_changed(hp_now: int, max_hp: int)
+signal weapon_changed(weapon_id: String, weapon_name: String)
 
 @export var walk_speed: float = 2.25
 @export var run_speed: float = 4.35
@@ -30,6 +31,92 @@ const FOCUS_RATE_CROUCH: float = 1.20
 const FOCUS_MAX_MOVING: float = 0.42
 const FOCUS_CRIT_THRESHOLD: float = 0.90
 
+# Catalogo centralizado das 3 armas 3D reais geradas no Meshy (Regra #3: dados separados da logica!)
+const WEAPONS: Dictionary = {
+	"glock": {
+		"id": "glock",
+		"name": "Glock 19",
+		"caliber": "9mm",
+		"ammo_prefix": "ammo_9mm",
+		"glb": "res://assets/models/weapons/glock.glb",
+		"mag_size": 12,
+		"damage": 1,
+		"crit_damage": 2,
+		"pellets": 1,
+		"fire_cooldown": 0.28,
+		"reload_time": 0.85,
+		"spread_max_deg": 24.0,
+		"spread_min_deg": 2.0,
+		"focus_stand": 0.85,
+		"focus_crouch": 1.20,
+		"shot_bloom": 0.60,
+		"ragdoll_impulse": 1.05,
+		"cam_shake": 0.08,
+		"muzzle_local": Vector3(0.0, 0.066, 0.160),
+		"model_offset": Vector3(0.0, 0.0, 0.0),
+		"flash_scale": 1.0,
+		"pitch_min": 0.94,
+		"pitch_max": 1.06,
+		"vol_off": 0.0,
+	},
+	"rifle": {
+		"id": "rifle",
+		"name": "Rifle M4",
+		"caliber": "5.56",
+		"ammo_prefix": "ammo_rifle",
+		"glb": "res://assets/models/weapons/rifle.glb",
+		"mag_size": 20,
+		"damage": 2,
+		"crit_damage": 3,
+		"pellets": 1,
+		"fire_cooldown": 0.16,
+		"reload_time": 1.15,
+		"spread_max_deg": 20.0,
+		"spread_min_deg": 1.6,
+		"focus_stand": 0.95,
+		"focus_crouch": 1.35,
+		"shot_bloom": 0.40,
+		"ragdoll_impulse": 1.48,
+		"cam_shake": 0.10,
+		"muzzle_local": Vector3(0.0, 0.103, 0.520),
+		"model_offset": Vector3(0.0, -0.012, -0.025),
+		"flash_scale": 1.25,
+		"pitch_min": 0.78,
+		"pitch_max": 0.88,
+		"vol_off": 1.8,
+	},
+	"shotgun": {
+		"id": "shotgun",
+		"name": "Escopeta 12ga",
+		"caliber": "12ga",
+		"ammo_prefix": "ammo_shotgun",
+		"glb": "res://assets/models/weapons/shotgun.glb",
+		"mag_size": 2,
+		"damage": 1,
+		"crit_damage": 2,
+		"pellets": 5,
+		"fire_cooldown": 0.46,
+		"reload_time": 1.25,
+		"spread_max_deg": 28.0,
+		"spread_min_deg": 7.5,
+		"focus_stand": 0.78,
+		"focus_crouch": 1.10,
+		"shot_bloom": 0.86,
+		"ragdoll_impulse": 2.65,
+		"cam_shake": 0.18,
+		"muzzle_local": Vector3(0.0, 0.097, 0.582),
+		"model_offset": Vector3(0.0, -0.005, -0.030),
+		"flash_scale": 1.55,
+		"pitch_min": 0.55,
+		"pitch_max": 0.65,
+		"vol_off": 3.5,
+	},
+}
+
+var current_weapon_id: String = "glock"
+var weapon_mag_ammo: Dictionary = {"glock": 12, "rifle": 20, "shotgun": 2}
+var _weapon_meshes: Dictionary = {}
+
 var flashlight_on: bool = true
 var is_aiming: bool = false
 var is_crouching: bool = false
@@ -44,7 +131,7 @@ var current_anim_label: String = "Parada (Feminina)"
 var aim_world_point: Vector3 = Vector3(1.2, 1.0, 1.0)
 var spawn_pos: Vector3 = Vector3(-0.9, 0.0, -0.3)
 
-# Callback opcional da Maleta RE4: recebe (needed: int) -> retorna quantas balas realmente foram puxadas da maleta!
+# Callback opcional da Maleta RE4: recebe (ammo_prefix: String, needed: int) -> retorna balas consumidas!
 var reserve_ammo_provider: Callable = Callable()
 
 # Estilo Project Zomboid: mantem ultima direcao escolhida fora de mira
@@ -475,64 +562,36 @@ func _attach_hand_equipment() -> void:
 		pistol_node.visible = false
 		r_attach.add_child(pistol_node)
 
-		var gun_mat := StandardMaterial3D.new()
-		gun_mat.albedo_color = Color(0.16, 0.19, 0.24)
-		gun_mat.roughness = 0.72
-		gun_mat.metallic = 0.25
+		# Instancia os 3 modelos 3D REAIS do Meshy (Glock 19, Rifle M4, Escopeta de cano duplo) com filtro PS1 NEAREST!
+		_weapon_meshes.clear()
+		for wid in ["glock", "rifle", "shotgun"]:
+			var winfo: Dictionary = WEAPONS[wid]
+			var glb_path: String = String(winfo["glb"])
+			if ResourceLoader.exists(glb_path):
+				var wscene: PackedScene = load(glb_path)
+				if wscene:
+					var winst := wscene.instantiate() as Node3D
+					if winst:
+						winst.name = "Meshy_" + String(wid).capitalize()
+						winst.position = winfo["model_offset"] as Vector3
+						winst.visible = (wid == current_weapon_id)
+						_configure_weapon_ps1_materials(winst)
+						pistol_node.add_child(winst)
+						_weapon_meshes[wid] = winst
 
-		var grip := MeshInstance3D.new()
-		var gb := BoxMesh.new()
-		gb.size = Vector3(0.024, 0.090, 0.032)
-		grip.mesh = gb
-		grip.material_override = body_mat
-		grip.position = Vector3(0.0, -0.002, 0.0)
-		grip.rotation_degrees = Vector3(10.0, 0.0, 0.0)
-		pistol_node.add_child(grip)
-
-		var slide := MeshInstance3D.new()
-		var sb := BoxMesh.new()
-		sb.size = Vector3(0.024, 0.030, 0.175)
-		slide.mesh = sb
-		slide.material_override = gun_mat
-		slide.position = Vector3(0.0, 0.046, 0.058)
-		pistol_node.add_child(slide)
-
-		var frame_lower := MeshInstance3D.new()
-		var flb := BoxMesh.new()
-		flb.size = Vector3(0.020, 0.018, 0.142)
-		frame_lower.mesh = flb
-		frame_lower.material_override = body_mat
-		frame_lower.position = Vector3(0.0, 0.026, 0.048)
-		pistol_node.add_child(frame_lower)
-
-		var barrel := MeshInstance3D.new()
-		var bm := CylinderMesh.new()
-		bm.top_radius = 0.0075
-		bm.bottom_radius = 0.0075
-		bm.height = 0.026
-		bm.radial_segments = 8
-		barrel.mesh = bm
-		barrel.material_override = body_mat
-		barrel.position = Vector3(0.0, 0.048, 0.152)
-		barrel.rotation_degrees = Vector3(90.0, 0.0, 0.0)
-		pistol_node.add_child(barrel)
-
-		var diode := MeshInstance3D.new()
-		var dm := BoxMesh.new()
-		dm.size = Vector3(0.016, 0.014, 0.046)
-		var dmat := StandardMaterial3D.new()
-		dmat.albedo_color = Color(0.95, 0.14, 0.18)
-		dmat.emission_enabled = true
-		dmat.emission = Color(1.0, 0.12, 0.16)
-		dmat.emission_energy_multiplier = 3.5
-		diode.mesh = dm
-		diode.material_override = dmat
-		diode.position = Vector3(0.0, 0.018, 0.104)
-		pistol_node.add_child(diode)
+		# Fallback de seguranca caso algum GLB falte
+		if _weapon_meshes.is_empty():
+			var fallback_gun := MeshInstance3D.new()
+			var fb_box := BoxMesh.new()
+			fb_box.size = Vector3(0.028, 0.045, 0.19)
+			fallback_gun.mesh = fb_box
+			fallback_gun.material_override = body_mat
+			fallback_gun.position = Vector3(0.0, 0.04, 0.06)
+			pistol_node.add_child(fallback_gun)
 
 		pistol_muzzle = Marker3D.new()
 		pistol_muzzle.name = "PistolMuzzle"
-		pistol_muzzle.position = Vector3(0.0, 0.018, 0.132)
+		pistol_muzzle.position = Vector3(0.0, 0.066, 0.160)
 		pistol_node.add_child(pistol_muzzle)
 
 		muzzle_flash_mesh = MeshInstance3D.new()
@@ -551,7 +610,7 @@ func _attach_hand_equipment() -> void:
 		fmat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
 		muzzle_flash_mesh.mesh = core_m
 		muzzle_flash_mesh.material_override = fmat
-		muzzle_flash_mesh.position = Vector3(0.0, 0.048, 0.225)
+		muzzle_flash_mesh.position = Vector3(0.0, 0.066, 0.240)
 		muzzle_flash_mesh.rotation_degrees = Vector3(90.0, 0.0, 0.0)
 		muzzle_flash_mesh.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		muzzle_flash_mesh.visible = false
@@ -577,13 +636,74 @@ func _attach_hand_equipment() -> void:
 
 		muzzle_flash_light = OmniLight3D.new()
 		muzzle_flash_light.name = "MuzzleFlashLight"
-		muzzle_flash_light.position = Vector3(0.0, 0.048, 0.235)
+		muzzle_flash_light.position = Vector3(0.0, 0.066, 0.250)
 		muzzle_flash_light.light_color = Color(1.0, 0.76, 0.34)
 		muzzle_flash_light.light_energy = 5.4
 		muzzle_flash_light.omni_range = 7.8
 		muzzle_flash_light.omni_attenuation = 1.4
 		muzzle_flash_light.visible = false
 		pistol_node.add_child(muzzle_flash_light)
+		_apply_active_weapon_rig()
+
+
+func _configure_weapon_ps1_materials(node: Node) -> void:
+	if node is MeshInstance3D:
+		var mi := node as MeshInstance3D
+		mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON
+		if mi.mesh:
+			for s in range(mi.mesh.get_surface_count()):
+				var mat := mi.get_active_material(s)
+				if mat is StandardMaterial3D:
+					var dup := mat.duplicate() as StandardMaterial3D
+					dup.texture_filter = BaseMaterial3D.TEXTURE_FILTER_NEAREST
+					dup.roughness = clampf(dup.roughness, 0.45, 0.92)
+					dup.diffuse_mode = BaseMaterial3D.DIFFUSE_LAMBERT
+					mi.set_surface_override_material(s, dup)
+	for child in node.get_children():
+		_configure_weapon_ps1_materials(child)
+
+
+func get_current_weapon_data() -> Dictionary:
+	return WEAPONS.get(current_weapon_id, WEAPONS["glock"]) as Dictionary
+
+
+func get_current_mag_size() -> int:
+	return int(get_current_weapon_data().get("mag_size", MAG_SIZE))
+
+
+func _apply_active_weapon_rig() -> void:
+	var wdata := get_current_weapon_data()
+	for wid in _weapon_meshes.keys():
+		var wn: Node3D = _weapon_meshes[wid]
+		if is_instance_valid(wn):
+			wn.visible = (String(wid) == current_weapon_id)
+	var mpos: Vector3 = wdata.get("muzzle_local", Vector3(0.0, 0.066, 0.160))
+	if pistol_muzzle:
+		pistol_muzzle.position = mpos
+	if muzzle_flash_mesh:
+		muzzle_flash_mesh.position = mpos + Vector3(0.0, 0.0, 0.08)
+	if muzzle_flash_light:
+		muzzle_flash_light.position = mpos + Vector3(0.0, 0.0, 0.10)
+
+
+func equip_weapon(weapon_id: String, play_sound: bool = true) -> bool:
+	if not WEAPONS.has(weapon_id):
+		return false
+	if current_weapon_id == weapon_id and _weapon_meshes.has(weapon_id):
+		_apply_active_weapon_rig()
+		return true
+	weapon_mag_ammo[current_weapon_id] = ammo
+	current_weapon_id = weapon_id
+	ammo = int(weapon_mag_ammo.get(weapon_id, get_current_mag_size()))
+	_reload_timer = 0.0
+	_pending_reload_bullets = 0
+	_fire_timer = 0.0
+	aim_focus = minf(aim_focus, 0.20)
+	_apply_active_weapon_rig()
+	if play_sound:
+		_play_sfx(_sfx_reload, 1.08, 1.18, -2.5)
+	weapon_changed.emit(current_weapon_id, String(get_current_weapon_data().get("name", current_weapon_id)))
+	return true
 
 
 func _setup_lights_and_aim_cone() -> void:
@@ -721,9 +841,12 @@ func _rebuild_aim_cone_geometry(half_angle_deg: float, cone_len: float) -> void:
 
 
 func get_aim_half_angle_deg() -> float:
+	var wdata := get_current_weapon_data()
+	var smax := float(wdata.get("spread_max_deg", SPREAD_MAX_DEG))
+	var smin := float(wdata.get("spread_min_deg", SPREAD_MIN_DEG))
 	var t := clampf(aim_focus, 0.0, 1.0)
 	var smooth_t := t * t * (3.0 - 2.0 * t)
-	return lerpf(SPREAD_MAX_DEG, SPREAD_MIN_DEG, smooth_t)
+	return lerpf(smax, smin, smooth_t)
 
 
 func _setup_audio() -> void:
@@ -833,23 +956,25 @@ func set_aiming(active: bool) -> void:
 
 
 func start_reload() -> bool:
-	if is_dead or _reload_timer > 0.0 or ammo >= MAG_SIZE:
+	var msize := get_current_mag_size()
+	if is_dead or _reload_timer > 0.0 or ammo >= msize:
 		return false
-	var needed := MAG_SIZE - ammo
+	var wdata := get_current_weapon_data()
+	var needed := msize - ammo
 	var got := needed
 	if reserve_ammo_provider.is_valid():
-		got = int(reserve_ammo_provider.call(needed))
+		got = int(reserve_ammo_provider.call(String(wdata.get("ammo_prefix", "ammo_9mm")), needed))
 	if got <= 0:
 		_play_sfx(_sfx_click, 0.72, 0.78)
 		return false
 	_pending_reload_bullets = got
-	_reload_timer = RELOAD_DURATION
+	_reload_timer = float(wdata.get("reload_time", RELOAD_DURATION))
 	aim_focus = 0.0
 	if aim_cone_rig:
 		aim_cone_rig.visible = false
 	if pistol_node:
 		pistol_node.visible = true
-	_play_sfx(_sfx_reload, 0.98, 1.03)
+	_play_sfx(_sfx_reload, 0.94, 1.04)
 	if _reload_anim_name != "":
 		_play_native_anim(_reload_anim_name, 0.14, true)
 	return true
@@ -862,35 +987,39 @@ func try_shoot() -> bool:
 		start_reload()
 		return false
 
+	var wdata := get_current_weapon_data()
 	ammo -= 1
-	_fire_timer = FIRE_COOLDOWN
+	weapon_mag_ammo[current_weapon_id] = ammo
+	_fire_timer = float(wdata.get("fire_cooldown", FIRE_COOLDOWN))
 	_recoil_kick = 1.0
 	_recoil_anim_timer = 0.36
 	_recoil_just_fired = true
-	_muzzle_flash_timer = 0.068
+	_muzzle_flash_timer = 0.075
 
 	var half_deg := get_aim_half_angle_deg()
 	var is_crit := aim_focus >= FOCUS_CRIT_THRESHOLD
 	last_shot_was_crit = is_crit
-	# TIRO ALEATORIO DENTRO DA AREA ATUAL DO CONE DE MIRA!
-	var rand_yaw_deg := randf_range(-half_deg, half_deg)
-	var rand_pitch_deg := randf_range(-half_deg * 0.18, half_deg * 0.18)
-	last_shot_offset_deg = rand_yaw_deg
+	var pellets := int(wdata.get("pellets", 1))
+	var dmg_each := int(wdata.get("crit_damage", 2)) if is_crit else int(wdata.get("damage", 1))
+	var ragdoll_imp := float(wdata.get("ragdoll_impulse", 1.0))
 
 	# Recuo do disparo abre o cone novamente (exigindo cadencia e foco!)
-	aim_focus = maxf(0.0, aim_focus - 0.62)
+	aim_focus = maxf(0.0, aim_focus - float(wdata.get("shot_bloom", 0.62)))
 
 	if pistol_node:
 		pistol_node.visible = true
 	if muzzle_flash_mesh:
 		muzzle_flash_mesh.visible = true
 		muzzle_flash_mesh.rotation.z = randf() * TAU
-		var fsc := 1.25 if is_crit else 1.0
+		var fsc := float(wdata.get("flash_scale", 1.0)) * (1.22 if is_crit else 1.0)
 		muzzle_flash_mesh.scale = Vector3(randf_range(0.85, 1.20) * fsc, randf_range(0.9, 1.25) * fsc, randf_range(0.85, 1.20) * fsc)
 	if muzzle_flash_light:
 		muzzle_flash_light.visible = true
 
-	_play_sfx(_sfx_shot, 0.94 if not is_crit else 0.86, 1.06 if not is_crit else 0.94, 1.5 if is_crit else 0.0)
+	var pmin := float(wdata.get("pitch_min", 0.94)) * (0.94 if is_crit else 1.0)
+	var pmax := float(wdata.get("pitch_max", 1.06)) * (0.94 if is_crit else 1.0)
+	var voff := float(wdata.get("vol_off", 0.0)) + (1.2 if is_crit else 0.0)
+	_play_sfx(_sfx_shot, pmin, pmax, voff)
 
 	var muzzle_pos := pistol_muzzle.global_position if (pistol_muzzle and pistol_muzzle.is_inside_tree()) else (global_position + Vector3(0.0, 1.25, 0.0))
 	var base_dir := (model_root.global_basis * Vector3(0.0, 0.0, 1.0)).normalized()
@@ -903,28 +1032,51 @@ func try_shoot() -> bool:
 		if pd.length() > 0.1:
 			base_dir = pd.normalized()
 
-	# Aplica o desvio aleatorio dentro do cone de mira!
-	var shoot_dir := base_dir.rotated(Vector3.UP, deg_to_rad(rand_yaw_deg))
-	var right_axis := shoot_dir.cross(Vector3.UP).normalized()
-	if right_axis.length() > 0.1:
-		shoot_dir = shoot_dir.rotated(right_axis, deg_to_rad(rand_pitch_deg)).normalized()
+	var first_hit_pos := muzzle_pos + base_dir * 12.0
+	var enemy_hits: Dictionary = {} # collider -> {"dmg": int, "dir": Vector3}
 
-	var hit_pos := muzzle_pos + shoot_dir * 12.0
-	if get_world_3d() and get_world_3d().direct_space_state:
-		var q := PhysicsRayQueryParameters3D.create(muzzle_pos, muzzle_pos + shoot_dir * 18.0, 1 | 4)
-		q.exclude = [get_rid()]
-		var res := get_world_3d().direct_space_state.intersect_ray(q)
-		if res and res.has("position"):
-			hit_pos = res["position"]
-			var hit_col: Object = res.get("collider")
-			var is_enemy := hit_col != null and hit_col.has_method("take_hit")
-			if is_enemy:
-				hit_col.call("take_hit", shoot_dir, 2 if is_crit else 1, is_crit)
-			_spawn_impact_sparks(hit_pos, res.get("normal", -shoot_dir), is_enemy)
+	for p_i in range(pellets):
+		# TIRO ALEATORIO DENTRO DA AREA ATUAL DO CONE DE MIRA (5 balins simultaneos na Escopeta!)
+		var rand_yaw_deg := randf_range(-half_deg, half_deg)
+		var rand_pitch_deg := randf_range(-half_deg * 0.18, half_deg * 0.18)
+		if p_i == 0:
+			last_shot_offset_deg = rand_yaw_deg
 
-	_spawn_bullet_tracer(muzzle_pos, hit_pos, is_crit)
+		var shoot_dir := base_dir.rotated(Vector3.UP, deg_to_rad(rand_yaw_deg))
+		var right_axis := shoot_dir.cross(Vector3.UP).normalized()
+		if right_axis.length() > 0.1:
+			shoot_dir = shoot_dir.rotated(right_axis, deg_to_rad(rand_pitch_deg)).normalized()
+
+		var hit_pos := muzzle_pos + shoot_dir * 12.0
+		if get_world_3d() and get_world_3d().direct_space_state:
+			var q := PhysicsRayQueryParameters3D.create(muzzle_pos, muzzle_pos + shoot_dir * 18.0, 1 | 4)
+			q.exclude = [get_rid()]
+			var res := get_world_3d().direct_space_state.intersect_ray(q)
+			if res and res.has("position"):
+				hit_pos = res["position"]
+				var hit_col: Object = res.get("collider")
+				var is_enemy := hit_col != null and hit_col.has_method("take_hit")
+				if is_enemy:
+					if not enemy_hits.has(hit_col):
+						enemy_hits[hit_col] = {"dmg": 0, "dir": Vector3.ZERO}
+					enemy_hits[hit_col]["dmg"] = int(enemy_hits[hit_col]["dmg"]) + dmg_each
+					enemy_hits[hit_col]["dir"] = (enemy_hits[hit_col]["dir"] as Vector3) + shoot_dir
+				_spawn_impact_sparks(hit_pos, res.get("normal", -shoot_dir), is_enemy)
+
+		if p_i == 0:
+			first_hit_pos = hit_pos
+		_spawn_bullet_tracer(muzzle_pos, hit_pos, is_crit or pellets > 1)
+
+	for col_obj in enemy_hits.keys():
+		var eh: Dictionary = enemy_hits[col_obj]
+		var avg_dir := (eh["dir"] as Vector3).normalized()
+		if avg_dir.length() < 0.05:
+			avg_dir = base_dir
+		(col_obj as Object).call("take_hit", avg_dir, int(eh["dmg"]), is_crit, ragdoll_imp)
+
 	_spawn_shell_casing(muzzle_pos)
-	shot_fired.emit(hit_pos, 0.11 if is_crit else 0.08, is_crit)
+	var shake := float(wdata.get("cam_shake", 0.08)) * (1.35 if is_crit else 1.0)
+	shot_fired.emit(first_hit_pos, shake, is_crit)
 	return true
 
 
@@ -1024,7 +1176,10 @@ func reset_player() -> void:
 	is_dead = false
 	hp = MAX_HP
 	bites_taken = 0
-	ammo = MAG_SIZE
+	weapon_mag_ammo = {"glock": 12, "rifle": 20, "shotgun": 2}
+	current_weapon_id = "glock"
+	ammo = get_current_mag_size()
+	_apply_active_weapon_rig()
 	aim_focus = 0.0
 	_fire_timer = 0.0
 	_recoil_kick = 0.0
@@ -1292,8 +1447,10 @@ func step_movement(delta: float, cam_basis: Basis) -> void:
 	if _reload_timer > 0.0:
 		_reload_timer -= delta
 		if _reload_timer <= 0.0:
-			var add_b := _pending_reload_bullets if _pending_reload_bullets > 0 else (MAG_SIZE - ammo)
-			ammo = mini(MAG_SIZE, ammo + add_b)
+			var msize := get_current_mag_size()
+			var add_b := _pending_reload_bullets if _pending_reload_bullets > 0 else (msize - ammo)
+			ammo = mini(msize, ammo + add_b)
+			weapon_mag_ammo[current_weapon_id] = ammo
 			_pending_reload_bullets = 0
 			if aim_cone_rig:
 				aim_cone_rig.visible = is_aiming and not is_dead
@@ -1361,7 +1518,8 @@ func step_movement(delta: float, cam_basis: Basis) -> void:
 		if horiz_speed > 0.25:
 			aim_focus = move_toward(aim_focus, FOCUS_MAX_MOVING, 1.15 * delta)
 		else:
-			var f_rate := FOCUS_RATE_CROUCH if is_crouching else FOCUS_RATE_STAND
+			var wdata := get_current_weapon_data()
+			var f_rate := float(wdata.get("focus_crouch", FOCUS_RATE_CROUCH)) if is_crouching else float(wdata.get("focus_stand", FOCUS_RATE_STAND))
 			aim_focus = minf(1.0, aim_focus + f_rate * delta)
 		aim_focus = maxf(0.0, aim_focus - turn_bloom)
 	else:
@@ -1481,6 +1639,9 @@ func get_diagnostics() -> Dictionary:
 		"has_flashlight": flashlight_spot != null,
 		"has_aim_cone": aim_cone_rig != null,
 		"has_pistol": pistol_node != null,
+		"weapons_loaded": _weapon_meshes.size(),
+		"weapon_ids": _weapon_meshes.keys(),
+		"current_weapon": current_weapon_id,
 		"has_muzzle_flash": muzzle_flash_light != null,
 		"has_hand_flashlight": hand_flashlight_node != null,
 		"bones_resolved": _hips_idx >= 0 and _l_arm_idx >= 0 and _r_arm_idx >= 0 and _r_hand_idx >= 0 and _l_hand_idx >= 0 and _l_upleg_idx >= 0 and _r_leg_idx >= 0,

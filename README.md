@@ -2,7 +2,7 @@
 
 *Survival horror* isométrico 2D em **Hi-Bit HD Pixel Art** (`960×540` *full-bleed* próximo, tiles `144×72`, protagonista `160×160` com `150 px` úteis e paleta fixa de `64` cores, Godot `4.4.1-stable`, `gl_compatibility`, Web Single-Threaded + PC + Mobile), estruturado com o **Kit de Workflow Multi-IA** (`AGENTS.md`, `CLAUDE.md`, `.agents/`, `.claude/`, `DOCUMENTOS/`, `testes/`).
 
-> **Estado Atual:** **Fase 0 — Direção de Arte (`preview/`)** com o **Preview 3D Low-Poly PS1 / Project Zomboid / RE4 jogável** (`preview/ps1_3d_preview/`, aprovado no `PG-PS1-06`: **`9.8/10`** — mortes esqueletais reais do Zumbi e da Miriam no chão, cone de mira 3D focável com tiro aleatório e crítico `2×`, **HUD + Maleta Tática `6×4` estilo Resident Evil 4**, controles Zomboid, Harries duas mãos e interação de 3 mordidas) e o **Estúdio 2D Hi-Bit HD (`960×540`)** (`preview/art_bible_preview.html`, `PG-V3-01`: **`9.8/10`**), com **`20/20` testes passando**.  
+> **Estado Atual:** **Fase 0 — Direção de Arte (`preview/`)** com o **Preview 3D Low-Poly PS1 / Project Zomboid / RE4 jogável** (`preview/ps1_3d_preview/`, aprovado no `PG-PS1-07`: **`9.8/10`** — retrato de vida com sangue progressivo, **3 armas 3D do Meshy: Glock 19, Rifle M4 e Escopeta de cano duplo**, **Maleta Tática RE4 `8×5` com 11 ícones ilustrados**, **ragdoll físico real no zumbi**, cone de mira 3D focável e interação de 3 mordidas) e o **Estúdio 2D Hi-Bit HD (`960×540`)** (`preview/art_bible_preview.html`, `PG-V3-01`: **`9.8/10`**), com **`20/20` testes passando**.  
 > Nenhum código de jogo em `src/` será criado até a aprovação visual do criador.  
 > *(O estado anterior do repositório está arquivado na tag `archive/legacy-v1`.)*
 
@@ -11,7 +11,7 @@
 ## Como Testar Agora
 
 1. **Atalho 2 cliques no Windows:** dê 2 cliques em [`JOGAR_PREVIEW_3D.bat`](JOGAR_PREVIEW_3D.bat) na raiz do projeto para abrir direto o Preview 3D PS1/Signalis no Godot `4.4.1`!  
-   *(Controles: `WASD` andar feminino, `Shift` correr, `Ctrl`/`C` agachar, segurar `Botão Dir.`/`Q` focar cone de mira, `Botão Esq.`/`Espaço` atirar dentro do cone, `R` recarregar ou girar item na maleta, `Tab`/`I` abrir Maleta RE4 `6×4`, `F` lanterna, `B` testar mordida, `T` reiniciar, `V` câmera 3/4 ↔ close-up, `1`/`2`/`3` resoluções PS1, `G` dither.)*
+   *(Controles: `WASD` andar feminino, `Shift` correr, `Ctrl`/`C` agachar, `1`/`2`/`3` trocar entre Glock 19 / Rifle M4 / Escopeta Cano Duplo, segurar `Botão Dir.`/`Q` focar cone de mira, `Botão Esq.`/`Espaço` atirar dentro do cone, `R` recarregar ou girar item na maleta, `Tab`/`I` abrir Maleta RE4 `8×5`, `F` lanterna, `B` testar mordida, `T` reiniciar, `V` câmera 3/4 ↔ close-up, `F1`/`F2`/`F3` resoluções PS1, `G` dither.)*
 2. Ou rode pelo PowerShell e execute os testes automáticos:
    ```powershell
    cd C:\Users\deoli\limiar2
@@ -35,7 +35,7 @@
   - [`PASSAGEM.md`](DOCUMENTOS/PASSAGEM.md) (estado atual, pronto e próximos passos — **leia primeiro**),
   - [`CONTEXTO_IA.md`](DOCUMENTOS/CONTEXTO_IA.md) (identidade, regras numeradas e changelog),
   - [`DOCUMENTO_DO_JOGO.md`](DOCUMENTOS/DOCUMENTO_DO_JOGO.md) (aprovado vs. em discussão),
-  - [`LICOES_E_ERROS.md`](DOCUMENTOS/LICOES_E_ERROS.md) (26 lições que não podem voltar),
+  - [`LICOES_E_ERROS.md`](DOCUMENTOS/LICOES_E_ERROS.md) (27 lições que não podem voltar),
   - [`prompts/`](DOCUMENTOS/prompts/) (`PROMPTS_ARTE.md` e `PROMPTS_SONS.md`).
 - [`preview/`](preview/README.md) — Preview 3D PS1/Signalis jogável (`ps1_3d_preview/`), Bíblia de Arte 2D (`art_bible_spec.md`), estúdio interativo (`art_bible_preview.html`) e `62` PNGs auditados (`assets/`).
 - [`raw_videos/`](raw_videos/) — Vídeos 1080p Chroma Blue originais da protagonista (Google Flow).

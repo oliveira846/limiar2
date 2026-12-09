@@ -1,160 +1,117 @@
 extends CanvasLayer
 class_name AttacheHUD
 
-# HUD Tatica estilo Resident Evil 4 + Maleta Encaixavel 6x4 (Limiar 2 — Fase 0)
-# - Canto inferior direito: Monitor Vital ECG animado (SAUDAVEL/ATENCAO/PERIGO/MORTA) + Municao 9mm ligada a maleta + Barra de Foco do Cone.
-# - Tecla [TAB] ou [I]: Abre a Maleta Tatica 6x4 (pegar, encaixar, girar 90 deg com R/Botao Dir., usar cura, descartar).
-# - Segue estritamente ERR-007 (auto-colisao + nudge na rotacao) e ERR-009 (cancelar drag restaura posicao/rotacao original!).
-
-signal item_used(item_id: String, heal_amount: int)
 signal case_toggled(is_open: bool)
+signal item_used(item_id: String, heal_amount: int)
+signal weapon_equipped(weapon_id: String)
 signal play_ui_click(pitch: float)
 
-const GRID_COLS: int = 6
-const GRID_ROWS: int = 4
-const CELL_PX: int = 68
+const GRID_COLS: int = 8
+const GRID_ROWS: int = 5
+const CELL_PX: int = 54
+
+const PORTRAIT_PATHS: Dictionary = {
+	3: "res://assets/ui/portrait_miriam_3_normal.png",
+	2: "res://assets/ui/portrait_miriam_2_injured.png",
+	1: "res://assets/ui/portrait_miriam_1_critical.png",
+	0: "res://assets/ui/portrait_miriam_0_dead.png",
+}
+
+const ICON_PATHS: Dictionary = {
+	"glock": "res://assets/ui/icons/icon_glock.png",
+	"rifle": "res://assets/ui/icons/icon_rifle.png",
+	"shotgun": "res://assets/ui/icons/icon_shotgun.png",
+	"flashlight": "res://assets/ui/icons/icon_flashlight.png",
+	"first_aid_spray": "res://assets/ui/icons/icon_first_aid_spray.png",
+	"green_herb": "res://assets/ui/icons/icon_green_herb.png",
+	"combat_knife": "res://assets/ui/icons/icon_combat_knife.png",
+	"warehouse_key": "res://assets/ui/icons/icon_warehouse_key.png",
+	"ammo_9mm": "res://assets/ui/icons/icon_ammo_9mm.png",
+	"ammo_rifle": "res://assets/ui/icons/icon_ammo_rifle.png",
+	"ammo_shotgun": "res://assets/ui/icons/icon_ammo_shotgun.png",
+}
 
 var is_open: bool = false
 var items: Array[Dictionary] = []
-var selected_id: String = "pistol_9mm"
-
-# Estado de arraste/encaixe na maleta
+var selected_id: String = "glock"
+var equipped_weapon_id: String = "glock"
 var _held_item: Dictionary = {}
 var _held_orig_x: int = 0
 var _held_orig_y: int = 0
 var _held_orig_rot: bool = false
 var _hover_cell: Vector2i = Vector2i(0, 0)
 
-# Estado sincronizado do combate
+# Texturas carregadas (4 retratos de vida + 11 icones ilustrados da maleta)
+var portrait_textures: Dictionary = {}
+var item_icon_textures: Dictionary = {}
+
+# Estado sincronizado pela cena principal
 var _hp: int = 3
 var _max_hp: int = 3
+var _is_dead: bool = false
 var _mag_ammo: int = 12
 var _mag_size: int = 12
+var _weapon_name: String = "Glock 19"
+var _weapon_caliber: String = "9mm"
+var _weapon_ammo_prefix: String = "ammo_9mm"
 var _aim_focus: float = 0.0
 var _is_aiming: bool = false
-var _is_dead: bool = false
 var _zombie_hp: int = 4
 var _zombie_max_hp: int = 4
 var _zombie_dead: bool = false
-var _pose_label: String = "Parada (Feminina)"
+var _zombie_ragdoll: bool = false
 var _mode_label: String = ""
-var _damage_flash_alpha: float = 0.0
+var _pose_label: String = ""
 var _hint_timer: float = 0.0
 var _last_notice_msec: int = 0
+var _damage_flash_alpha: float = 0.0
+var _portrait_shake_timer: float = 0.0
+var _pulse_time: float = 0.0
 
-# Nos de UI
+# Nos principais de UI
+var root_ctrl: Control
 var damage_flash: ColorRect
+var top_panel: PanelContainer
 var lbl_mode: Label
 var lbl_pose_top: Label
 var lbl_hint: Label
+var footer_panel: PanelContainer
 var death_banner: PanelContainer
-var ecg_widget: EcgMonitor
+
+# Dock Inferior Esquerdo — Retrato de Vida da Miriam (estilo referencia com sangue progressivo!)
+var portrait_dock: PanelContainer
+var portrait_frame: PanelContainer
+var portrait_rect: TextureRect
+var lbl_health_status: Label
+var health_pip_rects: Array[ColorRect] = []
+var _portrait_base_left: float = 12.0
+
+# Dock Inferior Direito — Arma Equipada + Municao + Foco + Botao Maleta RE4
+var re4_dock: PanelContainer
+var dock_weapon_icon: TextureRect
+var lbl_weapon_title: Label
 var lbl_ammo_big: Label
 var lbl_ammo_reserve: Label
-var lbl_focus_tag: Label
-var focus_bar_fill: ColorRect
-var focus_bar_track: PanelContainer
 var lbl_zombie_mini: Label
-var btn_case_pill: Button
+var focus_bar_fill: ColorRect
+var lbl_focus_tag: Label
+var btn_open_case: Button
+var weapon_slot_btns: Dictionary = {}
 
-# Modal da Maleta RE4
+# Modal da Maleta Tatica RE4 (8x5)
 var case_backdrop: ColorRect
 var case_shell: PanelContainer
-var lbl_case_cap: Label
 var grid_canvas: AttacheGridCanvas
-var lbl_insp_name: Label
-var lbl_insp_meta: Label
-var lbl_insp_desc: Label
-var lbl_insp_ecg: Label
+var lbl_case_capacity: Label
+var insp_icon_rect: TextureRect
+var insp_title: Label
+var insp_meta: Label
+var insp_desc: Label
+var insp_status: Label
 var btn_use: Button
 var btn_move: Button
 var btn_rotate: Button
 var btn_discard: Button
-var btn_close_case: Button
-
-
-class EcgMonitor extends Control:
-	var hp: int = 3
-	var max_hp: int = 3
-	var phase: float = 0.0
-
-	func _init() -> void:
-		custom_minimum_size = Vector2(150, 50)
-		mouse_filter = Control.MOUSE_FILTER_IGNORE
-
-	func _process(delta: float) -> void:
-		var spd := 0.0 if hp <= 0 else (1.15 if hp == 3 else (1.75 if hp == 2 else 2.60))
-		phase = fmod(phase + delta * spd, 1.0)
-		queue_redraw()
-
-	func _get_vital_color() -> Color:
-		if hp <= 0:
-			return Color("#ef4444")
-		if hp == 1:
-			return Color("#f43f5e")
-		if hp == 2:
-			return Color("#f59e0b")
-		return Color("#34d399")
-
-	func _get_vital_text() -> String:
-		if hp <= 0:
-			return "MORTA  0/3"
-		if hp == 1:
-			return "PERIGO 1/3"
-		if hp == 2:
-			return "ATENÇÃO 2/3"
-		return "SAUDÁVEL 3/3"
-
-	func _ecg_wave(u: float) -> float:
-		if hp <= 0:
-			return 0.0
-		var x := fmod(u, 1.0)
-		if x < 0.14 or x > 0.56:
-			return 0.0
-		if x < 0.22:
-			return sin((x - 0.14) / 0.08 * PI) * 0.18
-		if x < 0.27:
-			return -sin((x - 0.22) / 0.05 * PI) * 0.24
-		if x < 0.34:
-			return sin((x - 0.27) / 0.07 * PI) * (1.0 if hp == 3 else 0.88)
-		if x < 0.40:
-			return -sin((x - 0.34) / 0.06 * PI) * 0.42
-		if x < 0.56:
-			return sin((x - 0.40) / 0.16 * PI) * 0.28
-		return 0.0
-
-	func _draw() -> void:
-		var r := Rect2(Vector2.ZERO, size)
-		var col := _get_vital_color()
-		# Fundo de vidro escuro tipo osciloscopio RE4
-		draw_rect(r, Color(0.03, 0.05, 0.07, 0.96), true)
-		# Grade sutil de osciloscopio
-		var gcol := Color(col.r, col.g, col.b, 0.13)
-		for gx in range(12, int(size.x), 14):
-			draw_line(Vector2(gx, 2), Vector2(gx, size.y - 2), gcol, 1.0)
-		for gy in range(10, int(size.y), 12):
-			draw_line(Vector2(2, gy), Vector2(size.x - 2, gy), gcol, 1.0)
-
-		# Onda ECG deslizante
-		var mid_y := size.y * 0.58
-		var amp := size.y * 0.36
-		var prev_pt := Vector2(4.0, mid_y)
-		var steps := 44
-		for i in range(steps + 1):
-			var frac := float(i) / float(steps)
-			var px := lerpf(4.0, size.x - 4.0, frac)
-			var py := mid_y - _ecg_wave(frac - phase + 1.0) * amp
-			var cur_pt := Vector2(px, py)
-			if i > 0:
-				var tail := clampf(1.0 - fmod(phase - frac + 1.0, 1.0) * 1.15, 0.22, 1.0)
-				draw_line(prev_pt, cur_pt, Color(col.r, col.g, col.b, tail), 2.0)
-			prev_pt = cur_pt
-
-		# Borda e rotulo colorblind-safe no topo do monitor
-		draw_rect(r, Color(col.r, col.g, col.b, 0.55), false, 1.5)
-		var fnt := ThemeDB.fallback_font
-		if fnt:
-			draw_string(fnt, Vector2(6, 13), _get_vital_text(), HORIZONTAL_ALIGNMENT_LEFT, -1, 10, col)
 
 
 class AttacheGridCanvas extends Control:
@@ -181,24 +138,21 @@ class AttacheGridCanvas extends Control:
 		if not hud_owner:
 			return
 		var total_rect := Rect2(Vector2.ZERO, size)
-		# Espuma interna escura da maleta RE4
-		draw_rect(total_rect, Color("#0a0f16"), true)
+		draw_rect(total_rect, Color("#090e15"), true)
 
-		# 6x4 slots com rebaixo de espuma
+		# Grade 8x5 estilo maleta de espuma tatica RE4
 		for gy in range(GRID_ROWS):
 			for gx in range(GRID_COLS):
 				var cr := Rect2(gx * CELL_PX + 2, gy * CELL_PX + 2, CELL_PX - 4, CELL_PX - 4)
 				draw_rect(cr, Color("#0f1722"), true)
 				draw_rect(cr, Color("#1f2e42"), false, 1.0)
 
-		# Itens encaixados na maleta
 		for it in hud_owner.items:
 			if hud_owner._is_holding_item(it):
 				continue
 			var is_sel := String(it["id"]) == hud_owner.selected_id
 			_draw_item_card(it, int(it["x"]), int(it["y"]), bool(it["rotated"]), is_sel, false, true)
 
-		# Fantasma de encaixe do item segurado pelo cursor!
 		if not hud_owner._held_item.is_empty():
 			var hx := hud_owner._hover_cell.x
 			var hy := hud_owner._hover_cell.y
@@ -211,520 +165,687 @@ class AttacheGridCanvas extends Control:
 		var rect := Rect2(gx * CELL_PX + 3, gy * CELL_PX + 3, dims.x * CELL_PX - 6, dims.y * CELL_PX - 6)
 		var cat := String(it.get("category", "gear"))
 
-		var bg := Color("#1a2534")
+		var bg := Color("#172230")
 		var accent := Color("#60a5fa")
 		if cat == "weapon":
-			bg = Color("#1c2432")
+			bg = Color("#1b2433")
 			accent = Color("#94a3b8")
 		elif cat == "ammo":
 			bg = Color("#24291b")
 			accent = Color("#d8a84a")
 		elif cat == "heal":
-			bg = Color("#132b24")
+			bg = Color("#122a22")
 			accent = Color("#34d399")
 		elif cat == "key":
 			bg = Color("#2c2315")
 			accent = Color("#f5c249")
 
+		var is_eq := bool(it.get("equipped", false))
 		if is_ghost:
-			bg = Color(0.12, 0.45, 0.28, 0.72) if valid_fit else Color(0.58, 0.12, 0.14, 0.78)
+			bg = Color(0.12, 0.45, 0.28, 0.76) if valid_fit else Color(0.58, 0.12, 0.14, 0.80)
 			accent = Color("#4ade80") if valid_fit else Color("#f87171")
+		elif is_eq and cat == "weapon":
+			bg = Color("#222b38")
+			accent = Color("#f5c249")
 		elif selected:
 			bg = bg.lightened(0.14)
 
 		draw_rect(rect, bg, true)
-		# Friso metalico superior + borda de selecao
-		draw_rect(Rect2(rect.position.x, rect.position.y, rect.size.x, 4), Color(accent.r, accent.g, accent.b, 0.75), true)
-		var border_col := Color("#f5c85c") if (selected and not is_ghost) else accent
-		draw_rect(rect, border_col, false, 2.5 if selected else 1.4)
+		draw_rect(Rect2(rect.position.x, rect.position.y, rect.size.x, 3), Color(accent.r, accent.g, accent.b, 0.85), true)
+		var border_col := Color("#fde047") if (selected and not is_ghost) else accent
+		draw_rect(rect, border_col, false, 2.4 if selected else 1.3)
 
-		# Silhueta desenhada do item (zero caixinhas genericas vazias!)
-		_draw_item_glyph(String(it["id"]), rect, rotated, accent)
+		# Icone PNG ilustrado real com suporte total a rotacao 90 deg!
+		var icon_key := String(it.get("icon_key", it.get("id", "")))
+		var tex: Texture2D = hud_owner.item_icon_textures.get(icon_key, null)
+		if tex:
+			var pad_x := 4.0 if dims.y == 1 else 6.0
+			var pad_top := 11.0 if dims.y == 1 else 14.0
+			var pad_bot := 4.0 if dims.y == 1 else 12.0
+			var inner_w := maxf(16.0, rect.size.x - pad_x * 2.0)
+			var inner_h := maxf(16.0, rect.size.y - pad_top - pad_bot)
+			var center := Vector2(rect.position.x + rect.size.x * 0.5, rect.position.y + pad_top + inner_h * 0.5)
+			var ts := tex.get_size()
+			var avail_w := inner_h if rotated else inner_w
+			var avail_h := inner_w if rotated else inner_h
+			var sc := minf(avail_w / maxf(ts.x, 1.0), avail_h / maxf(ts.y, 1.0))
+			var dw := ts.x * sc
+			var dh := ts.y * sc
+			var tint := Color(1.0, 1.0, 1.0, 0.90 if is_ghost else 1.0)
+			if rotated:
+				draw_set_transform(center, PI * 0.5, Vector2.ONE)
+				draw_texture_rect(tex, Rect2(-dw * 0.5, -dh * 0.5, dw, dh), false, tint)
+				draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
+			else:
+				draw_texture_rect(tex, Rect2(center.x - dw * 0.5, center.y - dh * 0.5, dw, dh), false, tint)
 
-		# Rotulo curto + contagem/equipado nos cantos
 		var fnt := ThemeDB.fallback_font
 		if fnt:
 			var short_name := String(it.get("short", it.get("name", "")))
-			draw_string(fnt, Vector2(rect.position.x + 6, rect.position.y + 16), short_name, HORIZONTAL_ALIGNMENT_LEFT, int(rect.size.x - 10), 11, Color(0.92, 0.95, 0.99))
-			if bool(it.get("equipped", false)):
-				draw_string(fnt, Vector2(rect.position.x + 6, rect.end.y - 6), "EQ", HORIZONTAL_ALIGNMENT_LEFT, -1, 10, Color("#f5c85c"))
+			draw_string(fnt, Vector2(rect.position.x + 5, rect.position.y + 13), short_name, HORIZONTAL_ALIGNMENT_LEFT, int(rect.size.x - 8), 10, Color(0.92, 0.95, 0.99))
+			if is_eq:
+				draw_string(fnt, Vector2(rect.position.x + 5, rect.end.y - 4), "EQ", HORIZONTAL_ALIGNMENT_LEFT, -1, 10, Color("#fde047"))
 			var qty := int(it.get("qty", 0))
 			if qty > 0:
-				var qtxt := "%d" % qty
-				draw_string(fnt, Vector2(rect.end.x - 28, rect.end.y - 6), qtxt, HORIZONTAL_ALIGNMENT_RIGHT, 24, 13, Color("#fde68a"))
-			elif String(it["id"]) == "pistol_9mm":
+				draw_string(fnt, Vector2(rect.end.x - 26, rect.end.y - 4), "%d" % qty, HORIZONTAL_ALIGNMENT_RIGHT, 22, 12, Color("#fde68a"))
+			elif cat == "weapon" and is_eq:
 				var mtxt := "%d/%d" % [hud_owner._mag_ammo, hud_owner._mag_size]
-				draw_string(fnt, Vector2(rect.end.x - 42, rect.end.y - 6), mtxt, HORIZONTAL_ALIGNMENT_RIGHT, 38, 11, Color("#cbd5e1"))
-
-	func _draw_item_glyph(id: String, r: Rect2, rotated: bool, accent: Color) -> void:
-		var c := r.get_center() + Vector2(0, 4)
-		var s := minf(r.size.x, r.size.y)
-		if id == "pistol_9mm":
-			if not rotated:
-				# Silhueta horizontal de pistola 9mm + modulo laser vermelho
-				draw_rect(Rect2(c.x - 44, c.y - 16, 86, 17), Color("#64748b"), true)
-				draw_rect(Rect2(c.x - 40, c.y - 14, 78, 5), Color("#94a3b8"), true)
-				draw_rect(Rect2(c.x + 18, c.y + 1, 20, 7), Color("#ef4444"), true)
-				draw_rect(Rect2(c.x - 38, c.y + 1, 20, 32), Color("#334155"), true)
-				draw_rect(Rect2(c.x - 18, c.y + 1, 18, 12), Color("#475569"), false, 2.0)
-			else:
-				draw_rect(Rect2(c.x - 16, c.y - 42, 17, 84), Color("#64748b"), true)
-				draw_rect(Rect2(c.x + 1, c.y - 36, 30, 20), Color("#334155"), true)
-				draw_rect(Rect2(c.x + 1, c.y + 18, 7, 18), Color("#ef4444"), true)
-		elif id == "flashlight":
-			if not rotated:
-				draw_rect(Rect2(c.x - 36, c.y - 7, 56, 14), Color("#475569"), true)
-				draw_rect(Rect2(c.x + 20, c.y - 10, 12, 20), Color("#64748b"), true)
-				draw_rect(Rect2(c.x + 32, c.y - 9, 5, 18), Color("#fde047"), true)
-			else:
-				draw_rect(Rect2(c.x - 7, c.y - 34, 14, 52), Color("#475569"), true)
-				draw_rect(Rect2(c.x - 10, c.y + 18, 20, 12), Color("#64748b"), true)
-				draw_rect(Rect2(c.x - 9, c.y + 30, 18, 5), Color("#fde047"), true)
-		elif id.begins_with("ammo_"):
-			var bw := 54.0 if not rotated else 28.0
-			var bh := 26.0 if not rotated else 52.0
-			draw_rect(Rect2(c.x - bw * 0.5, c.y - bh * 0.5, bw, bh), Color("#4d5d33"), true)
-			draw_rect(Rect2(c.x - bw * 0.5, c.y - 3, bw, 7), Color("#eab308"), true)
-			draw_rect(Rect2(c.x - bw * 0.5, c.y - bh * 0.5, bw, bh), Color("#a3b18a"), false, 1.5)
-		elif id == "first_aid_spray":
-			var sw := 24.0 if not rotated else 48.0
-			var sh := 52.0 if not rotated else 24.0
-			draw_rect(Rect2(c.x - sw * 0.5, c.y - sh * 0.5, sw, sh), Color("#e2e8f0"), true)
-			draw_rect(Rect2(c.x - sw * 0.5, c.y - sh * 0.5, sw, 10), Color("#10b981"), true)
-			draw_rect(Rect2(c.x - 3, c.y - 8, 6, 18), Color("#10b981"), true)
-			draw_rect(Rect2(c.x - 9, c.y - 2, 18, 6), Color("#10b981"), true)
-		elif id == "green_herb":
-			var rad := s * 0.24
-			draw_circle(c + Vector2(-7, 2), rad * 0.72, Color("#22c55e"))
-			draw_circle(c + Vector2(7, 2), rad * 0.72, Color("#16a34a"))
-			draw_circle(c + Vector2(0, -6), rad * 0.80, Color("#4ade80"))
-			draw_line(c + Vector2(0, -4), c + Vector2(0, 14), Color("#15803d"), 2.5)
-		elif id == "combat_knife":
-			if not rotated:
-				draw_rect(Rect2(c.x - 5, c.y - 46, 10, 56), Color("#cbd5e1"), true)
-				draw_rect(Rect2(c.x - 10, c.y + 10, 20, 5), Color("#94a3b8"), true)
-				draw_rect(Rect2(c.x - 5, c.y + 15, 10, 28), Color("#334155"), true)
-			else:
-				draw_rect(Rect2(c.x - 46, c.y - 5, 56, 10), Color("#cbd5e1"), true)
-				draw_rect(Rect2(c.x + 10, c.y - 10, 5, 20), Color("#94a3b8"), true)
-				draw_rect(Rect2(c.x + 15, c.y - 5, 28, 10), Color("#334155"), true)
-		elif id == "warehouse_key":
-			draw_circle(c + Vector2(-8, 0), 8.0, accent)
-			draw_circle(c + Vector2(-8, 0), 3.5, Color("#2c2315"))
-			draw_rect(Rect2(c.x, c.y - 2.5, 18, 5), accent, true)
-			draw_rect(Rect2(c.x + 10, c.y + 2, 3, 6), accent, true)
-			draw_rect(Rect2(c.x + 15, c.y + 2, 3, 5), accent, true)
+				draw_string(fnt, Vector2(rect.end.x - 40, rect.end.y - 4), mtxt, HORIZONTAL_ALIGNMENT_RIGHT, 36, 10, Color("#e2e8f0"))
 
 
 func _ready() -> void:
-	layer = 10
+	layer = 20
+	_load_ui_textures()
 	reset_case_defaults()
-	_build_hud_ui()
-	_build_attache_modal()
-	_refresh_inspector()
+	_build_ui()
+
+
+func _load_ui_textures() -> void:
+	portrait_textures.clear()
+	for k in PORTRAIT_PATHS.keys():
+		var p: String = String(PORTRAIT_PATHS[k])
+		if ResourceLoader.exists(p):
+			portrait_textures[int(k)] = load(p) as Texture2D
+	item_icon_textures.clear()
+	for ik in ICON_PATHS.keys():
+		var ip: String = String(ICON_PATHS[ik])
+		if ResourceLoader.exists(ip):
+			item_icon_textures[String(ik)] = load(ip) as Texture2D
 
 
 func reset_case_defaults() -> void:
 	_held_item = {}
+	equipped_weapon_id = "glock"
+	selected_id = "glock"
 	items = [
 		{
-			"id": "pistol_9mm", "name": "Pistola Tática 9mm", "short": "9mm",
-			"w": 3, "h": 2, "x": 0, "y": 0, "rotated": false,
-			"category": "weapon", "equipped": true, "qty": 0, "max_stack": 0,
-			"desc": "Pistola de serviço com mira focável. Segura o foco para disparo crítico (2× dano).",
+			"id": "glock",
+			"icon_key": "glock",
+			"name": "Pistola Glock 19",
+			"short": "Glock 19",
+			"desc": "Arma padrão 9mm (pente 12). Foco rápido e estável em movimento; perfeita para tiros precisos.",
+			"category": "weapon",
+			"w": 2, "h": 2, "x": 0, "y": 0, "rotated": false,
+			"equipped": true, "qty": 0, "can_discard": false,
 		},
 		{
-			"id": "flashlight", "name": "Lanterna Tática", "short": "Lanterna",
-			"w": 2, "h": 1, "x": 0, "y": 2, "rotated": false,
-			"category": "gear", "equipped": true, "qty": 0, "max_stack": 0,
-			"desc": "Lanterna militar acoplada à empunhadura Harries. Tecla [F] liga/desliga.",
+			"id": "rifle",
+			"icon_key": "rifle",
+			"name": "Rifle M4 5.56",
+			"short": "Rifle M4",
+			"desc": "Carabina tática 5.56mm (pente 20). Alta cadência, dano 2× (crítico 3×) e excelente alcance.",
+			"category": "weapon",
+			"w": 4, "h": 2, "x": 2, "y": 0, "rotated": false,
+			"equipped": false, "qty": 0, "can_discard": false,
 		},
 		{
-			"id": "ammo_9mm_a", "name": "Munição 9mm Parabellum", "short": "9mm",
-			"w": 2, "h": 1, "x": 3, "y": 0, "rotated": false,
-			"category": "ammo", "equipped": false, "qty": 24, "max_stack": 24,
-			"desc": "Caixa de cartuchos 9mm. Consumida automaticamente ao recarregar com [R].",
+			"id": "ammo_9mm",
+			"icon_key": "ammo_9mm",
+			"name": "Munição 9mm (Glock)",
+			"short": "9mm",
+			"desc": "Cartuchos 9mm Parabellum usados automaticamente ao recarregar a Glock 19 [R].",
+			"category": "ammo",
+			"w": 2, "h": 1, "x": 6, "y": 0, "rotated": false,
+			"equipped": false, "qty": 24, "can_discard": true,
 		},
 		{
-			"id": "first_aid_spray", "name": "Spray Primeiros Socorros", "short": "Spray",
-			"w": 1, "h": 2, "x": 3, "y": 1, "rotated": false,
-			"category": "heal", "equipped": false, "qty": 1, "max_stack": 1,
+			"id": "ammo_rifle",
+			"icon_key": "ammo_rifle",
+			"name": "Munição 5.56 (Rifle)",
+			"short": "5.56mm",
+			"desc": "Cartuchos militares 5.56×45mm usados automaticamente ao recarregar o Rifle M4 [R].",
+			"category": "ammo",
+			"w": 2, "h": 1, "x": 6, "y": 1, "rotated": false,
+			"equipped": false, "qty": 40, "can_discard": true,
+		},
+		{
+			"id": "shotgun",
+			"icon_key": "shotgun",
+			"name": "Escopeta Cano Duplo",
+			"short": "Escopeta 12ga",
+			"desc": "Escopeta clássica cano duplo (2 cartuchos). Dispara 5 balins simultâneos e arremessa zumbis em ragdoll!",
+			"category": "weapon",
+			"w": 4, "h": 1, "x": 0, "y": 2, "rotated": false,
+			"equipped": false, "qty": 0, "can_discard": false,
+		},
+		{
+			"id": "ammo_shotgun",
+			"icon_key": "ammo_shotgun",
+			"name": "Cartuchos 12ga",
+			"short": "12ga",
+			"desc": "Cartuchos de escopeta calibre 12 usados automaticamente ao recarregar a Escopeta [R].",
+			"category": "ammo",
+			"w": 2, "h": 1, "x": 4, "y": 2, "rotated": false,
+			"equipped": false, "qty": 12, "can_discard": true,
+		},
+		{
+			"id": "first_aid_spray",
+			"icon_key": "first_aid_spray",
+			"name": "Spray Primeiros Socorros",
+			"short": "Spray",
+			"desc": "Restaura 100% da saúde de Miriam (3/3 SAUDÁVEL), limpando ferimentos graves.",
+			"category": "heal",
 			"heal": 3,
-			"desc": "Restaura 100% da saúde de Miriam (3/3 SAUDÁVEL), tratando mordidas graves.",
+			"w": 1, "h": 2, "x": 6, "y": 2, "rotated": false,
+			"equipped": false, "qty": 1, "can_discard": true,
 		},
 		{
-			"id": "green_herb", "name": "Erva Verde Medicinal", "short": "Erva",
-			"w": 1, "h": 1, "x": 4, "y": 1, "rotated": false,
-			"category": "heal", "equipped": false, "qty": 1, "max_stack": 1,
+			"id": "combat_knife",
+			"icon_key": "combat_knife",
+			"name": "Faca de Combate",
+			"short": "Faca",
+			"desc": "Lâmina tática de reserva contra emergências sem munição.",
+			"category": "gear",
+			"w": 1, "h": 2, "x": 7, "y": 2, "rotated": false,
+			"equipped": false, "qty": 0, "can_discard": false,
+		},
+		{
+			"id": "flashlight",
+			"icon_key": "flashlight",
+			"name": "Lanterna Tática LED",
+			"short": "Lanterna",
+			"desc": "Apoio na mão esquerda em postura Harries. Pressione [F] para alternar.",
+			"category": "gear",
+			"w": 2, "h": 1, "x": 0, "y": 3, "rotated": false,
+			"equipped": true, "qty": 0, "can_discard": false,
+		},
+		{
+			"id": "green_herb",
+			"icon_key": "green_herb",
+			"name": "Erva Verde Medicinal",
+			"short": "Erva",
+			"desc": "Restaura +1 nível de saúde de Miriam (trata uma mordida leve).",
+			"category": "heal",
 			"heal": 1,
-			"desc": "Cura leve (+1 HP). Ótima para recuperar após a primeira mordida.",
+			"w": 1, "h": 1, "x": 2, "y": 3, "rotated": false,
+			"equipped": false, "qty": 1, "can_discard": true,
 		},
 		{
-			"id": "combat_knife", "name": "Faca de Combate", "short": "Faca",
-			"w": 1, "h": 3, "x": 5, "y": 0, "rotated": false,
-			"category": "weapon", "equipped": false, "qty": 0, "max_stack": 0,
-			"desc": "Lâmina reserva de aço escovado. Encaixa na vertical (1×3) ou horizontal (3×1).",
-		},
-		{
-			"id": "warehouse_key", "name": "Chave do Depósito B", "short": "Chave",
-			"w": 1, "h": 1, "x": 2, "y": 2, "rotated": false,
-			"category": "key", "equipped": false, "qty": 0, "max_stack": 0,
-			"desc": "Chave de latão enferrujada encontrada na bancada do depósito.",
+			"id": "warehouse_key",
+			"icon_key": "warehouse_key",
+			"name": "Chave do Setor B",
+			"short": "Chave",
+			"desc": "Chave pesada de latão da porta metálica industrial do depósito.",
+			"category": "key",
+			"w": 1, "h": 1, "x": 3, "y": 3, "rotated": false,
+			"equipped": false, "qty": 0, "can_discard": false,
 		},
 	]
-	selected_id = "pistol_9mm"
 	if grid_canvas:
 		grid_canvas.queue_redraw()
 	_refresh_inspector()
 
 
-func _make_steel_panel(bg: Color, border: Color, border_px: int = 2, radius: int = 4) -> StyleBoxFlat:
+func set_equipped_weapon_visual(weapon_id: String) -> void:
+	equipped_weapon_id = weapon_id
+	for it in items:
+		if String(it.get("category", "")) == "weapon":
+			it["equipped"] = (String(it["id"]) == weapon_id)
+	if grid_canvas:
+		grid_canvas.queue_redraw()
+	_refresh_inspector()
+	_refresh_dock_weapon_visual()
+
+
+func _make_panel_style(bg: Color, border: Color, radius: int = 5, border_w: int = 1, pad_x: int = 10, pad_y: int = 8) -> StyleBoxFlat:
 	var sb := StyleBoxFlat.new()
 	sb.bg_color = bg
 	sb.border_color = border
-	sb.set_border_width_all(border_px)
+	sb.set_border_width_all(border_w)
 	sb.set_corner_radius_all(radius)
-	sb.shadow_color = Color(0.0, 0.0, 0.0, 0.55)
-	sb.shadow_size = 8
-	sb.shadow_offset = Vector2(0, 3)
-	sb.content_margin_left = 10
-	sb.content_margin_right = 10
-	sb.content_margin_top = 7
-	sb.content_margin_bottom = 7
+	sb.content_margin_left = pad_x
+	sb.content_margin_right = pad_x
+	sb.content_margin_top = pad_y
+	sb.content_margin_bottom = pad_y
+	sb.shadow_color = Color(0.0, 0.0, 0.0, 0.45)
+	sb.shadow_size = 6
+	sb.shadow_offset = Vector2(0, 2)
 	return sb
 
 
-func _style_tactical_button(btn: Button, accent: Color = Color("#d8a84a")) -> void:
-	var n := _make_steel_panel(Color("#151e2b"), Color(accent.r, accent.g, accent.b, 0.65), 1, 3)
-	n.shadow_size = 2
-	var h := _make_steel_panel(Color("#1f2c3f"), accent, 2, 3)
-	h.shadow_size = 4
-	var p := _make_steel_panel(Color("#0e1520"), accent, 2, 3)
-	p.content_margin_top = 8
-	p.content_margin_bottom = 6
-	var d := _make_steel_panel(Color("#10151d"), Color(0.3, 0.35, 0.42, 0.35), 1, 3)
-	d.shadow_size = 0
-	btn.add_theme_stylebox_override("normal", n)
-	btn.add_theme_stylebox_override("hover", h)
-	btn.add_theme_stylebox_override("pressed", p)
-	btn.add_theme_stylebox_override("disabled", d)
-	btn.add_theme_color_override("font_color", Color("#edf2f7"))
-	btn.add_theme_color_override("font_disabled_color", Color(0.45, 0.50, 0.58))
-	btn.add_theme_font_size_override("font_size", 12)
+func _style_button(btn: Button, bg: Color, hover_bg: Color, border: Color, font_col: Color = Color("#e2e8f0")) -> void:
+	btn.add_theme_stylebox_override("normal", _make_panel_style(bg, border, 4, 1, 8, 5))
+	btn.add_theme_stylebox_override("hover", _make_panel_style(hover_bg, border.lightened(0.25), 4, 1, 8, 5))
+	btn.add_theme_stylebox_override("pressed", _make_panel_style(bg.darkened(0.20), border, 4, 1, 8, 5))
+	btn.add_theme_stylebox_override("disabled", _make_panel_style(Color("#111722"), Color("#243040"), 4, 1, 8, 5))
+	btn.add_theme_color_override("font_color", font_col)
+	btn.add_theme_color_override("font_hover_color", Color("#ffffff"))
+	btn.add_theme_color_override("font_disabled_color", Color("#475569"))
 
 
-func _build_hud_ui() -> void:
-	# Flash vermelho de mordida
+func _build_ui() -> void:
+	root_ctrl = Control.new()
+	root_ctrl.name = "AttacheHUDRoot"
+	root_ctrl.set_anchors_preset(Control.PRESET_FULL_RECT)
+	root_ctrl.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	add_child(root_ctrl)
+
+	# 1. Flash de sangue nas bordas quando Miriam leva mordida
 	damage_flash = ColorRect.new()
-	damage_flash.name = "DamageFlash"
 	damage_flash.set_anchors_preset(Control.PRESET_FULL_RECT)
-	damage_flash.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	damage_flash.color = Color(0.62, 0.04, 0.06, 0.0)
-	add_child(damage_flash)
+	damage_flash.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	root_ctrl.add_child(damage_flash)
 
-	# Topo Esquerdo: discreto (zona/resolucao/pose + aviso debounced)
-	var top_panel := PanelContainer.new()
-	top_panel.name = "TopInfoBadge"
-	top_panel.position = Vector2(14, 12)
+	# 2. Tag discreta no canto superior esquerdo
+	top_panel = PanelContainer.new()
 	top_panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	var tsb := _make_steel_panel(Color(0.05, 0.07, 0.11, 0.84), Color(0.84, 0.64, 0.28, 0.72), 1, 3)
-	tsb.border_width_left = 4
-	top_panel.add_theme_stylebox_override("panel", tsb)
-	add_child(top_panel)
+	top_panel.offset_left = 12
+	top_panel.offset_top = 12
+	top_panel.add_theme_stylebox_override("panel", _make_panel_style(Color(0.04, 0.06, 0.10, 0.82), Color("#384c66"), 5, 1, 10, 6))
+	root_ctrl.add_child(top_panel)
 
-	var tvb := VBoxContainer.new()
-	tvb.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	tvb.add_theme_constant_override("separation", 2)
-	top_panel.add_child(tvb)
+	var top_vb := VBoxContainer.new()
+	top_vb.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	top_vb.add_theme_constant_override("separation", 2)
+	top_panel.add_child(top_vb)
 
 	var title := Label.new()
-	title.text = "● LIMIAR 2 — DEPÓSITO SETOR B (PS1 / RE4)"
+	title.text = "• LIMIAR 2 — DEPÓSITO SETOR B (PS1 / RE4)"
 	title.add_theme_font_size_override("font_size", 12)
-	title.add_theme_color_override("font_color", Color("#f2c86b"))
-	tvb.add_child(title)
+	title.add_theme_color_override("font_color", Color("#f5c85c"))
+	title.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	top_vb.add_child(title)
 
 	lbl_mode = Label.new()
-	lbl_mode.add_theme_font_size_override("font_size", 10)
-	lbl_mode.add_theme_color_override("font_color", Color("#b8c7dc"))
-	tvb.add_child(lbl_mode)
+	lbl_mode.add_theme_font_size_override("font_size", 11)
+	lbl_mode.add_theme_color_override("font_color", Color("#cbd5e1"))
+	lbl_mode.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	top_vb.add_child(lbl_mode)
 
 	lbl_pose_top = Label.new()
-	lbl_pose_top.add_theme_font_size_override("font_size", 10)
-	lbl_pose_top.add_theme_color_override("font_color", Color("#67d5b5"))
-	tvb.add_child(lbl_pose_top)
+	lbl_pose_top.add_theme_font_size_override("font_size", 11)
+	lbl_pose_top.add_theme_color_override("font_color", Color("#86efac"))
+	lbl_pose_top.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	top_vb.add_child(lbl_pose_top)
 
 	lbl_hint = Label.new()
 	lbl_hint.add_theme_font_size_override("font_size", 11)
 	lbl_hint.add_theme_color_override("font_color", Color("#fb923c"))
 	lbl_hint.visible = false
-	tvb.add_child(lbl_hint)
+	lbl_hint.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	top_vb.add_child(lbl_hint)
 
-	# CANTO INFERIOR DIREITO: HUD DE COMBATE ESTILO RESIDENT EVIL 4 (ECG + 9mm + FOCO + MALETA!)
-	var re4_dock := PanelContainer.new()
-	re4_dock.name = "RE4CombatDock"
-	re4_dock.set_anchors_preset(Control.PRESET_BOTTOM_RIGHT)
-	re4_dock.offset_left = -334
-	re4_dock.offset_right = -14
-	re4_dock.offset_top = -126
-	re4_dock.offset_bottom = -42
+	# 3. DOCK INFERIOR ESQUERDO — RETRATO DE VIDA DA MIRIAM (ESTILO REFERENCIA COM SANGUE PROGRESSIVO!)
+	portrait_dock = PanelContainer.new()
+	portrait_dock.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	portrait_dock.anchor_left = 0.0
+	portrait_dock.anchor_right = 0.0
+	portrait_dock.anchor_top = 1.0
+	portrait_dock.anchor_bottom = 1.0
+	portrait_dock.offset_left = _portrait_base_left
+	portrait_dock.offset_right = _portrait_base_left + 196
+	portrait_dock.offset_top = -140
+	portrait_dock.offset_bottom = -42
+	portrait_dock.add_theme_stylebox_override("panel", _make_panel_style(Color(0.05, 0.07, 0.11, 0.90), Color("#475c78"), 6, 2, 8, 8))
+	root_ctrl.add_child(portrait_dock)
+
+	var p_hb := HBoxContainer.new()
+	p_hb.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	p_hb.add_theme_constant_override("separation", 9)
+	portrait_dock.add_child(p_hb)
+
+	portrait_frame = PanelContainer.new()
+	portrait_frame.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	portrait_frame.custom_minimum_size = Vector2(80, 80)
+	portrait_frame.add_theme_stylebox_override("panel", _make_panel_style(Color("#0b1019"), Color("#34d399"), 4, 2, 2, 2))
+	p_hb.add_child(portrait_frame)
+
+	portrait_rect = TextureRect.new()
+	portrait_rect.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	portrait_rect.custom_minimum_size = Vector2(74, 74)
+	portrait_rect.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	portrait_rect.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+	portrait_rect.texture = portrait_textures.get(3, null)
+	portrait_frame.add_child(portrait_rect)
+
+	var p_info_vb := VBoxContainer.new()
+	p_info_vb.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	p_info_vb.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	p_info_vb.alignment = BoxContainer.ALIGNMENT_CENTER
+	p_info_vb.add_theme_constant_override("separation", 5)
+	p_hb.add_child(p_info_vb)
+
+	var p_name := Label.new()
+	p_name.text = "MIRIAM"
+	p_name.add_theme_font_size_override("font_size", 11)
+	p_name.add_theme_color_override("font_color", Color("#94a3b8"))
+	p_name.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	p_info_vb.add_child(p_name)
+
+	lbl_health_status = Label.new()
+	lbl_health_status.text = "SAUDÁVEL"
+	lbl_health_status.add_theme_font_size_override("font_size", 14)
+	lbl_health_status.add_theme_color_override("font_color", Color("#4ade80"))
+	lbl_health_status.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	p_info_vb.add_child(lbl_health_status)
+
+	var pip_row := HBoxContainer.new()
+	pip_row.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	pip_row.add_theme_constant_override("separation", 4)
+	p_info_vb.add_child(pip_row)
+	health_pip_rects.clear()
+	for _i in range(3):
+		var pip := ColorRect.new()
+		pip.custom_minimum_size = Vector2(24, 8)
+		pip.color = Color("#22c55e")
+		pip.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		pip_row.add_child(pip)
+		health_pip_rects.append(pip)
+
+	# 4. DOCK INFERIOR DIREITO — ARMA EQUIPADA (ICONE REAL) + MUNICAO + FOCO + MALETA RE4!
+	re4_dock = PanelContainer.new()
 	re4_dock.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	var dsb := _make_steel_panel(Color(0.055, 0.075, 0.11, 0.90), Color("#465973"), 2, 5)
-	dsb.border_width_right = 4
-	dsb.border_color = Color("#d8a84a")
-	re4_dock.add_theme_stylebox_override("panel", dsb)
-	add_child(re4_dock)
+	re4_dock.anchor_left = 1.0
+	re4_dock.anchor_right = 1.0
+	re4_dock.anchor_top = 1.0
+	re4_dock.anchor_bottom = 1.0
+	re4_dock.offset_left = -362
+	re4_dock.offset_right = -12
+	re4_dock.offset_top = -140
+	re4_dock.offset_bottom = -42
+	re4_dock.add_theme_stylebox_override("panel", _make_panel_style(Color(0.05, 0.07, 0.11, 0.90), Color("#b49346"), 6, 2, 10, 8))
+	root_ctrl.add_child(re4_dock)
 
 	var dock_hb := HBoxContainer.new()
 	dock_hb.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	dock_hb.add_theme_constant_override("separation", 10)
 	re4_dock.add_child(dock_hb)
 
-	# Coluna esquerda do dock: Monitor Vital ECG + barra de Foco do Cone
-	var left_v := VBoxContainer.new()
-	left_v.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	left_v.add_theme_constant_override("separation", 4)
-	dock_hb.add_child(left_v)
+	# Coluna esquerda do dock: icone real da arma + barra FOCO + seletores [1][2][3]
+	var dock_left := VBoxContainer.new()
+	dock_left.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	dock_left.add_theme_constant_override("separation", 4)
+	dock_hb.add_child(dock_left)
 
-	ecg_widget = EcgMonitor.new()
-	ecg_widget.name = "RE4EcgMonitor"
-	left_v.add_child(ecg_widget)
+	var w_box := PanelContainer.new()
+	w_box.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	w_box.custom_minimum_size = Vector2(154, 48)
+	w_box.add_theme_stylebox_override("panel", _make_panel_style(Color("#0c131d"), Color("#2c3e55"), 4, 1, 6, 3))
+	dock_left.add_child(w_box)
+
+	dock_weapon_icon = TextureRect.new()
+	dock_weapon_icon.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	dock_weapon_icon.custom_minimum_size = Vector2(140, 40)
+	dock_weapon_icon.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	dock_weapon_icon.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+	dock_weapon_icon.texture = item_icon_textures.get("glock", null)
+	w_box.add_child(dock_weapon_icon)
 
 	var focus_row := HBoxContainer.new()
 	focus_row.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	focus_row.add_theme_constant_override("separation", 6)
-	left_v.add_child(focus_row)
+	dock_left.add_child(focus_row)
 
 	lbl_focus_tag = Label.new()
 	lbl_focus_tag.text = "FOCO"
 	lbl_focus_tag.add_theme_font_size_override("font_size", 10)
-	lbl_focus_tag.add_theme_color_override("font_color", Color("#cbd5e1"))
+	lbl_focus_tag.add_theme_color_override("font_color", Color("#94a3b8"))
+	lbl_focus_tag.custom_minimum_size = Vector2(36, 0)
+	lbl_focus_tag.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	focus_row.add_child(lbl_focus_tag)
 
-	focus_bar_track = PanelContainer.new()
-	focus_bar_track.custom_minimum_size = Vector2(96, 10)
-	focus_bar_track.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	var ft_sb := StyleBoxFlat.new()
-	ft_sb.bg_color = Color("#090e15")
-	ft_sb.border_color = Color("#334155")
-	ft_sb.set_border_width_all(1)
-	focus_bar_track.add_theme_stylebox_override("panel", ft_sb)
-	focus_row.add_child(focus_bar_track)
+	var focus_bg := PanelContainer.new()
+	focus_bg.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	focus_bg.custom_minimum_size = Vector2(110, 10)
+	focus_bg.add_theme_stylebox_override("panel", _make_panel_style(Color("#0c121b"), Color("#2a3a4f"), 2, 1, 1, 1))
+	focus_row.add_child(focus_bg)
 
 	focus_bar_fill = ColorRect.new()
 	focus_bar_fill.color = Color("#f59e0b")
 	focus_bar_fill.custom_minimum_size = Vector2(0, 8)
 	focus_bar_fill.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
 	focus_bar_fill.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	focus_bar_track.add_child(focus_bar_fill)
+	focus_bg.add_child(focus_bar_fill)
 
-	# Coluna direita do dock: Municao 9mm (grande e legivel em 200ms) + botao [TAB] MALETA
-	var right_v := VBoxContainer.new()
-	right_v.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	right_v.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	right_v.add_theme_constant_override("separation", 2)
-	dock_hb.add_child(right_v)
+	# Slots rapidos [1] Glock [2] Rifle [3] Escopeta
+	var qrow := HBoxContainer.new()
+	qrow.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	qrow.add_theme_constant_override("separation", 4)
+	dock_left.add_child(qrow)
+	weapon_slot_btns.clear()
+	for pair in [["glock", "1:Glock"], ["rifle", "2:Rifle"], ["shotgun", "3:12ga"]]:
+		var wid: String = pair[0]
+		var b := Button.new()
+		b.text = pair[1]
+		b.focus_mode = Control.FOCUS_NONE
+		b.custom_minimum_size = Vector2(48, 18)
+		b.add_theme_font_size_override("font_size", 9)
+		_style_button(b, Color("#121c2a"), Color("#1e2d44"), Color("#334155"), Color("#cbd5e1"))
+		b.pressed.connect(func(): equip_weapon_from_ui(wid))
+		qrow.add_child(b)
+		weapon_slot_btns[wid] = b
 
-	var ammo_hb := HBoxContainer.new()
-	ammo_hb.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	ammo_hb.alignment = BoxContainer.ALIGNMENT_END
-	ammo_hb.add_theme_constant_override("separation", 4)
-	right_v.add_child(ammo_hb)
+	# Coluna direita do dock: nome da arma, municao grande, status zumbi e botao [TAB] MALETA
+	var dock_right := VBoxContainer.new()
+	dock_right.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	dock_right.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	dock_right.add_theme_constant_override("separation", 2)
+	dock_hb.add_child(dock_right)
+
+	lbl_weapon_title = Label.new()
+	lbl_weapon_title.text = "GLOCK 19 • 9mm"
+	lbl_weapon_title.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+	lbl_weapon_title.add_theme_font_size_override("font_size", 10)
+	lbl_weapon_title.add_theme_color_override("font_color", Color("#f5c85c"))
+	lbl_weapon_title.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	dock_right.add_child(lbl_weapon_title)
+
+	var ammo_row := HBoxContainer.new()
+	ammo_row.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	ammo_row.alignment = BoxContainer.ALIGNMENT_END
+	ammo_row.add_theme_constant_override("separation", 4)
+	dock_right.add_child(ammo_row)
 
 	lbl_ammo_big = Label.new()
 	lbl_ammo_big.text = "12"
 	lbl_ammo_big.add_theme_font_size_override("font_size", 24)
 	lbl_ammo_big.add_theme_color_override("font_color", Color("#f8fafc"))
-	lbl_ammo_big.add_theme_color_override("font_outline_color", Color(0, 0, 0, 0.9))
-	lbl_ammo_big.add_theme_constant_override("outline_size", 3)
-	ammo_hb.add_child(lbl_ammo_big)
+	lbl_ammo_big.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	ammo_row.add_child(lbl_ammo_big)
 
 	lbl_ammo_reserve = Label.new()
 	lbl_ammo_reserve.text = "/ 24"
 	lbl_ammo_reserve.add_theme_font_size_override("font_size", 13)
 	lbl_ammo_reserve.add_theme_color_override("font_color", Color("#d8a84a"))
-	ammo_hb.add_child(lbl_ammo_reserve)
+	lbl_ammo_reserve.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	ammo_row.add_child(lbl_ammo_reserve)
 
 	lbl_zombie_mini = Label.new()
-	lbl_zombie_mini.text = "Zumbi: 4/4"
+	lbl_zombie_mini.text = "Zumbi: HP 4/4"
 	lbl_zombie_mini.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
 	lbl_zombie_mini.add_theme_font_size_override("font_size", 10)
 	lbl_zombie_mini.add_theme_color_override("font_color", Color("#94a3b8"))
-	right_v.add_child(lbl_zombie_mini)
+	lbl_zombie_mini.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	dock_right.add_child(lbl_zombie_mini)
 
-	btn_case_pill = Button.new()
-	btn_case_pill.text = "[TAB] MALETA"
-	btn_case_pill.focus_mode = Control.FOCUS_NONE
-	_style_tactical_button(btn_case_pill, Color("#d8a84a"))
-	btn_case_pill.pressed.connect(toggle_case)
-	right_v.add_child(btn_case_pill)
+	btn_open_case = Button.new()
+	btn_open_case.text = "[TAB] MALETA"
+	btn_open_case.focus_mode = Control.FOCUS_NONE
+	btn_open_case.add_theme_font_size_override("font_size", 11)
+	_style_button(btn_open_case, Color("#152030"), Color("#24364f"), Color("#6b7f9e"), Color("#f8fafc"))
+	btn_open_case.pressed.connect(func(): toggle_case())
+	dock_right.add_child(btn_open_case)
 
-	# Banner de Morte (3/3 Mordidas)
+	# 5. Rodape compacto de controles
+	footer_panel = PanelContainer.new()
+	footer_panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	footer_panel.anchor_top = 1.0
+	footer_panel.anchor_bottom = 1.0
+	footer_panel.offset_left = 12
+	footer_panel.offset_top = -34
+	footer_panel.offset_bottom = -8
+	footer_panel.add_theme_stylebox_override("panel", _make_panel_style(Color(0.04, 0.06, 0.10, 0.78), Color("#253447"), 4, 1, 10, 4))
+	root_ctrl.add_child(footer_panel)
+
+	var flbl := Label.new()
+	flbl.text = "WASD: Andar | Shift: Correr | Ctrl/C: Agachar | 1/2/3: Glock/Rifle/Escopeta | Dir./Q: Focar Cone | Esq.: Atirar | R: Recarregar | TAB: Maleta | B: Mordida | T: Reiniciar"
+	flbl.add_theme_font_size_override("font_size", 11)
+	flbl.add_theme_color_override("font_color", Color("#cbd5e1"))
+	flbl.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	footer_panel.add_child(flbl)
+
+	# 6. Banner de Morte (3/3 mordidas)
 	death_banner = PanelContainer.new()
-	death_banner.name = "DeathBanner"
 	death_banner.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	death_banner.set_anchors_preset(Control.PRESET_CENTER)
-	death_banner.offset_left = -250
-	death_banner.offset_right = 250
-	death_banner.offset_top = -46
-	death_banner.offset_bottom = 46
-	var dbsb := _make_steel_panel(Color(0.14, 0.02, 0.03, 0.94), Color("#ef4444"), 3, 4)
-	death_banner.add_theme_stylebox_override("panel", dbsb)
+	death_banner.anchor_left = 0.5
+	death_banner.anchor_right = 0.5
+	death_banner.anchor_top = 0.5
+	death_banner.anchor_bottom = 0.5
+	death_banner.offset_left = -255
+	death_banner.offset_right = 255
+	death_banner.offset_top = -54
+	death_banner.offset_bottom = 54
 	death_banner.visible = false
-	add_child(death_banner)
+	death_banner.add_theme_stylebox_override("panel", _make_panel_style(Color(0.14, 0.02, 0.03, 0.94), Color("#ef4444"), 8, 2, 16, 12))
+	root_ctrl.add_child(death_banner)
 
-	var d_lbl := Label.new()
-	d_lbl.text = "MIRIAM FOI MORDIDA (3/3)\nPressione [T] ou [Enter] para reiniciar"
-	d_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	d_lbl.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
-	d_lbl.add_theme_font_size_override("font_size", 15)
-	d_lbl.add_theme_color_override("font_color", Color("#fecaca"))
-	death_banner.add_child(d_lbl)
+	var dvb := VBoxContainer.new()
+	dvb.alignment = BoxContainer.ALIGNMENT_CENTER
+	dvb.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	death_banner.add_child(dvb)
 
-	# Rodape discreto (62% alpha para nao competir com a HUD tatica RE4!)
-	var bot_panel := PanelContainer.new()
-	bot_panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	bot_panel.set_anchors_preset(Control.PRESET_BOTTOM_WIDE)
-	bot_panel.offset_left = 14
-	bot_panel.offset_right = -14
-	bot_panel.offset_bottom = -8
-	bot_panel.offset_top = -34
-	var bsb := _make_steel_panel(Color(0.04, 0.055, 0.085, 0.68), Color(0.24, 0.34, 0.48, 0.48), 1, 2)
-	bsb.shadow_size = 0
-	bsb.content_margin_top = 4
-	bsb.content_margin_bottom = 4
-	bot_panel.add_theme_stylebox_override("panel", bsb)
-	add_child(bot_panel)
+	var d_title := Label.new()
+	d_title.text = "VOCÊ MORREU"
+	d_title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	d_title.add_theme_font_size_override("font_size", 26)
+	d_title.add_theme_color_override("font_color", Color("#f87171"))
+	d_title.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	dvb.add_child(d_title)
 
-	var help := Label.new()
-	help.text = "WASD: Andar | Shift: Correr | Ctrl/C: Agachar | Segurar Dir./Q: Focar Cone | Esq./Espaço: Atirar | R: Recarregar | TAB/I: Maleta RE4 | F: Lanterna | B: Testar Mordida | T: Reiniciar | V: Câmera"
-	help.add_theme_font_size_override("font_size", 10)
-	help.add_theme_color_override("font_color", Color(0.76, 0.82, 0.90, 0.78))
-	help.clip_text = true
-	help.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
-	bot_panel.add_child(help)
+	var d_sub := Label.new()
+	d_sub.text = "Miriam sucumbiu após 3 mordidas. Pressione [T], [Enter] ou clique para tentar novamente."
+	d_sub.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	d_sub.add_theme_font_size_override("font_size", 12)
+	d_sub.add_theme_color_override("font_color", Color("#fde8e8"))
+	d_sub.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	dvb.add_child(d_sub)
 
-
-func _build_attache_modal() -> void:
-	# Fundo escuro que bloqueia cliques no mundo 3D enquanto a Maleta RE4 esta aberta!
+	# 7. MODAL DA MALETA TATICA 8x5 ESTILO RESIDENT EVIL 4 (bloqueia cliques do jogo enquanto aberta!)
 	case_backdrop = ColorRect.new()
 	case_backdrop.name = "AttacheBackdrop"
 	case_backdrop.set_anchors_preset(Control.PRESET_FULL_RECT)
-	case_backdrop.color = Color(0.02, 0.03, 0.05, 0.62)
+	case_backdrop.color = Color(0.02, 0.03, 0.06, 0.72)
 	case_backdrop.mouse_filter = Control.MOUSE_FILTER_STOP
 	case_backdrop.visible = false
-	add_child(case_backdrop)
+	root_ctrl.add_child(case_backdrop)
 
-	# Carcaca metalica da Maleta RE4 centralizada
 	case_shell = PanelContainer.new()
-	case_shell.name = "RE4AttacheCase"
-	case_shell.set_anchors_preset(Control.PRESET_CENTER)
-	case_shell.offset_left = -362
-	case_shell.offset_right = 362
-	case_shell.offset_top = -206
-	case_shell.offset_bottom = 206
-	var csb := _make_steel_panel(Color("#121923"), Color("#526680"), 3, 8)
-	csb.border_color = Color("#8fa3bc")
-	csb.content_margin_left = 18
-	csb.content_margin_right = 18
-	csb.content_margin_top = 14
-	csb.content_margin_bottom = 14
-	case_shell.add_theme_stylebox_override("panel", csb)
+	case_shell.name = "AttacheCaseShell"
+	case_shell.anchor_left = 0.5
+	case_shell.anchor_right = 0.5
+	case_shell.anchor_top = 0.5
+	case_shell.anchor_bottom = 0.5
+	case_shell.offset_left = -384
+	case_shell.offset_right = 384
+	case_shell.offset_top = -222
+	case_shell.offset_bottom = 222
+	case_shell.add_theme_stylebox_override("panel", _make_panel_style(Color("#121924"), Color("#8ba2bd"), 10, 2, 16, 14))
 	case_backdrop.add_child(case_shell)
 
-	var main_vb := VBoxContainer.new()
-	main_vb.add_theme_constant_override("separation", 10)
-	case_shell.add_child(main_vb)
+	var shell_vb := VBoxContainer.new()
+	shell_vb.add_theme_constant_override("separation", 10)
+	case_shell.add_child(shell_vb)
 
-	# Cabecalho da maleta (trava de latao + titulo + ocupacao + botao fechar)
-	var header_hb := HBoxContainer.new()
-	header_hb.add_theme_constant_override("separation", 10)
-	main_vb.add_child(header_hb)
+	var hdr := HBoxContainer.new()
+	hdr.add_theme_constant_override("separation", 12)
+	shell_vb.add_child(hdr)
 
-	var h_title := Label.new()
-	h_title.text = "▪ MALETA TÁTICA — MIRIAM (ESTILO RE4)"
-	h_title.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	h_title.add_theme_font_size_override("font_size", 15)
-	h_title.add_theme_color_override("font_color", Color("#f2c86b"))
-	header_hb.add_child(h_title)
+	var case_title := Label.new()
+	case_title.text = "▪ MALETA TÁTICA 8×5 — MIRIAM (ESTILO RE4)"
+	case_title.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	case_title.add_theme_font_size_override("font_size", 14)
+	case_title.add_theme_color_override("font_color", Color("#f5c85c"))
+	hdr.add_child(case_title)
 
-	lbl_case_cap = Label.new()
-	lbl_case_cap.text = "ESPAÇO: 16/24"
-	lbl_case_cap.add_theme_font_size_override("font_size", 12)
-	lbl_case_cap.add_theme_color_override("font_color", Color("#93c5fd"))
-	header_hb.add_child(lbl_case_cap)
+	lbl_case_capacity = Label.new()
+	lbl_case_capacity.text = "ESPAÇO: 30/40"
+	lbl_case_capacity.add_theme_font_size_override("font_size", 12)
+	lbl_case_capacity.add_theme_color_override("font_color", Color("#93c5fd"))
+	hdr.add_child(lbl_case_capacity)
 
-	btn_close_case = Button.new()
-	btn_close_case.text = "✕ FECHAR [TAB]"
-	btn_close_case.focus_mode = Control.FOCUS_NONE
-	_style_tactical_button(btn_close_case, Color("#94a3b8"))
-	btn_close_case.pressed.connect(close_case)
-	header_hb.add_child(btn_close_case)
+	var btn_close := Button.new()
+	btn_close.text = "✕ FECHAR [TAB]"
+	btn_close.focus_mode = Control.FOCUS_NONE
+	btn_close.add_theme_font_size_override("font_size", 11)
+	_style_button(btn_close, Color("#1f2937"), Color("#374151"), Color("#64748b"), Color("#f8fafc"))
+	btn_close.pressed.connect(func(): close_case())
+	hdr.add_child(btn_close)
 
-	# Corpo principal: Esquerda = Grade 6x4 | Direita = Cartao Inspetor & Acoes
 	var body_hb := HBoxContainer.new()
-	body_hb.add_theme_constant_override("separation", 16)
-	main_vb.add_child(body_hb)
+	body_hb.add_theme_constant_override("separation", 14)
+	shell_vb.add_child(body_hb)
 
 	var grid_frame := PanelContainer.new()
-	var gfsb := _make_steel_panel(Color("#080c12"), Color("#d8a84a"), 2, 4)
-	gfsb.content_margin_left = 6
-	gfsb.content_margin_right = 6
-	gfsb.content_margin_top = 6
-	gfsb.content_margin_bottom = 6
-	grid_frame.add_theme_stylebox_override("panel", gfsb)
+	grid_frame.add_theme_stylebox_override("panel", _make_panel_style(Color("#070b11"), Color("#b49346"), 6, 2, 6, 6))
 	body_hb.add_child(grid_frame)
 
 	grid_canvas = AttacheGridCanvas.new()
-	grid_canvas.name = "AttacheGrid6x4"
 	grid_canvas.hud_owner = self
 	grid_frame.add_child(grid_canvas)
 
-	# Painel Inspetor Direito
+	# Painel Inspetor Direito com icone ampliado + Equipar/Usar + Mover/Girar/Descartar
 	var insp_panel := PanelContainer.new()
 	insp_panel.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	var isb := _make_steel_panel(Color("#0d131d"), Color("#33455c"), 1, 4)
-	insp_panel.add_theme_stylebox_override("panel", isb)
+	insp_panel.add_theme_stylebox_override("panel", _make_panel_style(Color("#0c131d"), Color("#2c3e55"), 6, 1, 12, 10))
 	body_hb.add_child(insp_panel)
 
-	var ivb := VBoxContainer.new()
-	ivb.add_theme_constant_override("separation", 7)
-	insp_panel.add_child(ivb)
+	var insp_vb := VBoxContainer.new()
+	insp_vb.add_theme_constant_override("separation", 6)
+	insp_panel.add_child(insp_vb)
 
-	lbl_insp_name = Label.new()
-	lbl_insp_name.text = "Pistola Tática 9mm"
-	lbl_insp_name.add_theme_font_size_override("font_size", 14)
-	lbl_insp_name.add_theme_color_override("font_color", Color("#f8fafc"))
-	ivb.add_child(lbl_insp_name)
+	var prev_box := PanelContainer.new()
+	prev_box.custom_minimum_size = Vector2(0, 62)
+	prev_box.add_theme_stylebox_override("panel", _make_panel_style(Color("#080d14"), Color("#243347"), 5, 1, 6, 4))
+	insp_vb.add_child(prev_box)
 
-	lbl_insp_meta = Label.new()
-	lbl_insp_meta.text = "3×2 • 6 espaços • EQUIPADO"
-	lbl_insp_meta.add_theme_font_size_override("font_size", 11)
-	lbl_insp_meta.add_theme_color_override("font_color", Color("#d8a84a"))
-	ivb.add_child(lbl_insp_meta)
+	insp_icon_rect = TextureRect.new()
+	insp_icon_rect.custom_minimum_size = Vector2(180, 52)
+	insp_icon_rect.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	insp_icon_rect.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+	prev_box.add_child(insp_icon_rect)
 
-	lbl_insp_desc = Label.new()
-	lbl_insp_desc.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	lbl_insp_desc.custom_minimum_size = Vector2(210, 74)
-	lbl_insp_desc.add_theme_font_size_override("font_size", 11)
-	lbl_insp_desc.add_theme_color_override("font_color", Color("#cbd5e1"))
-	ivb.add_child(lbl_insp_desc)
+	insp_title = Label.new()
+	insp_title.text = "Pistola Glock 19"
+	insp_title.add_theme_font_size_override("font_size", 14)
+	insp_title.add_theme_color_override("font_color", Color("#f8fafc"))
+	insp_vb.add_child(insp_title)
+
+	insp_meta = Label.new()
+	insp_meta.text = "2×2 (4 espaços) • ARMA"
+	insp_meta.add_theme_font_size_override("font_size", 11)
+	insp_meta.add_theme_color_override("font_color", Color("#d8a84a"))
+	insp_vb.add_child(insp_meta)
+
+	insp_desc = Label.new()
+	insp_desc.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	insp_desc.custom_minimum_size = Vector2(210, 54)
+	insp_desc.add_theme_font_size_override("font_size", 11)
+	insp_desc.add_theme_color_override("font_color", Color("#cbd5e1"))
+	insp_vb.add_child(insp_desc)
+
+	var spacer := Control.new()
+	spacer.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	insp_vb.add_child(spacer)
 
 	btn_use = Button.new()
-	btn_use.text = "USAR ITEM"
+	btn_use.text = "USAR / EQUIPAR"
 	btn_use.focus_mode = Control.FOCUS_NONE
-	_style_tactical_button(btn_use, Color("#34d399"))
+	btn_use.add_theme_font_size_override("font_size", 12)
+	_style_button(btn_use, Color("#143529"), Color("#1d513e"), Color("#34d399"), Color("#ecfdf5"))
 	btn_use.pressed.connect(_on_btn_use_pressed)
-	ivb.add_child(btn_use)
+	insp_vb.add_child(btn_use)
 
 	var act_row := HBoxContainer.new()
 	act_row.add_theme_constant_override("separation", 6)
-	ivb.add_child(act_row)
+	insp_vb.add_child(act_row)
 
 	btn_move = Button.new()
 	btn_move.text = "MOVER"
 	btn_move.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	btn_move.focus_mode = Control.FOCUS_NONE
-	_style_tactical_button(btn_move, Color("#60a5fa"))
+	btn_move.add_theme_font_size_override("font_size", 11)
+	_style_button(btn_move, Color("#17253a"), Color("#243957"), Color("#60a5fa"), Color("#eff6ff"))
 	btn_move.pressed.connect(_on_btn_move_pressed)
 	act_row.add_child(btn_move)
 
@@ -732,32 +853,34 @@ func _build_attache_modal() -> void:
 	btn_rotate.text = "GIRAR [R]"
 	btn_rotate.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	btn_rotate.focus_mode = Control.FOCUS_NONE
-	_style_tactical_button(btn_rotate, Color("#d8a84a"))
-	btn_rotate.pressed.connect(rotate_active_item)
+	btn_rotate.add_theme_font_size_override("font_size", 11)
+	_style_button(btn_rotate, Color("#242014"), Color("#3b331d"), Color("#d8a84a"), Color("#fef3c7"))
+	btn_rotate.pressed.connect(func(): rotate_active_item())
 	act_row.add_child(btn_rotate)
 
 	btn_discard = Button.new()
 	btn_discard.text = "DESCARTAR"
 	btn_discard.focus_mode = Control.FOCUS_NONE
-	_style_tactical_button(btn_discard, Color("#f87171"))
+	btn_discard.add_theme_font_size_override("font_size", 11)
+	_style_button(btn_discard, Color("#2c1418"), Color("#481d24"), Color("#f87171"), Color("#fee2e2"))
 	btn_discard.pressed.connect(_on_btn_discard_pressed)
-	ivb.add_child(btn_discard)
+	insp_vb.add_child(btn_discard)
 
-	lbl_insp_ecg = Label.new()
-	lbl_insp_ecg.add_theme_font_size_override("font_size", 11)
-	lbl_insp_ecg.add_theme_color_override("font_color", Color("#34d399"))
-	ivb.add_child(lbl_insp_ecg)
+	insp_status = Label.new()
+	insp_status.text = "9mm: 24 • 5.56: 40 • 12ga: 12"
+	insp_status.add_theme_font_size_override("font_size", 10)
+	insp_status.add_theme_color_override("font_color", Color("#93c5fd"))
+	insp_vb.add_child(insp_status)
 
-	var footer := Label.new()
-	footer.text = "Clique em um item para pegar e encaixar na grade • [R] ou Botão Dir. gira 90° • [ESC] cancela encaixe ou fecha"
-	footer.add_theme_font_size_override("font_size", 11)
-	footer.add_theme_color_override("font_color", Color("#94a3b8"))
-	main_vb.add_child(footer)
+	var tip := Label.new()
+	tip.text = "Clique esq.: pegar/encaixar • Clique dir. em arma: equipar (ou cura: usar) • [R]: girar 90° • [ESC]: cancelar/fechar"
+	tip.add_theme_font_size_override("font_size", 11)
+	tip.add_theme_color_override("font_color", Color("#94a3b8"))
+	shell_vb.add_child(tip)
 
+	_refresh_inspector()
+	_refresh_dock_weapon_visual()
 
-# ==============================================================================
-# LOGICA DA GRADE 6x4 ESTILO RESIDENT EVIL 4 (ERR-007 & ERR-009 SEGUROS!)
-# ==============================================================================
 
 func get_item_dims(it: Dictionary, rotated: bool) -> Vector2i:
 	var w := int(it.get("w", 1))
@@ -767,13 +890,13 @@ func get_item_dims(it: Dictionary, rotated: bool) -> Vector2i:
 
 func get_item_by_id(id: String) -> Dictionary:
 	for it in items:
-		if String(it["id"]) == id:
+		if String(it.get("id", "")) == id:
 			return it
 	return {}
 
 
 func _is_holding_item(it: Dictionary) -> bool:
-	return (not _held_item.is_empty()) and String(_held_item["id"]) == String(it["id"])
+	return (not _held_item.is_empty()) and String(_held_item.get("id", "")) == String(it.get("id", ""))
 
 
 func can_place(it: Dictionary, gx: int, gy: int, rotated: bool, ignore_id: String = "") -> bool:
@@ -781,52 +904,75 @@ func can_place(it: Dictionary, gx: int, gy: int, rotated: bool, ignore_id: Strin
 	if gx < 0 or gy < 0 or gx + dims.x > GRID_COLS or gy + dims.y > GRID_ROWS:
 		return false
 	for other in items:
-		var oid := String(other["id"])
+		var oid := String(other.get("id", ""))
 		if oid == ignore_id:
 			continue
-		var od := get_item_dims(other, bool(other["rotated"]))
-		var ox := int(other["x"])
-		var oy := int(other["y"])
-		var overlap := not (gx + dims.x <= ox or gx >= ox + od.x or gy + dims.y <= oy or gy >= oy + od.y)
-		if overlap:
+		var odims := get_item_dims(other, bool(other.get("rotated", false)))
+		var ox := int(other.get("x", 0))
+		var oy := int(other.get("y", 0))
+		if gx < ox + odims.x and gx + dims.x > ox and gy < oy + odims.y and gy + dims.y > oy:
 			return false
 	return true
 
 
 func get_used_cells() -> int:
-	var used := 0
-	for it in items:
-		used += int(it["w"]) * int(it["h"])
-	return used
-
-
-func get_total_reserve_ammo() -> int:
 	var total := 0
 	for it in items:
-		if String(it.get("category", "")) == "ammo":
+		total += int(it.get("w", 1)) * int(it.get("h", 1))
+	return total
+
+
+func get_reserve_ammo(ammo_prefix: String = "ammo_9mm") -> int:
+	var total := 0
+	for it in items:
+		if String(it.get("category", "")) == "ammo" and String(it.get("id", "")).begins_with(ammo_prefix):
 			total += int(it.get("qty", 0))
 	return total
 
 
-func consume_reserve_ammo(needed: int) -> int:
+func get_total_reserve_ammo() -> int:
+	return get_reserve_ammo(_weapon_ammo_prefix)
+
+
+func consume_reserve_ammo(ammo_prefix: String, needed: int) -> int:
 	var taken := 0
-	for i in range(items.size() - 1, -1, -1):
+	var to_remove: Array[int] = []
+	for i in range(items.size()):
 		if taken >= needed:
 			break
 		var it := items[i]
 		if String(it.get("category", "")) != "ammo":
 			continue
-		var avail := int(it.get("qty", 0))
-		var pull := mini(avail, needed - taken)
-		if pull > 0:
-			it["qty"] = avail - pull
-			taken += pull
-			if int(it["qty"]) <= 0:
-				items.remove_at(i)
+		if not String(it.get("id", "")).begins_with(ammo_prefix):
+			continue
+		var q := int(it.get("qty", 0))
+		if q <= 0:
+			continue
+		var take_here := mini(needed - taken, q)
+		it["qty"] = q - take_here
+		taken += take_here
+		if int(it["qty"]) <= 0:
+			to_remove.append(i)
+	for j in range(to_remove.size() - 1, -1, -1):
+		var rm_idx := to_remove[j]
+		var rm_id := String(items[rm_idx]["id"])
+		items.remove_at(rm_idx)
+		if selected_id == rm_id:
+			selected_id = equipped_weapon_id
 	if grid_canvas:
 		grid_canvas.queue_redraw()
 	_refresh_inspector()
 	return taken
+
+
+func equip_weapon_from_ui(weapon_id: String) -> bool:
+	var it := get_item_by_id(weapon_id)
+	if it.is_empty() or String(it.get("category", "")) != "weapon":
+		return false
+	set_equipped_weapon_visual(weapon_id)
+	play_ui_click.emit(1.16)
+	weapon_equipped.emit(weapon_id)
+	return true
 
 
 func pick_up_item(it: Dictionary) -> void:
@@ -873,8 +1019,8 @@ func rotate_active_item() -> bool:
 	var new_rot := not bool(it["rotated"])
 	var ox := int(it["x"])
 	var oy := int(it["y"])
-	# ERR-007: ignora o proprio item e tenta compensacao de 1 celula nas bordas!
-	for off in [Vector2i(0, 0), Vector2i(-1, 0), Vector2i(0, -1), Vector2i(-1, -1), Vector2i(-2, 0), Vector2i(0, -2)]:
+	# ERR-007: ignora o proprio item e compensa bordas automaticamente
+	for off in [Vector2i(0, 0), Vector2i(-1, 0), Vector2i(0, -1), Vector2i(-1, -1), Vector2i(-2, 0), Vector2i(0, -2), Vector2i(-3, 0), Vector2i(0, -3)]:
 		var nx: int = ox + off.x
 		var ny: int = oy + off.y
 		if can_place(it, nx, ny, new_rot, String(it["id"])):
@@ -899,7 +1045,10 @@ func use_item_by_id(id: String) -> bool:
 	if idx < 0:
 		return false
 	var it := items[idx]
-	if String(it.get("category", "")) != "heal":
+	var cat := String(it.get("category", ""))
+	if cat == "weapon":
+		return equip_weapon_from_ui(id)
+	if cat != "heal":
 		return false
 	if _is_dead or _hp >= _max_hp:
 		show_notice("Miriam já está com a saúde cheia (3/3)!", 1.8)
@@ -908,7 +1057,7 @@ func use_item_by_id(id: String) -> bool:
 	items.remove_at(idx)
 	if not _held_item.is_empty() and String(_held_item["id"]) == id:
 		_held_item = {}
-	selected_id = "pistol_9mm"
+	selected_id = equipped_weapon_id
 	item_used.emit(id, heal_amt)
 	play_ui_click.emit(1.24)
 	if grid_canvas:
@@ -973,7 +1122,8 @@ func _on_grid_right_click(local_pos: Vector2) -> void:
 	var hit := _find_item_at_cell(cell)
 	if not hit.is_empty():
 		selected_id = String(hit["id"])
-		if String(hit.get("category", "")) == "heal":
+		var cat := String(hit.get("category", ""))
+		if cat == "heal" or cat == "weapon":
 			if not use_item_by_id(selected_id):
 				if grid_canvas:
 					grid_canvas.queue_redraw()
@@ -996,64 +1146,105 @@ func _on_btn_move_pressed() -> void:
 
 
 func _on_btn_discard_pressed() -> void:
-	var it := get_item_by_id(selected_id)
-	if it.is_empty() or bool(it.get("equipped", false)) or String(it.get("category", "")) == "key":
-		return
+	var idx := -1
 	for i in range(items.size()):
 		if String(items[i]["id"]) == selected_id:
-			items.remove_at(i)
+			idx = i
 			break
-	_held_item = {}
-	selected_id = "pistol_9mm"
-	play_ui_click.emit(0.78)
+	if idx < 0:
+		return
+	var it := items[idx]
+	if not bool(it.get("can_discard", false)):
+		show_notice("Item essencial — não pode ser descartado!", 1.8)
+		return
+	if _is_holding_item(it):
+		_held_item = {}
+	items.remove_at(idx)
+	selected_id = equipped_weapon_id
+	play_ui_click.emit(0.75)
 	if grid_canvas:
 		grid_canvas.queue_redraw()
 	_refresh_inspector()
 
 
+func _refresh_dock_weapon_visual() -> void:
+	if dock_weapon_icon:
+		dock_weapon_icon.texture = item_icon_textures.get(equipped_weapon_id, null)
+	if lbl_weapon_title:
+		lbl_weapon_title.text = "%s • %s" % [_weapon_name.to_upper(), _weapon_caliber]
+	for wid in weapon_slot_btns.keys():
+		var b: Button = weapon_slot_btns[wid]
+		if not is_instance_valid(b):
+			continue
+		if String(wid) == equipped_weapon_id:
+			_style_button(b, Color("#2a2210"), Color("#3c3118"), Color("#f5c249"), Color("#fde047"))
+		else:
+			_style_button(b, Color("#111926"), Color("#1e2d44"), Color("#334155"), Color("#94a3b8"))
+
+
 func _refresh_inspector() -> void:
-	if not lbl_insp_name:
+	if not insp_title:
 		return
 	var used := get_used_cells()
-	var total := GRID_COLS * GRID_ROWS
-	if lbl_case_cap:
-		lbl_case_cap.text = "ESPAÇO: %d/%d" % [used, total]
-		lbl_case_cap.add_theme_color_override("font_color", Color("#f87171") if used >= total - 2 else Color("#93c5fd"))
+	var cap_total := GRID_COLS * GRID_ROWS
+	if lbl_case_capacity:
+		lbl_case_capacity.text = "ESPAÇO: %d/%d" % [used, cap_total]
+		lbl_case_capacity.add_theme_color_override("font_color", Color("#f87171") if used >= cap_total else Color("#93c5fd"))
 
 	var it := _held_item if not _held_item.is_empty() else get_item_by_id(selected_id)
-	if it.is_empty() and items.size() > 0:
-		it = items[0]
-		selected_id = String(it["id"])
 	if it.is_empty():
-		lbl_insp_name.text = "Maleta vazia"
-		lbl_insp_meta.text = "—"
-		lbl_insp_desc.text = ""
+		insp_title.text = "Nenhum item"
+		insp_meta.text = ""
+		insp_desc.text = "Clique em um item na grade para inspecionar, equipar ou reorganizar."
+		if insp_icon_rect:
+			insp_icon_rect.texture = null
+		btn_use.disabled = true
+		btn_move.disabled = true
+		btn_rotate.disabled = true
+		btn_discard.disabled = true
 		return
 
-	var dims := get_item_dims(it, bool(it["rotated"]))
-	var cells := dims.x * dims.y
+	var dims := get_item_dims(it, bool(it.get("rotated", false)))
 	var cat := String(it.get("category", "gear"))
-	var tag := "EQUIPADO" if bool(it.get("equipped", false)) else ("CURA" if cat == "heal" else ("MUNIÇÃO" if cat == "ammo" else ("CHAVE" if cat == "key" else "ARMA")))
-	lbl_insp_name.text = String(it["name"])
-	lbl_insp_meta.text = "%d×%d (%d espaços) • %s" % [dims.x, dims.y, cells, tag]
-	lbl_insp_desc.text = String(it.get("desc", ""))
+	var cat_pt := "ARMA" if cat == "weapon" else ("MUNIÇÃO" if cat == "ammo" else ("CURA" if cat == "heal" else ("CHAVE" if cat == "key" else "EQUIP.")))
+	insp_title.text = String(it.get("name", ""))
+	insp_meta.text = "%d×%d (%d espaços) • %s" % [dims.x, dims.y, dims.x * dims.y, cat_pt]
+	insp_desc.text = String(it.get("desc", ""))
+	if insp_icon_rect:
+		insp_icon_rect.texture = item_icon_textures.get(String(it.get("icon_key", it.get("id", ""))), null)
 
-	btn_use.disabled = (cat != "heal") or _is_dead or (_hp >= _max_hp)
-	btn_move.text = "CANCELAR" if not _held_item.is_empty() else "MOVER"
-	btn_discard.disabled = bool(it.get("equipped", false)) or (cat == "key")
+	if cat == "weapon":
+		var already_eq := bool(it.get("equipped", false))
+		btn_use.text = "EQUIPADA ✓" if already_eq else "EQUIPAR ARMA"
+		btn_use.disabled = already_eq
+		_style_button(btn_use, Color("#2c2310"), Color("#423518"), Color("#f5c249"), Color("#fef3c7"))
+	elif cat == "heal":
+		btn_use.text = "USAR ITEM"
+		btn_use.disabled = (_hp >= _max_hp) or _is_dead
+		_style_button(btn_use, Color("#143529"), Color("#1d513e"), Color("#34d399"), Color("#ecfdf5"))
+	else:
+		btn_use.text = "USAR ITEM"
+		btn_use.disabled = true
 
-	if lbl_insp_ecg:
-		var st := "MORTA (0/3)" if _is_dead else ("PERIGO (1/3)" if _hp == 1 else ("ATENÇÃO (2/3)" if _hp == 2 else "SAUDÁVEL (3/3)"))
-		lbl_insp_ecg.text = "Miriam: %s  •  Reserva 9mm: %d" % [st, get_total_reserve_ammo()]
-		lbl_insp_ecg.add_theme_color_override("font_color", Color("#f87171") if _hp <= 1 else (Color("#f59e0b") if _hp == 2 else Color("#34d399")))
+	btn_move.text = "CANCELAR [ESC]" if not _held_item.is_empty() else "MOVER"
+	btn_move.disabled = false
+	btn_rotate.disabled = false
+	btn_discard.disabled = not bool(it.get("can_discard", false))
 
+	if insp_status:
+		var st_str := "MORTA (0/3)" if _is_dead else ("SAUDÁVEL (3/3)" if _hp >= 3 else ("FERIDA (2/3)" if _hp == 2 else "CRÍTICA (1/3)"))
+		insp_status.text = "%s | 9mm:%d • 5.56:%d • 12ga:%d" % [
+			st_str,
+			get_reserve_ammo("ammo_9mm"),
+			get_reserve_ammo("ammo_rifle"),
+			get_reserve_ammo("ammo_shotgun"),
+		]
+		var st_col := Color("#4ade80") if _hp >= 3 else (Color("#f59e0b") if _hp == 2 else Color("#f87171"))
+		insp_status.add_theme_color_override("font_color", st_col)
 
-# ==============================================================================
-# ABERTURA / FECHAMENTO DA MALETA E SINCRONIZACAO DA HUD EM TEMPO REAL
-# ==============================================================================
 
 func open_case() -> void:
-	if is_open:
+	if is_open or _is_dead:
 		return
 	is_open = true
 	if case_backdrop:
@@ -1110,8 +1301,12 @@ func clear_notice() -> void:
 func reset_visual_feedback() -> void:
 	clear_notice()
 	_damage_flash_alpha = 0.0
+	_portrait_shake_timer = 0.0
 	if damage_flash:
 		damage_flash.color = Color(0.62, 0.04, 0.06, 0.0)
+	if portrait_dock:
+		portrait_dock.offset_left = _portrait_base_left
+		portrait_dock.offset_right = _portrait_base_left + 196
 
 
 func show_notice(msg: String, duration: float = 2.0, force: bool = false) -> void:
@@ -1127,11 +1322,54 @@ func show_notice(msg: String, duration: float = 2.0, force: bool = false) -> voi
 
 func trigger_damage_flash(alpha: float) -> void:
 	_damage_flash_alpha = maxf(_damage_flash_alpha, alpha)
+	if alpha > 0.15:
+		_portrait_shake_timer = 0.42
 
 
 func set_death_banner_visible(vis: bool) -> void:
 	if death_banner:
 		death_banner.visible = vis
+
+
+func _update_portrait_widget(delta: float) -> void:
+	if not portrait_rect or not portrait_frame or not lbl_health_status:
+		return
+	_pulse_time += delta
+	var eff_hp := 0 if _is_dead else clampi(_hp, 0, 3)
+	var ptex: Texture2D = portrait_textures.get(eff_hp, null)
+	if ptex and portrait_rect.texture != ptex:
+		portrait_rect.texture = ptex
+
+	var col := Color("#34d399")
+	var txt := "SAUDÁVEL"
+	if eff_hp == 2:
+		col = Color("#f59e0b")
+		txt = "FERIDA"
+	elif eff_hp == 1:
+		var pulse := 0.72 + 0.28 * sin(_pulse_time * 7.5)
+		col = Color(0.95 * pulse, 0.18 * pulse, 0.22 * pulse)
+		txt = "CRÍTICA!"
+	elif eff_hp <= 0:
+		col = Color("#88222a")
+		txt = "MORTA"
+
+	lbl_health_status.text = txt
+	lbl_health_status.add_theme_color_override("font_color", col.lightened(0.18))
+	var sb := portrait_frame.get_theme_stylebox("panel") as StyleBoxFlat
+	if sb:
+		sb.border_color = col
+	for i in range(health_pip_rects.size()):
+		health_pip_rects[i].color = col if i < eff_hp else Color("#1c2432")
+
+	# Shake de impacto no retrato ao tomar mordida!
+	if _portrait_shake_timer > 0.0 and portrait_dock:
+		_portrait_shake_timer = maxf(0.0, _portrait_shake_timer - delta)
+		var sx := sin(_portrait_shake_timer * 65.0) * 6.0 * (_portrait_shake_timer / 0.42)
+		portrait_dock.offset_left = _portrait_base_left + sx
+		portrait_dock.offset_right = _portrait_base_left + 196.0 + sx
+	elif portrait_dock:
+		portrait_dock.offset_left = _portrait_base_left
+		portrait_dock.offset_right = _portrait_base_left + 196.0
 
 
 func sync_hud_state(
@@ -1141,18 +1379,26 @@ func sync_hud_state(
 	hp_val: int,
 	max_hp_val: int,
 	dead: bool,
+	weapon_id: String,
+	weapon_name: String,
+	weapon_caliber: String,
+	ammo_prefix: String,
 	mag_ammo: int,
 	mag_max: int,
 	focus_val: float,
 	aiming: bool,
 	z_hp: int,
 	z_max_hp: int,
-	z_dead: bool
+	z_dead: bool,
+	z_ragdoll: bool = false
 ) -> void:
-	var hp_or_dead_changed := (_hp != hp_val) or (_is_dead != dead) or (_mag_ammo != mag_ammo)
+	var changed := (_hp != hp_val) or (_is_dead != dead) or (_mag_ammo != mag_ammo) or (equipped_weapon_id != weapon_id)
 	_hp = hp_val
 	_max_hp = max_hp_val
 	_is_dead = dead
+	_weapon_name = weapon_name
+	_weapon_caliber = weapon_caliber
+	_weapon_ammo_prefix = ammo_prefix
 	_mag_ammo = mag_ammo
 	_mag_size = mag_max
 	_aim_focus = focus_val
@@ -1160,12 +1406,20 @@ func sync_hud_state(
 	_zombie_hp = z_hp
 	_zombie_max_hp = z_max_hp
 	_zombie_dead = z_dead
+	_zombie_ragdoll = z_ragdoll
 	_mode_label = mode_str
 	_pose_label = pose_str
-	if is_open and hp_or_dead_changed:
-		_refresh_inspector()
-		if grid_canvas:
-			grid_canvas.queue_redraw()
+
+	if equipped_weapon_id != weapon_id:
+		set_equipped_weapon_visual(weapon_id)
+	elif changed:
+		_refresh_dock_weapon_visual()
+		if is_open:
+			_refresh_inspector()
+			if grid_canvas:
+				grid_canvas.queue_redraw()
+
+	_update_portrait_widget(delta)
 
 	if _hint_timer > 0.0:
 		_hint_timer -= delta
@@ -1181,18 +1435,18 @@ func sync_hud_state(
 		lbl_mode.text = _mode_label
 	if lbl_pose_top:
 		lbl_pose_top.text = "Pose: %s" % _pose_label
-	if ecg_widget:
-		ecg_widget.hp = 0 if _is_dead else _hp
-		ecg_widget.max_hp = _max_hp
 	if lbl_ammo_big:
 		lbl_ammo_big.text = "%02d" % _mag_ammo
 		lbl_ammo_big.add_theme_color_override("font_color", Color("#f87171") if _mag_ammo == 0 else Color("#f8fafc"))
 	if lbl_ammo_reserve:
-		lbl_ammo_reserve.text = "/ %d" % get_total_reserve_ammo()
+		lbl_ammo_reserve.text = "/ %d" % get_reserve_ammo(_weapon_ammo_prefix)
 	if lbl_zombie_mini:
-		lbl_zombie_mini.text = "Zumbi: ABATIDO" if _zombie_dead else "Zumbi: HP %d/%d" % [_zombie_hp, _zombie_max_hp]
+		if _zombie_dead:
+			lbl_zombie_mini.text = "Zumbi: ABATIDO (RAGDOLL)" if _zombie_ragdoll else "Zumbi: ABATIDO"
+		else:
+			lbl_zombie_mini.text = "Zumbi: HP %d/%d" % [_zombie_hp, _zombie_max_hp]
 	if focus_bar_fill and lbl_focus_tag:
-		var w_px := int(round(clampf(_aim_focus, 0.0, 1.0) * 94.0)) if _is_aiming else 0
+		var w_px := int(round(clampf(_aim_focus, 0.0, 1.0) * 106.0)) if _is_aiming else 0
 		focus_bar_fill.custom_minimum_size = Vector2(w_px, 8)
 		if _is_aiming and _aim_focus >= 0.90:
 			focus_bar_fill.color = Color("#ef4444")
@@ -1209,33 +1463,37 @@ func sync_hud_state(
 
 
 func run_inventory_self_check() -> Dictionary:
-	"""Testa deterministicamente encaixe, rotacao 90 deg, colisao, cancelar-restaurar (ERR-009) e consumo de municao."""
 	reset_case_defaults()
-	var ammo_before := get_total_reserve_ammo()
-	var pulled := consume_reserve_ammo(6)
-	var ammo_ok := (pulled == 6) and (get_total_reserve_ammo() == ammo_before - 6)
+	var a9 := consume_reserve_ammo("ammo_9mm", 4) == 4
+	var a556 := consume_reserve_ammo("ammo_rifle", 5) == 5
+	var a12 := consume_reserve_ammo("ammo_shotgun", 2) == 2
+	var ammo_ok := a9 and a556 and a12
 
 	var knife := get_item_by_id("combat_knife")
 	var orig_x := int(knife["x"])
 	var orig_y := int(knife["y"])
 	var orig_rot := bool(knife["rotated"])
-	# Tenta mover faca para (0, 3) rotacionada 3x1 (espaco livre na ultima linha!)
-	var can_fit_bottom := can_place(knife, 0, 3, true, "combat_knife")
+	# Tenta encaixar faca rotacionada 2x1 na linha livre 4
+	var can_fit_bottom := can_place(knife, 0, 4, true, "combat_knife")
 	var blocks_overlap := not can_place(knife, 0, 0, true, "combat_knife")
-	# Testa ERR-009: pegar, girar e cancelar deve restaurar estado original intacto!
+	# ERR-009: pegar, girar e cancelar deve restaurar tudo intacto
 	pick_up_item(knife)
 	rotate_active_item()
 	cancel_held_item()
 	var cancel_restored := (int(knife["x"]) == orig_x) and (int(knife["y"]) == orig_y) and (bool(knife["rotated"]) == orig_rot) and _held_item.is_empty()
+	var portraits_ok := portrait_textures.size() == 4
+	var icons_ok := item_icon_textures.size() == 11
 
 	reset_case_defaults()
 	return {
 		"grid_size": "%dx%d" % [GRID_COLS, GRID_ROWS],
 		"item_count": items.size(),
 		"used_cells": get_used_cells(),
+		"portraits_loaded": portrait_textures.size(),
+		"icons_loaded": item_icon_textures.size(),
 		"ammo_consume_ok": ammo_ok,
 		"can_fit_rotated_ok": can_fit_bottom,
 		"blocks_overlap_ok": blocks_overlap,
 		"cancel_restore_ok": cancel_restored,
-		"all_ok": ammo_ok and can_fit_bottom and blocks_overlap and cancel_restored,
+		"all_ok": ammo_ok and can_fit_bottom and blocks_overlap and cancel_restored and portraits_ok and icons_ok,
 	}

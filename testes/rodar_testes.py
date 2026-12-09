@@ -369,12 +369,23 @@ def check_ps1_3d_preview(tr: TestRunner) -> None:
     sfx_wavs = sorted((root / "assets/sfx").glob("*.wav")) if (root / "assets/sfx").is_dir() else []
     gd_files = sorted((root / "scripts").glob("*.gd"))
     has_attache_gd = (root / "scripts/attache_hud.gd").is_file()
+    weapon_glbs = [root / f"assets/models/weapons/{w}.glb" for w in ("glock", "rifle", "shotgun")]
+    ok_weapons = all(p.is_file() and (50_000 <= p.stat().st_size <= 1_572_864) for p in weapon_glbs)
+    portraits_png = sorted((root / "assets/ui").glob("portrait_miriam_*.png")) if (root / "assets/ui").is_dir() else []
+    icons_png = sorted((root / "assets/ui/icons").glob("icon_*.png")) if (root / "assets/ui/icons").is_dir() else []
+    magenta_halo_px = 0
+    for ip in icons_png:
+        arr = np.array(Image.open(ip).convert("RGBA"), dtype=np.int32)
+        vis = arr[arr[:, :, 3] > 20]
+        if len(vis):
+            rb_min = np.minimum(vis[:, 0], vis[:, 2])
+            magenta_halo_px += int(np.sum((rb_min - vis[:, 1]) > 55))
     bad_audio = [f.name for f in gd_files if "AudioStreamGenerator" in f.read_text(encoding="utf-8")]
 
     tr.check(
-        "Preview 3D PS1 — estrutura, gl_compatibility, GLBs (protag + zumbi), HUD RE4, texturas e SFX",
-        ok_renderer and ok_glb and ok_zglb and has_attache_gd and len(tex_pngs) >= 17 and len(sfx_wavs) >= 6 and len(missing_shots) == 0 and len(bad_audio) == 0,
-        f"gl_compat={ok_renderer}, protag={glb_size // 1024}KB, zumbi={z_size // 1024}KB, attache_hud={has_attache_gd}, tex={len(tex_pngs)}, sfx={len(sfx_wavs)}, shots={len(req_shots) - len(missing_shots)}/{len(req_shots)}",
+        "Preview 3D PS1 — estrutura, gl_compatibility, GLBs (protag + zumbi + 3 armas Meshy), retratos/ícones RE4 e SFX",
+        ok_renderer and ok_glb and ok_zglb and ok_weapons and has_attache_gd and len(portraits_png) == 4 and len(icons_png) == 11 and magenta_halo_px == 0 and len(tex_pngs) >= 17 and len(sfx_wavs) >= 6 and len(missing_shots) == 0 and len(bad_audio) == 0,
+        f"gl_compat={ok_renderer}, protag={glb_size // 1024}KB, zumbi={z_size // 1024}KB, armas=3/3({ok_weapons}), retratos={len(portraits_png)}/4, icones={len(icons_png)}/11(halo={magenta_halo_px}), shots={len(req_shots) - len(missing_shots)}/{len(req_shots)}",
     )
 
     godot_bin = _find_godot_binary()
@@ -396,6 +407,8 @@ def check_ps1_3d_preview(tr: TestRunner) -> None:
         crouch_pz = float(diag.get("crouch_aim_pistol_z", 0.0))
         crouch_py = abs(float(diag.get("crouch_aim_pistol_y", 9.0)))
         anim_count = int(diag.get("anim_count", 0))
+        weapons_loaded = int(diag.get("weapons_loaded", 0))
+        weapon_switch_ok = bool(diag.get("weapon_switch_ok", False))
         crouch_drop = float(diag.get("crouch_hip_drop_m", 0.0))
         walk_fsep = float(diag.get("walk_min_foot_sep_m", 0.0))
         run_fsep = float(diag.get("run_min_foot_sep_m", 0.0))
@@ -405,12 +418,19 @@ def check_ps1_3d_preview(tr: TestRunner) -> None:
         zomboid_facing_ok = bool(diag.get("zomboid_facing_ok", False))
         bite_3x_ok = bool(diag.get("bite_3x_ok", False))
         miriam_death_ok = bool(diag.get("miriam_death_floor_ok", False))
-        zombie_death_ok = bool(diag.get("zombie_death_floor_ok", False))
+        zombie_ragdoll_ok = bool(diag.get("zombie_ragdoll_ok", False))
+        zombie_ragdoll_bodies = int(diag.get("zombie_ragdoll_bodies", 0))
         miriam_dead_y = float(diag.get("miriam_dead_head_y", 9.0))
         zombie_dead_y = float(diag.get("zombie_dead_head_y", 9.0))
         reload_ok = bool(diag.get("reload_ok", False))
         re4_case = diag.get("re4_case", {}) if isinstance(diag.get("re4_case"), dict) else {}
-        re4_ok = bool(re4_case.get("all_ok", False)) and bool(re4_case.get("heal_via_case_ok", False))
+        re4_ok = (
+            bool(re4_case.get("all_ok", False))
+            and bool(re4_case.get("heal_via_case_ok", False))
+            and int(re4_case.get("portraits_loaded", 0)) == 4
+            and int(re4_case.get("icons_loaded", 0)) == 11
+            and str(re4_case.get("grid_size", "")) == "8x5"
+        )
         zdiag = diag.get("zombie", {}) if isinstance(diag.get("zombie"), dict) else {}
         z_ok = (
             bool(zdiag.get("has_model", False))
@@ -424,6 +444,8 @@ def check_ps1_3d_preview(tr: TestRunner) -> None:
             and ("RESULTADO:PASSOU" in out)
             and bool(diag.get("bones_resolved", False))
             and anim_count >= 10
+            and weapons_loaded == 3
+            and weapon_switch_ok
             and bs_count >= 2
             and bool(diag.get("has_grip_right_bs", False))
             and bool(diag.get("has_grip_left_bs", False))
@@ -443,7 +465,8 @@ def check_ps1_3d_preview(tr: TestRunner) -> None:
             and zomboid_facing_ok
             and bite_3x_ok
             and miriam_death_ok
-            and zombie_death_ok
+            and zombie_ragdoll_ok
+            and zombie_ragdoll_bodies == 11
             and reload_ok
             and re4_ok
             and z_ok
@@ -451,7 +474,7 @@ def check_ps1_3d_preview(tr: TestRunner) -> None:
         tr.check(
             "Preview 3D PS1 — Godot 4.4.1 --headless --self-check",
             ok_run,
-            f"exit 0, anims={anim_count}, BS={bs_count}, Harries={harries_dist:.2f}m, cone=OK, mortes(M/Z)={miriam_dead_y:.2f}m/{zombie_dead_y:.2f}m, RE4({re4_case.get('grid_size','?')})=OK"
+            f"exit 0, anims={anim_count}, armas=3/3, ragdoll={zombie_ragdoll_bodies}b({zombie_dead_y:.2f}m), Miriam={miriam_dead_y:.2f}m, RE4(8x5,4p,11i)=OK"
             if ok_run
             else out.strip()[:260],
         )

@@ -38,10 +38,21 @@ var _l_forearm_idx: int = -1
 var _r_forearm_idx: int = -1
 var _l_hand_idx: int = -1
 var _r_hand_idx: int = -1
+var _l_upleg_idx: int = -1
+var _l_leg_idx: int = -1
+var _l_foot_idx: int = -1
 var _r_upleg_idx: int = -1
 var _r_leg_idx: int = -1
 var _r_foot_idx: int = -1
 var _hips_rest_pos: Vector3 = Vector3(0.0, 93.0, -1.0)
+
+# Ragdoll fisico real (11 RigidBody3D em escala 1:1m + 10 ConeTwistJoint3D -> zero explosao Mixamo 0.01!)
+var ragdoll_active: bool = false
+var ragdoll_root: Node3D
+var _ragdoll_parts: Array[Dictionary] = []
+var _ragdoll_time: float = 0.0
+var _last_hit_dir: Vector3 = Vector3(0.0, 0.0, -1.0)
+var _last_impulse: float = 1.0
 
 # Suavizador de ossos para transicao natural de Walking -> Zombie_Death sem estalo!
 var _prev_bone_quats: Array[Quaternion] = []
@@ -147,6 +158,9 @@ func _setup_skeleton_and_anim(root: Node) -> void:
 		_r_forearm_idx = _find_bone("RightForeArm")
 		_l_hand_idx = _find_bone("LeftHand")
 		_r_hand_idx = _find_bone("RightHand")
+		_l_upleg_idx = _find_bone("LeftUpLeg")
+		_l_leg_idx = _find_bone("LeftLeg")
+		_l_foot_idx = _find_bone("LeftFoot")
 		_r_upleg_idx = _find_bone("RightUpLeg")
 		_r_leg_idx = _find_bone("RightLeg")
 		_r_foot_idx = _find_bone("RightFoot")
@@ -288,7 +302,241 @@ func apply_zombie_shamble_pose(phase: float, bite_lunge_factor: float = 0.0) -> 
 	_rotate_bone_skeleton_space(_r_hand_idx, Quaternion(Vector3.RIGHT, 0.56))
 
 
+func _exit_tree() -> void:
+	_clear_ragdoll()
+
+
+func _clear_ragdoll() -> void:
+	ragdoll_active = false
+	_ragdoll_time = 0.0
+	_ragdoll_parts.clear()
+	if ragdoll_root and is_instance_valid(ragdoll_root):
+		if ragdoll_root.get_parent():
+			ragdoll_root.get_parent().remove_child(ragdoll_root)
+		ragdoll_root.free()
+	ragdoll_root = null
+
+
+func _bone_world_origin(bidx: int) -> Vector3:
+	if not skeleton or bidx < 0:
+		return global_position + Vector3(0.0, 1.0, 0.0)
+	return skeleton.to_global(skeleton.get_bone_global_pose(bidx).origin)
+
+
+func _bone_world_basis(bidx: int) -> Basis:
+	if not skeleton or bidx < 0:
+		return Basis.IDENTITY
+	var g := skeleton.global_transform * skeleton.get_bone_global_pose(bidx)
+	return g.basis.orthonormalized()
+
+
+func _basis_align_y(axis_y: Vector3, ref_z: Vector3) -> Basis:
+	var y := axis_y.normalized()
+	if y.length() < 0.01:
+		y = Vector3.UP
+	var x := y.cross(ref_z)
+	if x.length() < 0.01:
+		x = y.cross(Vector3.RIGHT if absf(y.dot(Vector3.RIGHT)) < 0.9 else Vector3.FORWARD)
+	x = x.normalized()
+	var z := x.cross(y).normalized()
+	return Basis(x, y, z).orthonormalized()
+
+
+func _activate_ragdoll(hit_dir: Vector3, impulse_power: float = 1.0) -> void:
+	_clear_ragdoll()
+	if not skeleton or not get_parent():
+		return
+
+	ragdoll_root = Node3D.new()
+	ragdoll_root.name = "ZombieRagdollRig"
+	get_parent().add_child(ragdoll_root)
+
+	var pmat := PhysicsMaterial.new()
+	pmat.friction = 0.88
+	pmat.bounce = 0.03
+
+	var h_pos := _bone_world_origin(_hips_idx)
+	var sp2_pos := _bone_world_origin(_spine2_idx)
+	var neck_pos := _bone_world_origin(_neck_idx)
+	var head_pos := _bone_world_origin(_head_idx)
+	var la_pos := _bone_world_origin(_l_arm_idx)
+	var lf_pos := _bone_world_origin(_l_forearm_idx)
+	var lh_pos := _bone_world_origin(_l_hand_idx)
+	var ra_pos := _bone_world_origin(_r_arm_idx)
+	var rf_pos := _bone_world_origin(_r_forearm_idx)
+	var rh_pos := _bone_world_origin(_r_hand_idx)
+	var lu_pos := _bone_world_origin(_l_upleg_idx)
+	var ll_pos := _bone_world_origin(_l_leg_idx)
+	var lft_pos := _bone_world_origin(_l_foot_idx)
+	var ru_pos := _bone_world_origin(_r_upleg_idx)
+	var rl_pos := _bone_world_origin(_r_leg_idx)
+	var rft_pos := _bone_world_origin(_r_foot_idx)
+
+	var specs := [
+		{"key": "hips", "parent": "", "bidx": _hips_idx, "p0": h_pos, "p1": sp2_pos, "rad": 0.13, "mass": 14.0, "swing": 0.0, "twist": 0.0},
+		{"key": "chest", "parent": "hips", "bidx": _spine2_idx, "p0": sp2_pos, "p1": neck_pos, "rad": 0.145, "mass": 16.0, "swing": 32.0, "twist": 22.0},
+		{"key": "head", "parent": "chest", "bidx": _head_idx, "p0": head_pos, "p1": head_pos + Vector3(0.0, 0.20, 0.0), "rad": 0.105, "mass": 5.0, "swing": 44.0, "twist": 34.0},
+		{"key": "l_arm", "parent": "chest", "bidx": _l_arm_idx, "p0": la_pos, "p1": lf_pos, "rad": 0.055, "mass": 3.2, "swing": 76.0, "twist": 45.0},
+		{"key": "l_forearm", "parent": "l_arm", "bidx": _l_forearm_idx, "p0": lf_pos, "p1": lh_pos, "rad": 0.048, "mass": 2.4, "swing": 66.0, "twist": 18.0},
+		{"key": "r_arm", "parent": "chest", "bidx": _r_arm_idx, "p0": ra_pos, "p1": rf_pos, "rad": 0.055, "mass": 3.2, "swing": 76.0, "twist": 45.0},
+		{"key": "r_forearm", "parent": "r_arm", "bidx": _r_forearm_idx, "p0": rf_pos, "p1": rh_pos, "rad": 0.048, "mass": 2.4, "swing": 66.0, "twist": 18.0},
+		{"key": "l_thigh", "parent": "hips", "bidx": _l_upleg_idx, "p0": lu_pos, "p1": ll_pos, "rad": 0.075, "mass": 8.0, "swing": 58.0, "twist": 24.0},
+		{"key": "l_shin", "parent": "l_thigh", "bidx": _l_leg_idx, "p0": ll_pos, "p1": lft_pos, "rad": 0.062, "mass": 5.0, "swing": 68.0, "twist": 12.0},
+		{"key": "r_thigh", "parent": "hips", "bidx": _r_upleg_idx, "p0": ru_pos, "p1": rl_pos, "rad": 0.075, "mass": 8.0, "swing": 58.0, "twist": 24.0},
+		{"key": "r_shin", "parent": "r_thigh", "bidx": _r_leg_idx, "p0": rl_pos, "p1": rft_pos, "rad": 0.062, "mass": 5.0, "swing": 68.0, "twist": 12.0},
+	]
+
+	var body_map: Dictionary = {}
+	for sp in specs:
+		var bidx: int = int(sp["bidx"])
+		if bidx < 0:
+			continue
+		var p0: Vector3 = sp["p0"]
+		var p1: Vector3 = sp["p1"]
+		var seg := p1 - p0
+		var seg_len := maxf(seg.length(), 0.16)
+		var rad: float = float(sp["rad"])
+		var mid := (p0 + p1) * 0.5
+		mid.y = maxf(mid.y, rad + 0.03)
+
+		var rb := RigidBody3D.new()
+		rb.name = "RB_" + String(sp["key"])
+		rb.mass = float(sp["mass"])
+		rb.gravity_scale = 1.25
+		rb.linear_damp = 0.85
+		rb.angular_damp = 2.6
+		rb.continuous_cd = true
+		rb.physics_material_override = pmat
+		rb.collision_layer = 8
+		rb.collision_mask = 1 # Colide apenas com o cenario estatico (chao, paredes, caixas, barris)
+
+		var cshape := CollisionShape3D.new()
+		var cap := CapsuleShape3D.new()
+		cap.radius = rad
+		cap.height = maxf(seg_len, rad * 2.0 + 0.02)
+		cshape.shape = cap
+		rb.add_child(cshape)
+		ragdoll_root.add_child(rb)
+
+		var b_basis := _basis_align_y(seg, model_root.global_basis.z)
+		rb.global_transform = Transform3D(b_basis, mid)
+
+		var bone_w_basis := _bone_world_basis(bidx)
+		var bone_rot_in_body := b_basis.inverse() * bone_w_basis
+		var bone_pos_in_body := rb.global_transform.affine_inverse() * p0
+
+		body_map[String(sp["key"])] = rb
+		_ragdoll_parts.append({
+			"key": String(sp["key"]),
+			"bidx": bidx,
+			"body": rb,
+			"bone_rot_in_body": bone_rot_in_body.orthonormalized(),
+			"bone_pos_in_body": bone_pos_in_body,
+		})
+
+	# Cria as 10 juntas ConeTwistJoint3D exatamente nas articulacoes anatomicas!
+	for sp in specs:
+		var pkey: String = String(sp["parent"])
+		var ckey: String = String(sp["key"])
+		if pkey == "" or (not body_map.has(pkey)) or (not body_map.has(ckey)):
+			continue
+		var pa: RigidBody3D = body_map[pkey]
+		var pb: RigidBody3D = body_map[ckey]
+		var j := ConeTwistJoint3D.new()
+		j.name = "J_" + pkey + "_" + ckey
+		ragdoll_root.add_child(j)
+		var jpos: Vector3 = sp["p0"]
+		var jbasis := pb.global_transform.basis.orthonormalized()
+		j.global_transform = Transform3D(jbasis, jpos)
+		j.node_a = pa.get_path()
+		j.node_b = pb.get_path()
+		j.exclude_nodes_from_collision = true
+		j.set_param(ConeTwistJoint3D.PARAM_SWING_SPAN, deg_to_rad(float(sp["swing"])))
+		j.set_param(ConeTwistJoint3D.PARAM_TWIST_SPAN, deg_to_rad(float(sp["twist"])))
+		j.set_param(ConeTwistJoint3D.PARAM_BIAS, 0.35)
+		j.set_param(ConeTwistJoint3D.PARAM_SOFTNESS, 0.82)
+		j.set_param(ConeTwistJoint3D.PARAM_RELAXATION, 1.0)
+
+	# Velocidade inicial coerente por massa (evita tensao explosiva nas juntas ConeTwist entre cabeca 5kg e tronco 16kg!)
+	var dir_xz := Vector3(hit_dir.x, 0.0, hit_dir.z)
+	if dir_xz.length() < 0.05:
+		dir_xz = -model_root.global_basis.z
+	dir_xz = dir_xz.normalized()
+	var imp := clampf(impulse_power, 0.7, 2.5)
+	var side_axis := Vector3.UP.cross(dir_xz).normalized()
+	var base_vel := dir_xz * (1.45 * imp)
+
+	for k in body_map.keys():
+		var rb: RigidBody3D = body_map[k]
+		if k == "chest":
+			rb.linear_velocity = base_vel * 1.35 + Vector3(0.0, 0.35 * imp, 0.0)
+			rb.angular_velocity = side_axis * (-2.8 * imp) + Vector3(0.0, randf_range(-1.2, 1.2), 0.0)
+		elif k == "head":
+			rb.linear_velocity = base_vel * 1.45 + Vector3(0.0, 0.40 * imp, 0.0)
+		elif k == "hips":
+			rb.linear_velocity = base_vel * 0.85 + Vector3(0.0, -0.35, 0.0)
+		elif k == "l_arm" or k == "r_arm":
+			var sgn := -1.0 if k == "l_arm" else 1.0
+			rb.linear_velocity = base_vel * 1.05 + side_axis * (sgn * 0.65 * imp)
+		elif k == "l_forearm" or k == "r_forearm":
+			var sgn2 := -1.0 if k == "l_forearm" else 1.0
+			rb.linear_velocity = base_vel * 0.95 + side_axis * (sgn2 * 0.85 * imp)
+		else:
+			# Pernas ficam um pouco para tras enquanto o tronco tomba (queda natural de costas/lado!)
+			rb.linear_velocity = base_vel * 0.35
+
+	ragdoll_active = true
+	_ragdoll_time = 0.0
+
+
+func _sync_skeleton_from_ragdoll() -> void:
+	if not ragdoll_active or not skeleton or _ragdoll_parts.is_empty():
+		return
+	var sk_w_rot := skeleton.global_transform.basis.orthonormalized()
+	var sk_w_rot_inv := sk_w_rot.inverse()
+
+	# 1. Raiz Hips: atualiza posicao mundial + rotacao local exata (mantem o corpo inteiro preso ao ragdoll)
+	var hips_part: Dictionary = _ragdoll_parts[0]
+	var hips_body: RigidBody3D = hips_part["body"]
+	if not is_instance_valid(hips_body):
+		return
+	var hips_w_pos: Vector3 = hips_body.global_transform * (hips_part["bone_pos_in_body"] as Vector3)
+	var hips_w_rot: Basis = (hips_body.global_transform.basis.orthonormalized() * (hips_part["bone_rot_in_body"] as Basis)).orthonormalized()
+	var hips_local_pos := skeleton.to_local(hips_w_pos)
+	skeleton.set_bone_pose_position(_hips_idx, hips_local_pos)
+	var hips_parent := skeleton.get_bone_parent(_hips_idx)
+	var hips_p_rot := skeleton.get_bone_global_pose(hips_parent).basis.orthonormalized() if hips_parent >= 0 else Basis.IDENTITY
+	var hips_sk_rot := (sk_w_rot_inv * hips_w_rot).orthonormalized()
+	skeleton.set_bone_pose_rotation(_hips_idx, (hips_p_rot.inverse() * hips_sk_rot).orthonormalized().get_rotation_quaternion())
+
+	# Suaviza Spine e Spine1 entre Hips e Chest (coluna natural sem dobra seca)
+	if _spine_idx >= 0:
+		skeleton.set_bone_pose_rotation(_spine_idx, skeleton.get_bone_rest(_spine_idx).basis.get_rotation_quaternion())
+	if _spine1_idx >= 0:
+		skeleton.set_bone_pose_rotation(_spine1_idx, skeleton.get_bone_rest(_spine1_idx).basis.get_rotation_quaternion())
+
+	# 2. Demais ossos filhos: atualiza APENAS rotacao local relativa ao pai -> ZERO esticamento de malha!
+	for i in range(1, _ragdoll_parts.size()):
+		var pt: Dictionary = _ragdoll_parts[i]
+		var rb: RigidBody3D = pt["body"]
+		if not is_instance_valid(rb):
+			continue
+		var bidx: int = int(pt["bidx"])
+		var desired_w_rot := (rb.global_transform.basis.orthonormalized() * (pt["bone_rot_in_body"] as Basis)).orthonormalized()
+		var desired_sk_rot := (sk_w_rot_inv * desired_w_rot).orthonormalized()
+		var p_idx := skeleton.get_bone_parent(bidx)
+		var p_sk_rot := skeleton.get_bone_global_pose(p_idx).basis.orthonormalized() if p_idx >= 0 else Basis.IDENTITY
+		var local_q := (p_sk_rot.inverse() * desired_sk_rot).orthonormalized().get_rotation_quaternion()
+		skeleton.set_bone_pose_rotation(bidx, local_q)
+
+	# Relaxa maos e ombros para nao ficarem rigidos
+	for relax_idx in [_l_shoulder_idx, _r_shoulder_idx, _l_hand_idx, _r_hand_idx, _neck_idx]:
+		if relax_idx >= 0:
+			skeleton.set_bone_pose_rotation(relax_idx, skeleton.get_bone_rest(relax_idx).basis.get_rotation_quaternion())
+
+
 func play_death_pose_for_capture(t_sec: float = 1.25) -> void:
+	_clear_ragdoll()
 	is_dead = true
 	hp = 0
 	if col_node:
@@ -299,6 +547,15 @@ func play_death_pose_for_capture(t_sec: float = 1.25) -> void:
 		anim_player.play(_death_anim_name, 0.0)
 		anim_player.seek(_death_anim_time, true)
 		_snapshot_smoother()
+
+
+func trigger_ragdoll_for_capture(hit_dir: Vector3 = Vector3(1.0, 0.0, -0.35), impulse_power: float = 1.9) -> void:
+	is_dead = true
+	hp = 0
+	_respawn_timer = 99.0
+	if col_node:
+		col_node.disabled = true
+	_activate_ragdoll(hit_dir, impulse_power)
 
 
 func trigger_bite_now() -> bool:
@@ -316,26 +573,28 @@ func trigger_bite_now() -> bool:
 	return true
 
 
-func take_hit(hit_dir: Vector3, damage: int = 1, was_crit: bool = false) -> void:
+func take_hit(hit_dir: Vector3, damage: int = 1, was_crit: bool = false, impulse_power: float = 1.0) -> void:
 	if is_dead:
 		return
 	hp = maxi(0, hp - maxi(1, damage))
 	_hit_stagger = 1.0
 	_bite_lunge_timer = 0.0
-	velocity += Vector3(hit_dir.x, 0.0, hit_dir.z).normalized() * (3.0 if was_crit else 2.2)
+	_last_hit_dir = Vector3(hit_dir.x, 0.0, hit_dir.z).normalized() if Vector3(hit_dir.x, 0.0, hit_dir.z).length() > 0.05 else Vector3(0.0, 0.0, -1.0)
+	_last_impulse = impulse_power * (1.35 if was_crit else 1.0)
+	velocity += _last_hit_dir * (3.0 if was_crit else 2.2)
 	hit_taken.emit(hp, was_crit)
 	if hp <= 0:
 		is_dead = true
 		_death_anim_time = 0.0
-		_respawn_timer = 6.5
+		_respawn_timer = 7.0
 		if col_node:
 			col_node.disabled = true
-		if anim_player and _death_anim_name != "":
-			anim_player.play(_death_anim_name, 0.0)
-			anim_player.seek(0.0, true)
+		# Ativa RAGDOLL FISICO REAL no impacto letal (com colisao no piso, caixas e barris!)
+		_activate_ragdoll(_last_hit_dir, _last_impulse)
 
 
 func reset_zombie() -> void:
+	_clear_ragdoll()
 	is_dead = false
 	hp = max_hp
 	_death_anim_time = 0.0
@@ -364,17 +623,28 @@ func step_zombie(delta: float) -> void:
 	if _bite_cooldown > 0.0:
 		_bite_cooldown = maxf(0.0, _bite_cooldown - delta)
 
-	# ANIMACAO ESQUELETICA REAL DE MORTE (Zombie_Death do Blender 5.3 — ZERO manequim rigido!):
+	# RAGDOLL FISICO REAL NA MORTE DO ZUMBI (11 corpos rigidos + 10 juntas ConeTwistJoint3D!)
 	if is_dead:
-		velocity = velocity.move_toward(Vector3.ZERO, 6.5 * delta)
-		move_and_slide()
-		if anim_player and _death_anim_name != "":
-			var dlen := maxf(anim_player.get_animation(_death_anim_name).length, 0.1)
-			_death_anim_time = minf(_death_anim_time + delta, dlen)
-			if anim_player.current_animation != _death_anim_name:
-				anim_player.play(_death_anim_name, 0.0)
-			anim_player.seek(_death_anim_time, true)
-			_smooth_pose(delta, 14.0)
+		if ragdoll_active:
+			_ragdoll_time += delta
+			_sync_skeleton_from_ragdoll()
+			# Aumenta amortecimento apos 1.1s para o cadaver assentar 100% quieto no concreto
+			if _ragdoll_time > 1.1:
+				for pt in _ragdoll_parts:
+					var rb: RigidBody3D = pt["body"]
+					if is_instance_valid(rb):
+						rb.linear_damp = 4.5
+						rb.angular_damp = 6.5
+		else:
+			velocity = velocity.move_toward(Vector3.ZERO, 6.5 * delta)
+			move_and_slide()
+			if anim_player and _death_anim_name != "":
+				var dlen := maxf(anim_player.get_animation(_death_anim_name).length, 0.1)
+				_death_anim_time = minf(_death_anim_time + delta, dlen)
+				if anim_player.current_animation != _death_anim_name:
+					anim_player.play(_death_anim_name, 0.0)
+				anim_player.seek(_death_anim_time, true)
+				_smooth_pose(delta, 14.0)
 		_respawn_timer -= delta
 		if _respawn_timer <= 0.0:
 			reset_zombie()
@@ -454,6 +724,8 @@ func get_diagnostics() -> Dictionary:
 		"walk_anim": _walk_anim_name,
 		"death_anim": _death_anim_name,
 		"has_death_anim": _death_anim_name != "",
+		"ragdoll_active": ragdoll_active,
+		"ragdoll_body_count": _ragdoll_parts.size(),
 		"head_y": snappedf(head_y, 0.02),
 		"lhand_fwd_z": snappedf(lhand_z, 0.01),
 		"rhand_fwd_z": snappedf(rhand_z, 0.01),

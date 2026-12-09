@@ -1,0 +1,62 @@
+[
+  {
+    "name": "glock",
+    "verts": 2029,
+    "length_m": 0.22,
+    "height_m": 0.1582,
+    "width_m": 0.0357,
+    "godot_z_range": [
+      -0.066,
+      0.154
+    ],
+    "godot_y_range": [
+      -0.0681,
+      0.0901
+    ],
+    "muzzle_godot": [
+      0.0,
+      0.0664,
+      0.154
+    ]
+  },
+  {
+    "name": "rifle",
+    "verts": 2960,
+    "length_m": 0.78,
+    "height_m": 0.2879,
+    "width_m": 0.076,
+    "godot_z_range": [
+      -0.2652,
+      0.5148
+    ],
+    "godot_y_range": [
+      -0.1128,
+      0.1752
+    ],
+    "muzzle_godot": [
+      0.0,
+      0.103,
+      0.5148
+    ]
+  },
+  {
+    "name": "shotgun",
+    "verts": 2110,
+    "length_m": 0.86,
+    "height_m": 0.2502,
+    "width_m": 0.0784,
+    "godot_z_range": [
+      -0.2838,
+      0.5762
+    ],
+    "godot_y_range": [
+      -0.1165,
+      0.1337
+    ],
+    "muzzle_godot": [
+      0.0,
+      0.0969,
+      0.5762
+    ]
+  }
+]
