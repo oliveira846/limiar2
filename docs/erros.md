@@ -385,6 +385,18 @@ Todo novo erro adicionado a este arquivo deve seguir exatamente os campos abaixo
 
 ---
 
+### `ERR-034` — Efeito "garfo" e dedos invadindo a telha, pulso quebrado `90°` na lanterna e revisão condescendente em miniaturas (`PG-PS1-14`)
+- **Data:** `2026-12-09`
+- **Categoria:** `3D/Hands/Animation/QA`
+- **Sintoma:** Recortes 1:1 reais do criador mostraram (1) 4 dedos separados fininhos ("garfo") atravessando a telha de madeira da escopeta com a pulseira colada no metal do receptor; (2) na lanterna em pé, o pulso esquerdo dobrava `90°` reto para o chão; e (3) na 1ª rodada do `PG-PS1-14` (`7.8/10`, reprovado), uma dobra de `132°` no bloco unido ainda fazia a ponta invadir a lateral da telha/trilho do M4.
+- **Causa Raiz:** (1) Em rig de 1 osso por mão sem ossos individuais nos dedos, 4 tubos separados finos não se adaptam a múltiplos objetos e viram "garfo"; (2) alinhar `fl_basis.z` (perpendicular aos dedos) para frente enquanto o antebraço aponta horizontal força `90°` de quebra no pulso; (3) medir apenas distância do centro da palma não detecta penetração da ponta dos dedos na largura real da telha (`~5 cm`).
+- **Solução:**
+  1. Em `tools/rebuild_hands_blender.py`: substituir os dedos separados por **mãos estilizadas PS1/Signalis (`build_ps1_finger_block()` — bloco unido de 4 dedos na mão esquerda, indicador + bloco unido de 3 dedos na mão direita)** e adicionar o 3º Shape Key dedicado **`GripForend`** em berço em U aberto de `84°` (`22°/38°/24°`), conectado ao `player_ps1.gd` (`_bs_grip_forend`) para armas longas.
+  2. Em `tools/apply_mixamo_mocap_blender.py`: implementar `follow_forearm=True` em `align_left_hand_flashlight_side_grip()` com braço relaxado ao lado do quadril/coxa (reduzindo dobra do pulso na lanterna para **`13.8°–21.4°`**, travado em build `<= 34°`), avançar a mão na telha para `gun_forend_local = (-0.006, 0.040, 0.342)` longe do receptor, sincronizar `SHOTGUN_MODEL_OFFSET`/`RIFLE_MODEL_OFFSET` com `player_ps1.gd` e adicionar a checagem geométrica real **`[FOREND FIT]`** exigindo `0` vértices da mão dentro da seção da telha da Escopeta e do guarda-mão do Rifle (`shotgun=0, rifle=0`).
+- **Prevenção:** Exigir sempre recortes **1:1 crus** das regiões críticas (mãos, armas, pulsos) nas revisões independentes + manter as travas em build `wristBend <= 34°` e `[FOREND FIT] shotgun=0, rifle=0`.
+
+---
+
 ## Registro de Rodadas de Build, Testes e CI
 
 > Preencher abaixo a cada rodada de implementação em `preview/` ou `src/`, mesmo quando houver apenas warnings relevantes.
@@ -418,5 +430,6 @@ Todo novo erro adicionado a este arquivo deve seguir exatamente os campos abaixo
 | `PS1-R11 — 2026-12-09` | **Correção Definitiva dos Braços da Miriam no Mocap Mixamo (Solver Ortonormal `-pole`, Hemisfério de Quaternions, 33 Anims NLA Autocontidas, Zero Double-Blending & Auditoria Multiframe)** | **`PG-PS1-11` APROVADO (`9.7 / 10`)**; `20/20` em `testes/rodar_testes.py` + stress 420f 60 FPS (0 flips, `maxTrans<=18.3°`) | `ERR-031` resolvido (`anims=33`, `protag=1725 KB`, `armIntegrity=OK(flips=0, max=28.7°)`, zero rifle fantasma agachada, `Crouch_Turn_Right` 155.5°→3.9°, 12 estados ao vivo + 8 renders OpenGL3). |
 | `PS1-R12 — 2026-12-09` | **Pegada no Cano (Rifle/Escopeta) + Postura Feminina + Lanterna Lateral + Zero Clipping Agachada + `Zombie_Eat` no Torso Caído + Mecânica de Barulho 3D & Furtividade** | **`PG-PS1-12` APROVADO (`9.6 / 10`)**; `20/20` em `testes/rodar_testes.py` (`armIntegrity=OK(flips=0,max=28.7°)`, `barrelGrip=0.34m`, `crouchClear=OK`, `noiseStealth=OK`, `zombieEat=OK`) | `ERR-032` resolvido (IK analítico sem singularidade em `90°`, `R_FL_IN_LH` lateral, `+12.5 cm` folga na coxa, `Zombie_Eat` + `death_banner` no topo, `CHASE` estável em cooldown, `.blend` editável + 8 painéis close-up + 8 renders OpenGL3). |
 | `PS1-R13 — 2026-12-09` | **Encaixe Geométrico Exato da Escopeta & Rifle (`T_pistol_w` + `LH_GRIP_CENTER_IN_LH`, Zero Vão na Telha, Zero Clipping no Ombro, Pistol Grip & `Weapon_Refs` no `.blend`)** | **`PG-PS1-13` APROVADO (`9.7 / 10`)**; `20/20` em `testes/rodar_testes.py` (`anims=33`, `protag=1725KB`, `barrelGrip=0.38m`, `forend_palm_err<=0.025m`, `palmZ=+0.96`) | `ERR-033` resolvido (palma esquerda colada na telha/guarda-mão nas 14 anims de arma longa incl. *low-ready*, coronha encostada sem rasgar a manga, `Shotgun_Ref`/`Rifle_Ref` no `miriam_editable.blend` + 8 close-ups + 8 renders OpenGL3). |
+| `PS1-R14 — 2026-12-09` | **Mãos Estilizadas PS1/Signalis em Bloco Unido (`GripForend` U `84°`) + Pulso Reto na Lanterna (`13°–21°`) + Trava Geométrica `0` Vértices Penetrando Telha/Trilho** | R1 `7.8` (reprovado em recorte 1:1) → **R2 `PG-PS1-14` APROVADO (`9.6 / 10`)**; `20/20` em `testes/rodar_testes.py` (`protag=1707KB`, `[FOREND FIT] shotgun=0, rifle=0`, `wristBend<=21.4°`) | `ERR-034` resolvido (zero efeito garfo, zero dedo penetrando madeira/trilho, zero pulso quebrado na lanterna, 6 recortes 1:1 validados + 8 renders OpenGL3). |
 
-*(Adicione novos blocos `ERR-034`... acima desta tabela sempre que surgir um defeito real durante o desenvolvimento ou CI.)*
+*(Adicione novos blocos `ERR-035`... acima desta tabela sempre que surgir um defeito real durante o desenvolvimento ou CI.)*

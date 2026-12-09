@@ -89,8 +89,8 @@ const WEAPONS: Dictionary = {
 		"shot_bloom": 0.48,
 		"ragdoll_impulse": 1.48,
 		"cam_shake": 0.10,
-		"muzzle_local": Vector3(0.0, 0.117, 0.546),
-		"model_offset": Vector3(0.0, 0.008, 0.006),
+		"muzzle_local": Vector3(0.0, 0.099, 0.550),
+		"model_offset": Vector3(0.0, -0.010, 0.010),
 		"flash_scale": 1.25,
 		"pitch_min": 0.78,
 		"pitch_max": 0.88,
@@ -116,8 +116,8 @@ const WEAPONS: Dictionary = {
 		"shot_bloom": 0.90,
 		"ragdoll_impulse": 2.65,
 		"cam_shake": 0.18,
-		"muzzle_local": Vector3(0.0, 0.079, 0.650),
-		"model_offset": Vector3(0.0, -0.022, 0.044),
+		"muzzle_local": Vector3(0.0, 0.095, 0.650),
+		"model_offset": Vector3(0.0, -0.006, 0.044),
 		"flash_scale": 1.55,
 		"pitch_min": 0.55,
 		"pitch_max": 0.65,
@@ -195,11 +195,13 @@ var _sfx_reload: AudioStreamPlayer
 var _sfx_bite: AudioStreamPlayer
 var _sfx_hurt: AudioStreamPlayer
 
-# BlendShapes reconstruidos no Blender 5.3 (Basis -> GripRight pistola / GripLeft lanterna)
+# BlendShapes estilizados PS1 reconstruidos no Blender 5.3 (Basis -> GripRight / GripLeft lanterna / GripForend arma longa)
 var _bs_grip_right: int = -1
 var _bs_grip_left: int = -1
+var _bs_grip_forend: int = -1
 var _grip_r_val: float = 0.0
 var _grip_l_val: float = 1.0
+var _grip_f_val: float = 0.0
 
 # 33 animacoes nativas gravadas no Blender 5.3 (27 mocap Mixamo autocontidas + 3 combate alinhados + 3 agarrao/mordida)
 var _idle_anim_name: String = ""
@@ -369,10 +371,13 @@ func _setup_animations_and_skeleton(root: Node) -> void:
 	if char_mesh:
 		_bs_grip_right = char_mesh.find_blend_shape_by_name("GripRight")
 		_bs_grip_left = char_mesh.find_blend_shape_by_name("GripLeft")
+		_bs_grip_forend = char_mesh.find_blend_shape_by_name("GripForend")
 		if _bs_grip_right >= 0:
 			char_mesh.set_blend_shape_value(_bs_grip_right, 0.0)
 		if _bs_grip_left >= 0:
 			char_mesh.set_blend_shape_value(_bs_grip_left, 1.0)
+		if _bs_grip_forend >= 0:
+			char_mesh.set_blend_shape_value(_bs_grip_forend, 0.0)
 
 	if skeleton:
 		_hips_idx = _find_mixamo_bone("Hips")
@@ -1658,15 +1663,22 @@ func _step_fx(delta: float) -> void:
 func _update_blend_shapes(delta: float) -> void:
 	if not char_mesh:
 		return
+	var using_lg := is_using_long_gun() and (not is_dead) and (not is_grabbed)
 	var t_r := 1.0 if ((is_aiming or is_using_long_gun() or _reload_timer > 0.0) and not is_dead and not is_grabbed) else 0.0
-	var t_l := 1.0 if ((is_using_long_gun() or flashlight_on) and not is_dead and not is_grabbed) else 0.18
+	var t_l := 1.0 if (flashlight_on and (not is_using_long_gun()) and not is_dead and not is_grabbed) else 0.0
+	var t_f := 1.0 if using_lg else 0.0
+	if _bs_grip_forend < 0 and using_lg:
+		t_l = 0.55
 	var rate := clampf(11.0 * delta, 0.0, 1.0)
 	_grip_r_val = lerpf(_grip_r_val, t_r, rate)
 	_grip_l_val = lerpf(_grip_l_val, t_l, rate)
+	_grip_f_val = lerpf(_grip_f_val, t_f, rate)
 	if _bs_grip_right >= 0:
 		char_mesh.set_blend_shape_value(_bs_grip_right, _grip_r_val)
 	if _bs_grip_left >= 0:
 		char_mesh.set_blend_shape_value(_bs_grip_left, _grip_l_val)
+	if _bs_grip_forend >= 0:
+		char_mesh.set_blend_shape_value(_bs_grip_forend, _grip_f_val)
 
 
 func _play_native_anim(anim_name: String, _blend_sec: float = 0.0, reset_pos: bool = false) -> void:

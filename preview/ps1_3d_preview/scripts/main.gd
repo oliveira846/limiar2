@@ -904,9 +904,9 @@ func _run_headless_self_check() -> void:
 			var p_pos_local := Vector3(-0.02369, 0.08425, 0.01494)
 			var p_basis_unit := player.pistol_node.basis.orthonormalized()
 			for fspec in [
-				[player._longgun_aim_anim_name, Vector3(0.012, 0.068, 0.310)],
-				[player._crouch_longgun_aim_anim_name, Vector3(0.012, 0.068, 0.310)],
-				[player._longgun_idle_anim_name, Vector3(0.012, 0.066, 0.275)],
+				[player._longgun_aim_anim_name, Vector3(-0.006, 0.040, 0.342)],
+				[player._crouch_longgun_aim_anim_name, Vector3(-0.006, 0.040, 0.342)],
+				[player._longgun_idle_anim_name, Vector3(-0.005, 0.042, 0.292)],
 			]:
 				player.play_pose_for_capture(String(fspec[0]), 0.0, false, 0.0)
 				var rh_t := sk.global_transform * sk.get_bone_global_pose(r_hand)

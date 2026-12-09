@@ -106,16 +106,93 @@ def build_smooth_finger(
     return rings, tip
 
 
+def build_ps1_finger_block(
+    base_pt: Vector,
+    side_sign: float,
+    z_half_width: float,
+    seg_lengths,
+    seg_thicknesses,
+    angles_deg,
+    z_taper_tip: float = 0.86,
+    embed_depth: float = 0.010,
+):
+    """Bloco anatomico continuo PS1/Signalis de dedos unidos (ZERO efeito garfo/palitos separados!).
+    Secao transversal arredondada de 12 vertices (largura em Z, espessura em Y) com ponta em arco suave.
+    """
+    cur_dir = Vector((side_sign, 0.0, 0.0))
+    cur_up = Vector((0.0, 1.0, 0.0))
+    bend_axis = Vector((0.0, 0.0, -side_sign))
+
+    root_pt = base_pt - cur_dir * embed_depth
+    pts = [root_pt, base_pt.copy()]
+    dirs = [cur_dir.copy(), cur_dir.copy()]
+    ups = [cur_up.copy(), cur_up.copy()]
+    thicks = [seg_thicknesses[0] * 1.08, seg_thicknesses[0]]
+    widths = [z_half_width * 0.96, z_half_width]
+
+    cur = base_pt.copy()
+    total_len = sum(seg_lengths)
+    acc = 0.0
+    for i, (slen, ang_d) in enumerate(zip(seg_lengths, angles_deg)):
+        rot = Matrix.Rotation(math.radians(ang_d), 3, bend_axis)
+        cur_dir = (rot @ cur_dir).normalized()
+        cur_up = (rot @ cur_up).normalized()
+        mid = cur + cur_dir * (slen * 0.5)
+        cur = cur + cur_dir * slen
+        t_prev, t_next = seg_thicknesses[i], seg_thicknesses[i + 1]
+        acc_mid = (acc + slen * 0.5) / total_len
+        acc += slen
+        acc_end = acc / total_len
+        w_mid = z_half_width * (1.0 - (1.0 - z_taper_tip) * acc_mid)
+        w_end = z_half_width * (1.0 - (1.0 - z_taper_tip) * acc_end)
+        pts.append(mid); dirs.append(cur_dir.copy()); ups.append(cur_up.copy()); thicks.append(0.5 * (t_prev + t_next)); widths.append(w_mid)
+        pts.append(cur.copy()); dirs.append(cur_dir.copy()); ups.append(cur_up.copy()); thicks.append(t_next); widths.append(w_end)
+
+    n_sides = 12
+    rings = []
+    for i in range(len(pts)):
+        if i == 0:
+            f, u = dirs[0], ups[0]
+        elif i == len(pts) - 1:
+            f, u = dirs[-1], ups[-1]
+        else:
+            f = (dirs[i] + dirs[i + 1]).normalized()
+            u = (ups[i] + ups[i + 1]).normalized()
+        u = (u - f * u.dot(f)).normalized()
+        r = f.cross(u).normalized()
+        ry = thicks[i]
+        rz = widths[i]
+        ring = []
+        for k in range(n_sides):
+            ang = 2.0 * math.pi * k / n_sides
+            ca = math.cos(ang)
+            sa = math.sin(ang)
+            # Superelipse suave (n=2.6): forma retangular arredondada igual 4 dedos unidos num bloco PS1!
+            sc = math.copysign(abs(ca) ** 0.78, ca)
+            ss = math.copysign(abs(sa) ** 0.78, sa)
+            # Leve arco de comprimento natural nas pontas (medio ligeiramente mais longo que o mindinho)
+            arc_fwd = 0.0
+            if i >= len(pts) - 2:
+                # r aponta na direcao Z (+Z = lado indicador/medio, -Z = lado mindinho)
+                z_norm = ca
+                arc_fwd = 0.005 * math.cos((z_norm - 0.15) * 1.4)
+            ring.append(pts[i] + u * (ss * ry) + r * (sc * rz) + f * arc_fwd)
+        rings.append(ring)
+
+    tip = pts[-1] + dirs[-1] * (seg_thicknesses[-1] * 0.68)
+    return rings, tip
+
+
 def build_smooth_thumb(base_pt: Vector, side_sign: float, pose_name: str, n_sides: int = 8):
-    """Polegar suave com base tenar embutida na palma (zero polegar levantado / joinha)."""
+    """Polegar suave PS1 com base tenar embutida na palma (zero polegar levantado / joinha)."""
     if pose_name == "basis":
         pts = [
             base_pt + Vector((side_sign * (-0.015),  0.004, -0.009)),
             base_pt.copy(),
-            base_pt + Vector((side_sign * 0.018, -0.005, 0.014)),
-            base_pt + Vector((side_sign * 0.036, -0.012, 0.025)),
-            base_pt + Vector((side_sign * 0.052, -0.020, 0.031)),
-            base_pt + Vector((side_sign * 0.065, -0.028, 0.034)),
+            base_pt + Vector((side_sign * 0.017, -0.004, 0.012)),
+            base_pt + Vector((side_sign * 0.034, -0.010, 0.021)),
+            base_pt + Vector((side_sign * 0.048, -0.017, 0.026)),
+            base_pt + Vector((side_sign * 0.060, -0.023, 0.028)),
         ]
     elif pose_name == "grip_pistol":
         pts = [
@@ -124,16 +201,26 @@ def build_smooth_thumb(base_pt: Vector, side_sign: float, pose_name: str, n_side
             base_pt + Vector((side_sign * 0.016, -0.007, 0.010)),
             base_pt + Vector((side_sign * 0.035, -0.016, 0.013)),
             base_pt + Vector((side_sign * 0.052, -0.022, 0.010)),
-            base_pt + Vector((side_sign * 0.065, -0.025, 0.004)),
+            base_pt + Vector((side_sign * 0.064, -0.025, 0.004)),
+        ]
+    elif pose_name == "grip_forend":
+        # Polegar recolhido apoiando pela lateral esquerda da telha/guarda-mao (sem ganchinho solto embaixo!)
+        pts = [
+            base_pt + Vector((side_sign * (-0.015),  0.004, -0.009)),
+            base_pt.copy(),
+            base_pt + Vector((side_sign * 0.014, -0.005, 0.012)),
+            base_pt + Vector((side_sign * 0.028, -0.010, 0.016)),
+            base_pt + Vector((side_sign * 0.039, -0.014, 0.014)),
+            base_pt + Vector((side_sign * 0.047, -0.016, 0.008)),
         ]
     else:  # grip_flashlight
         pts = [
             base_pt + Vector((side_sign * (-0.015),  0.004, -0.009)),
             base_pt.copy(),
             base_pt + Vector((side_sign * 0.015, -0.009, 0.007)),
-            base_pt + Vector((side_sign * 0.032, -0.020, 0.004)),
-            base_pt + Vector((side_sign * 0.045, -0.030, -0.006)),
-            base_pt + Vector((side_sign * 0.052, -0.037, -0.018)),
+            base_pt + Vector((side_sign * 0.031, -0.019, 0.003)),
+            base_pt + Vector((side_sign * 0.043, -0.028, -0.006)),
+            base_pt + Vector((side_sign * 0.050, -0.034, -0.016)),
         ]
     rads = [0.0135, 0.0115, 0.0102, 0.0092, 0.0078, 0.0058]
 
@@ -172,6 +259,7 @@ def add_hand_mesh_to_bmesh(bm, uv_layer, skin_uv, side_sign: float, pose_name: s
     n_sides = 8
 
     def add_quad_tube(rings, tip_pt):
+        ns = len(rings[0])
         ring_vs = []
         for ring in rings:
             rvs = []
@@ -183,16 +271,16 @@ def add_hand_mesh_to_bmesh(bm, uv_layer, skin_uv, side_sign: float, pose_name: s
         base_c = sum((v.co for v in ring_vs[0]), Vector()) / len(ring_vs[0])
         v_bc = bm.verts.new(base_c)
         verts_created.append(v_bc)
-        for k in range(n_sides):
-            kn = (k + 1) % n_sides
+        for k in range(ns):
+            kn = (k + 1) % ns
             f = bm.faces.new((v_bc, ring_vs[0][kn], ring_vs[0][k]))
             f.smooth = True
             for lp in f.loops:
                 lp[uv_layer].uv = skin_uv
         for r_i in range(len(ring_vs) - 1):
             r0, r1 = ring_vs[r_i], ring_vs[r_i + 1]
-            for k in range(n_sides):
-                kn = (k + 1) % n_sides
+            for k in range(ns):
+                kn = (k + 1) % ns
                 f = bm.faces.new((r0[k], r0[kn], r1[kn], r1[k]))
                 f.smooth = True
                 for lp in f.loops:
@@ -200,8 +288,8 @@ def add_hand_mesh_to_bmesh(bm, uv_layer, skin_uv, side_sign: float, pose_name: s
         v_tip = bm.verts.new(tip_pt)
         verts_created.append(v_tip)
         last_r = ring_vs[-1]
-        for k in range(n_sides):
-            kn = (k + 1) % n_sides
+        for k in range(ns):
+            kn = (k + 1) % ns
             f = bm.faces.new((last_r[k], last_r[kn], v_tip))
             f.smooth = True
             for lp in f.loops:
@@ -252,40 +340,43 @@ def add_hand_mesh_to_bmesh(bm, uv_layer, skin_uv, side_sign: float, pose_name: s
             for lp in f.loops:
                 lp[uv_layer].uv = skin_uv
 
-    finger_specs = [
-        ("index",  0.687, 1.329, -0.025, (0.033, 0.023, 0.017), (0.0088, 0.0079, 0.0069, 0.0049),  2.5),
-        ("middle", 0.691, 1.330, -0.044, (0.037, 0.025, 0.018), (0.0090, 0.0081, 0.0071, 0.0050),  0.0),
-        ("ring",   0.688, 1.329, -0.062, (0.034, 0.023, 0.017), (0.0085, 0.0076, 0.0067, 0.0047), -2.0),
-        ("pinky",  0.682, 1.327, -0.078, (0.028, 0.019, 0.015), (0.0076, 0.0068, 0.0058, 0.0042), -4.5),
-    ]
-
-    if pose_name == "basis":
-        f_angles = {
-            "index":  (14.0, 18.0, 12.0),
-            "middle": (18.0, 22.0, 14.0),
-            "ring":   (22.0, 26.0, 16.0),
-            "pinky":  (26.0, 30.0, 18.0),
-        }
-    elif pose_name == "grip_pistol":
-        f_angles = {
-            "index":  (18.0, 32.0, 18.0),
-            "middle": (72.0, 82.0, 42.0),
-            "ring":   (76.0, 84.0, 44.0),
-            "pinky":  (80.0, 86.0, 44.0),
-        }
-    else:
-        f_angles = {
-            "index":  (68.0, 78.0, 38.0),
-            "middle": (72.0, 82.0, 40.0),
-            "ring":   (76.0, 84.0, 42.0),
-            "pinky":  (80.0, 86.0, 42.0),
-        }
-
-    for fname, ax_b, y_b, z_b, lens, rads, sp in finger_specs:
-        rings, tip = build_smooth_finger(
-            Vector((side_sign * ax_b, y_b, z_b)), side_sign, lens, rads, f_angles[fname], sp, n_sides=n_sides
+    # MAO ESTILIZADA PS1 / SIGNALIS (ZERO EFEITO GARFO / PALITOS SEPARADOS!):
+    # - Mao DIREITA (-1): indicador articulado (para o gatilho!) + bloco unido solido dos 3 dedos (medio..mindinho) + polegar!
+    # - Mao ESQUERDA (+1): bloco unico unido solido dos 4 dedos (perfeito para lanterna e apoio em berco na telha!) + polegar!
+    if side_sign < 0.0:
+        if pose_name == "basis":
+            idx_ang = (14.0, 18.0, 12.0)
+            blk_ang = (20.0, 24.0, 14.0)
+        else:  # grip_pistol
+            idx_ang = (16.0, 26.0, 14.0)
+            blk_ang = (72.0, 82.0, 42.0)
+        idx_rings, idx_tip = build_smooth_finger(
+            Vector((side_sign * 0.687, 1.329, -0.024)),
+            side_sign, (0.032, 0.022, 0.016), (0.0088, 0.0078, 0.0068, 0.0050),
+            idx_ang, 1.5, n_sides=n_sides
         )
-        add_quad_tube(rings, tip)
+        add_quad_tube(idx_rings, idx_tip)
+        blk_rings, blk_tip = build_ps1_finger_block(
+            Vector((side_sign * 0.688, 1.329, -0.060)),
+            side_sign, 0.0265, (0.034, 0.023, 0.016), (0.0095, 0.0085, 0.0074, 0.0054),
+            blk_ang, z_taper_tip=0.88
+        )
+        add_quad_tube(blk_rings, blk_tip)
+    else:
+        if pose_name == "basis":
+            blk_ang = (18.0, 22.0, 14.0)
+        elif pose_name == "grip_forend":
+            # Berco aberto em U anatomico PS1 (22+38+24=84 deg): passa plano sob a madeira e sobe POR FORA da lateral (0 penetracao!)
+            blk_ang = (22.0, 38.0, 24.0)
+        else:  # grip_flashlight
+            # Punho fechado compacto PS1 ao redor da lanterna!
+            blk_ang = (70.0, 80.0, 38.0)
+        blk_rings, blk_tip = build_ps1_finger_block(
+            Vector((side_sign * 0.688, 1.329, -0.052)),
+            side_sign, 0.0345, (0.034, 0.023, 0.016), (0.0096, 0.0086, 0.0074, 0.0055),
+            blk_ang, z_taper_tip=0.86
+        )
+        add_quad_tube(blk_rings, blk_tip)
 
     t_rings, t_tip = build_smooth_thumb(Vector((side_sign * 0.638, 1.322, -0.020)), side_sign, pose_name, n_sides=n_sides)
     add_quad_tube(t_rings, t_tip)
@@ -1203,23 +1294,29 @@ def main():
     sk_basis = mesh_obj.shape_key_add(name="Basis", from_mix=False)
     sk_r = mesh_obj.shape_key_add(name="GripRight", from_mix=False)
     sk_l = mesh_obj.shape_key_add(name="GripLeft", from_mix=False)
+    sk_f = mesh_obj.shape_key_add(name="GripForend", from_mix=False)
     sk_r.value = 0.0
     sk_l.value = 0.0
+    sk_f.value = 0.0
 
     r_grip_gltf = build_pose_coords_only(-1.0, "grip_pistol")
     l_grip_gltf = build_pose_coords_only(+1.0, "grip_flashlight")
-    assert len(r_grip_gltf) == len(r_indices) and len(l_grip_gltf) == len(l_indices)
+    l_forend_gltf = build_pose_coords_only(+1.0, "grip_forend")
+    assert len(r_grip_gltf) == len(r_indices) and len(l_grip_gltf) == len(l_indices) and len(l_forend_gltf) == len(l_indices)
 
     for v_idx, gco in zip(r_indices, r_grip_gltf):
         sk_r.data[v_idx].co = mw_inv @ gltf_to_bl(gco)
     for v_idx, gco in zip(l_indices, l_grip_gltf):
         sk_l.data[v_idx].co = mw_inv @ gltf_to_bl(gco)
+    for v_idx, gco in zip(l_indices, l_forend_gltf):
+        sk_f.data[v_idx].co = mw_inv @ gltf_to_bl(gco)
 
     max_dr = max(((mw @ sk_r.data[idx].co) - (mw @ sk_basis.data[idx].co)).length for idx in r_indices)
     max_dl = max(((mw @ sk_l.data[idx].co) - (mw @ sk_basis.data[idx].co)).length for idx in l_indices)
-    print(f"  ShapeKey sanity: max_delta_GripRight={max_dr:.4f}m, max_delta_GripLeft={max_dl:.4f}m")
-    if max_dr > 0.14 or max_dl > 0.14:
-        raise RuntimeError(f"Delta de ShapeKey invalido: R={max_dr:.3f}m, L={max_dl:.3f}m")
+    max_df = max(((mw @ sk_f.data[idx].co) - (mw @ sk_basis.data[idx].co)).length for idx in l_indices)
+    print(f"  ShapeKey sanity: max_delta_GripRight={max_dr:.4f}m, GripLeft={max_dl:.4f}m, GripForend={max_df:.4f}m")
+    if max_dr > 0.14 or max_dl > 0.14 or max_df > 0.14:
+        raise RuntimeError(f"Delta de ShapeKey invalido: R={max_dr:.3f}m, L={max_dl:.3f}m, F={max_df:.3f}m")
 
     bake_protagonist_animations(arm_obj, mesh_obj)
 
