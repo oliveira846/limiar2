@@ -4,6 +4,9 @@ class_name WarehouseBuilder3D
 # Constroi o Deposito Industrial Abandonado em 3D Low-Poly PS1 com texturas Nearest + colisao real.
 var led_light: OmniLight3D
 var lamp_light: OmniLight3D
+var chest_light: OmniLight3D
+var supply_chest_node: Node3D
+var supply_chest_pos: Vector3 = Vector3(-2.15, 0.0, 0.95)
 var _time: float = 0.0
 
 
@@ -20,6 +23,12 @@ func _process(delta: float) -> void:
 	if lamp_light:
 		var flicker: float = 0.90 + 0.10 * sin(_time * 11.3) * cos(_time * 27.0)
 		lamp_light.light_energy = 1.9 * flicker
+	if chest_light:
+		chest_light.light_energy = 0.58 + 0.14 * sin(_time * 3.4)
+
+
+func get_supply_chest_pos() -> Vector3:
+	return supply_chest_pos
 
 
 func _make_ps1_mat(tex_path: String, normal_path: String = "", uv_scale: Vector3 = Vector3.ONE, roughness: float = 0.90, metallic: float = 0.0) -> StandardMaterial3D:
@@ -358,6 +367,51 @@ func _build_props() -> void:
 	bulb_mat.emission = Color(1.0, 0.78, 0.38)
 	bulb_mat.emission_energy_multiplier = 3.2
 	_add_box(bench, "LampBulb", Vector3(0.16, 0.08, 0.14), Vector3(0.28, 1.28, -0.14), bulb_mat, 0.0, false, false)
+
+	# BAU DE SUPRIMENTOS 3D (Item Box estilo Survival Horror / RPG perto do spawn da Miriam — interacao [E]!)
+	_build_supply_chest(props, supply_chest_pos, 32.0, metal_mat)
+
+
+func _build_supply_chest(parent: Node3D, pos: Vector3, rot_y_deg: float, metal_mat: Material) -> void:
+	supply_chest_node = Node3D.new()
+	supply_chest_node.name = "SupplyChest3D"
+	supply_chest_node.position = pos
+	supply_chest_node.rotation_degrees.y = rot_y_deg
+	parent.add_child(supply_chest_node)
+
+	var body_mat := StandardMaterial3D.new()
+	body_mat.albedo_color = Color(0.14, 0.17, 0.21)
+	body_mat.roughness = 0.72
+	body_mat.metallic = 0.42
+	body_mat.diffuse_mode = BaseMaterial3D.DIFFUSE_LAMBERT
+
+	var brass_mat := StandardMaterial3D.new()
+	brass_mat.albedo_color = Color(0.82, 0.65, 0.30)
+	brass_mat.roughness = 0.42
+	brass_mat.metallic = 0.72
+	brass_mat.emission_enabled = true
+	brass_mat.emission = Color(0.75, 0.52, 0.16)
+	brass_mat.emission_energy_multiplier = 0.55
+
+	# Caixa principal metalica com colisao real
+	_add_box(supply_chest_node, "ChestBody", Vector3(0.96, 0.46, 0.54), Vector3(0.0, 0.23, 0.0), body_mat, 0.0, true, true)
+	# Tampa chanfrada superior
+	_add_box(supply_chest_node, "ChestLid", Vector3(1.00, 0.11, 0.58), Vector3(0.0, 0.515, 0.0), metal_mat, 0.0, false, true)
+	# Travas e faixas de reforco metalicas + fecho frontal de latao ambar
+	for sx in [-0.36, 0.36]:
+		_add_box(supply_chest_node, "ChestStrap", Vector3(0.07, 0.58, 0.60), Vector3(sx, 0.29, 0.0), metal_mat, 0.0, false, false)
+	_add_box(supply_chest_node, "ChestClasp", Vector3(0.16, 0.12, 0.05), Vector3(0.0, 0.44, 0.29), brass_mat, 0.0, false, false)
+	_add_box(supply_chest_node, "ChestRim", Vector3(0.98, 0.03, 0.57), Vector3(0.0, 0.46, 0.0), brass_mat, 0.0, false, false)
+
+	# Ponto de luz sutil ambar sobre o fecho para leitura diegetica imediata no escuro do deposito
+	chest_light = OmniLight3D.new()
+	chest_light.name = "SupplyChestGlow"
+	chest_light.position = Vector3(0.0, 0.82, 0.22)
+	chest_light.light_color = Color(1.0, 0.74, 0.34)
+	chest_light.light_energy = 0.62
+	chest_light.omni_range = 2.6
+	chest_light.omni_attenuation = 1.8
+	supply_chest_node.add_child(chest_light)
 
 
 func _build_shelf(parent: Node3D, node_name: String, pos: Vector3, rot_y: float, metal_mat: Material, card_mat: Material) -> void:

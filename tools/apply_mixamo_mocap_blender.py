@@ -226,7 +226,7 @@ def main() -> None:
         # Locomocao geral & furtividade (bracos relaxados + lanterna tatica na PEGADA LATERAL!)
         ("Idle_Female",              "female/idle.fbx",                      16, 60, "female_idle",        True),
         ("Walk_Female",              "female/walking.fbx",                   16, 28, "female_walk",        True),
-        ("Run_Female",               "female/running.fbx",                   14, 18, "female_run",         True),
+        ("Run_Female",               "female/running.fbx",                   18, 18, "female_run",         True),
         ("Crouch_Idle",              "pro_rifle/idle crouching.fbx",         10, 48, "crouch_idle",        True),
         ("Crouch_Walk",              "pro_rifle/walk crouching forward.fbx", 14, 28, "crouch_walk",        True),
 
@@ -549,55 +549,112 @@ def main() -> None:
         R_des_fl_w = Matrix((w_x, w_y, w_z)).transposed()
         set_bone_world_rot("mixamorig:LeftHand", R_des_fl_w @ R_FL_IN_LH_INV)
 
-    def pose_left_flashlight_side(sway_l: float = 0.0, crouch: bool = False, tilt_z: float = -0.34) -> None:
-        """Braco esquerdo natural estilo referencia (Foto 4): claramente fora da coxa, braco estendido com leve dobra lateral, pulso RETO (~15-22 deg), lanterna iluminando o piso adiante!"""
-        des_beam = Vector((-0.04, -0.94, tilt_z)).normalized()
-        knuckles_side = Vector((0.94, -0.10, 0.32)).normalized()
+    def get_stride_signal() -> float:
+        """Mede a fase REAL da passada pelos pes do mocap (-Y = frente): +1 pe esquerdo a frente, -1 pe direito a frente."""
+        lf_y = (arm_obj.matrix_world @ pb["mixamorig:LeftFoot"].head).y
+        rf_y = (arm_obj.matrix_world @ pb["mixamorig:RightFoot"].head).y
+        return max(-1.0, min(1.0, (rf_y - lf_y) / 0.34))
+
+    def pose_left_flashlight_side(sway_l: float = 0.0, crouch: bool = False, tilt_z: float = -0.34, running: bool = False, bounce: float = 0.0) -> None:
+        """Braco esquerdo fluido e organico (Foto 4 + balanco natural sincronizado a passada): pulso RETO (<=32 deg), lanterna acompanha o ritmo do corpo!"""
         if not crouch:
-            set_q("mixamorig:LeftShoulder", -1.5, 4.0, 4.0)
-            bpy.context.view_layer.update()
-            sh_l = arm_obj.matrix_world @ pb["mixamorig:LeftArm"].head
-            # Braco naturalmente estendido fora da coxa (+0.155) e levemente a frente (-0.015) com cotovelo lateral suave -> pulso RETO (~19 deg)!
-            target_lh = Vector((sh_l.x + 0.155, sh_l.y - 0.015 + sway_l * 0.40, sh_l.z - 0.425))
-            solve_two_bone_ik_arm("Left", target_lh, Vector((0.88, -0.22, -0.42)), fl_back_in_lf, knuckles_side)
-            align_left_hand_flashlight_side_grip(des_beam, knuckles_side, follow_forearm=True)
+            if running:
+                # Corrida atletica: ombro e cotovelo bombeiam suavemente em oposicao real a perna direita!
+                set_q("mixamorig:LeftShoulder", -2.5 + 5.5 * sway_l, 5.0 + 5.0 * sway_l, 5.0 + 2.0 * bounce)
+                bpy.context.view_layer.update()
+                sh_l = arm_obj.matrix_world @ pb["mixamorig:LeftArm"].head
+                target_lh = Vector((
+                    sh_l.x + 0.140 - 0.020 * sway_l,
+                    sh_l.y - 0.055 - sway_l * 0.110,
+                    sh_l.z - 0.365 + sway_l * 0.036 + 0.015 * bounce,
+                ))
+                knuckles_side = Vector((0.92, -0.14, 0.35)).normalized()
+                solve_two_bone_ik_arm("Left", target_lh, Vector((0.84, -0.10 + 0.08 * sway_l, -0.52)), fl_back_in_lf, knuckles_side)
+                bpy.context.view_layer.update()
+                dir_fore_run = (arm_obj.matrix_world @ pb["mixamorig:LeftHand"].head - arm_obj.matrix_world @ pb["mixamorig:LeftForeArm"].head).normalized()
+                raw_beam = Vector((-0.05 + 0.06 * sway_l, -0.94, tilt_z + 0.04 * bounce)).normalized()
+                perp_beam = raw_beam - dir_fore_run * raw_beam.dot(dir_fore_run)
+                des_beam = (perp_beam.normalized() * 0.78 + raw_beam * 0.22).normalized() if perp_beam.length > 0.2 else raw_beam
+                align_left_hand_flashlight_side_grip(des_beam, knuckles_side, follow_forearm=True)
+            else:
+                # Parada / Caminhada natural: balanco suave de braco e ombro fora da coxa, pulso RETO (~19-28 deg)!
+                set_q("mixamorig:LeftShoulder", -1.5 + 3.0 * sway_l, 4.0 + 3.2 * sway_l, 4.0 + 1.4 * bounce)
+                bpy.context.view_layer.update()
+                sh_l = arm_obj.matrix_world @ pb["mixamorig:LeftArm"].head
+                target_lh = Vector((
+                    sh_l.x + 0.155 - 0.012 * sway_l,
+                    sh_l.y - 0.018 - sway_l * 0.072,
+                    sh_l.z - 0.422 + max(0.0, sway_l) * 0.022 + 0.008 * bounce,
+                ))
+                des_beam = Vector((-0.04 + 0.04 * sway_l, -0.94, tilt_z + 0.09 * sway_l + 0.02 * bounce)).normalized()
+                knuckles_side = Vector((0.94, -0.10, 0.32)).normalized()
+                solve_two_bone_ik_arm("Left", target_lh, Vector((0.88, -0.20 + 0.08 * sway_l, -0.44)), fl_back_in_lf, knuckles_side)
+                align_left_hand_flashlight_side_grip(des_beam, knuckles_side, follow_forearm=True)
         else:
-            # AGACHADA: mao claramente fora/a frente da coxa com cotovelo relaxado -> pulso RETO + ZERO clipping na coxa!
-            set_q("mixamorig:LeftShoulder", -1.5, 4.0, 4.0)
+            # AGACHADA: mao claramente fora/a frente da coxa com leve ritmo furtivo -> pulso RETO + ZERO clipping na coxa!
+            set_q("mixamorig:LeftShoulder", -1.5 + 2.0 * sway_l, 4.0 + 2.5 * sway_l, 4.0 + 1.0 * bounce)
             bpy.context.view_layer.update()
             sh_l = arm_obj.matrix_world @ pb["mixamorig:LeftArm"].head
             thigh_top = get_lthigh_max_z()
             safe_z = max(sh_l.z - 0.27, thigh_top + 0.095)
-            target_lh = Vector((max(sh_l.x + 0.125, 0.235), sh_l.y - 0.035 + sway_l * 0.25, safe_z))
+            target_lh = Vector((max(sh_l.x + 0.125, 0.235), sh_l.y - 0.035 - sway_l * 0.055, safe_z + 0.008 * bounce))
+            des_beam = Vector((-0.04, -0.94, tilt_z + 0.05 * sway_l)).normalized()
+            knuckles_side = Vector((0.94, -0.10, 0.32)).normalized()
             solve_two_bone_ik_arm("Left", target_lh, Vector((0.92, -0.06, 0.14)), fl_back_in_lf, knuckles_side)
+            bpy.context.view_layer.update()
+            dir_fore_cr = (arm_obj.matrix_world @ pb["mixamorig:LeftHand"].head - arm_obj.matrix_world @ pb["mixamorig:LeftForeArm"].head).normalized()
+            perp_cr = des_beam - dir_fore_cr * des_beam.dot(dir_fore_cr)
+            if perp_cr.length > 0.2:
+                des_beam = (perp_cr.normalized() * 0.65 + des_beam * 0.35).normalized()
             align_left_hand_flashlight_side_grip(des_beam, knuckles_side, follow_forearm=True)
 
-    def pose_right_arm_pistol_ready(sway_r: float = 0.0, crouch: bool = False, running: bool = False) -> None:
-        """Postura pronta/alerta com a Pistola Glock 19 na mao direita (igual a referencia Foto 4 — nunca mao vazia quando pistola equipada!)."""
+    def pose_right_arm_pistol_ready(sway_r: float = 0.0, crouch: bool = False, running: bool = False, walking: bool = False, bounce: float = 0.0) -> None:
+        """Postura pronta natural e fluida com a Glock 19 na mao direita (balanco real de ombro/cotovelo na caminhada e corrida!)."""
         if not crouch:
-            set_q("mixamorig:RightShoulder", 0.0, 6.0, -3.0)
-            bpy.context.view_layer.update()
-            sh_r = arm_obj.matrix_world @ pb["mixamorig:RightArm"].head
             if running:
-                # Correndo: pistola firme na altura da cintura/costela com balanco natural
-                target_rh = Vector((sh_r.x - 0.032, sh_r.y - 0.175 + sway_r * 0.45, sh_r.z - 0.235 + sway_r * 0.18))
-                des_fwd = Vector((0.24, -0.89, 0.38)).normalized()
-                des_up = Vector((0.10, 0.40, 0.91)).normalized()
+                # Correndo: bombeamento atletico natural do ombro e cotovelo com a Glock na altura das costelas/cintura!
+                set_q("mixamorig:RightShoulder", -1.5 + 6.5 * sway_r, 6.0 + 6.5 * sway_r, -3.5 - 2.5 * bounce)
+                bpy.context.view_layer.update()
+                sh_r = arm_obj.matrix_world @ pb["mixamorig:RightArm"].head
+                target_rh = Vector((
+                    sh_r.x - 0.035 + 0.025 * sway_r,
+                    sh_r.y - 0.165 - sway_r * 0.130,
+                    sh_r.z - 0.245 + sway_r * 0.048 + 0.022 * bounce,
+                ))
+                des_fwd = Vector((0.26 + 0.12 * sway_r, -0.88, 0.26 + 0.18 * sway_r)).normalized()
+                des_up = Vector((0.10, 0.30 + 0.14 * sway_r, 0.94)).normalized()
+                solve_two_bone_ik_arm("Right", target_rh, Vector((-0.66, 0.58 - 0.22 * sway_r, -0.45)), Vector((0.0, 0.0, 1.0)), None)
+            elif walking:
+                # Andando: mao mais relaxada e solta acompanhando a passada (sem parecer colada no peito!)
+                set_q("mixamorig:RightShoulder", 0.5 + 3.5 * sway_r, 5.0 + 4.0 * sway_r, -3.5 - 1.5 * bounce)
+                bpy.context.view_layer.update()
+                sh_r = arm_obj.matrix_world @ pb["mixamorig:RightArm"].head
+                target_rh = Vector((
+                    sh_r.x - 0.018 + 0.016 * sway_r,
+                    sh_r.y - 0.195 - sway_r * 0.075,
+                    sh_r.z - 0.205 + sway_r * 0.024 + 0.012 * bounce,
+                ))
+                des_fwd = Vector((0.22 + 0.08 * sway_r, -0.90, 0.28 + 0.08 * sway_r)).normalized()
+                des_up = Vector((0.10, 0.32, 0.94)).normalized()
+                solve_two_bone_ik_arm("Right", target_rh, Vector((-0.70, 0.58 - 0.14 * sway_r, -0.42)), Vector((0.0, 0.0, 1.0)), None)
             else:
-                # Parada / Andando (Foto 4): cotovelo dobrado junto as costelas, Glock limpa fora da gravata em prontidao tatica!
-                target_rh = Vector((sh_r.x - 0.004, sh_r.y - 0.215 + sway_r * 0.22, sh_r.z - 0.158 + sway_r * 0.12))
-                des_fwd = Vector((0.24, -0.89, 0.39)).normalized()
-                des_up = Vector((0.10, 0.41, 0.91)).normalized()
-            solve_two_bone_ik_arm("Right", target_rh, Vector((-0.68, 0.62, -0.39)), Vector((0.0, 0.0, 1.0)), None)
+                # Parada (Foto 4): respiracao suave e postura alerta relaxada
+                set_q("mixamorig:RightShoulder", 0.0 + 1.2 * sway_r, 5.5, -3.0 - 0.8 * sway_r)
+                bpy.context.view_layer.update()
+                sh_r = arm_obj.matrix_world @ pb["mixamorig:RightArm"].head
+                target_rh = Vector((sh_r.x - 0.010, sh_r.y - 0.210 - sway_r * 0.012, sh_r.z - 0.172 + sway_r * 0.014))
+                des_fwd = Vector((0.24, -0.89, 0.36 + 0.03 * sway_r)).normalized()
+                des_up = Vector((0.10, 0.38, 0.92)).normalized()
+                solve_two_bone_ik_arm("Right", target_rh, Vector((-0.68, 0.62, -0.39)), Vector((0.0, 0.0, 1.0)), None)
             align_right_hand_for_gun(des_fwd, des_up)
         else:
-            # Agachada furtiva pronta com a Glock (livre acima da coxa direita!)
-            set_q("mixamorig:RightShoulder", 1.0, 6.0, -3.0)
+            # Agachada furtiva pronta com a Glock (balanco leve sincronizado a passada furtiva!)
+            set_q("mixamorig:RightShoulder", 1.0 + 2.5 * sway_r, 6.0 + 3.0 * sway_r, -3.0 - 1.2 * bounce)
             bpy.context.view_layer.update()
             sh_r = arm_obj.matrix_world @ pb["mixamorig:RightArm"].head
-            target_rh = Vector((sh_r.x - 0.015, sh_r.y - 0.205 + sway_r * 0.20, sh_r.z - 0.155))
+            target_rh = Vector((sh_r.x - 0.015, sh_r.y - 0.205 - sway_r * 0.055, sh_r.z - 0.160 + 0.010 * bounce))
             solve_two_bone_ik_arm("Right", target_rh, Vector((-0.74, 0.52, -0.42)), Vector((0.0, 0.0, 1.0)), None)
-            align_right_hand_for_gun(Vector((0.26, -0.88, 0.39)).normalized(), Vector((0.10, 0.41, 0.91)).normalized())
+            align_right_hand_for_gun(Vector((0.26, -0.88, 0.36 + 0.05 * sway_r)).normalized(), Vector((0.10, 0.39, 0.92)).normalized())
         bpy.context.view_layer.update()
 
     def get_pistol_world_matrix() -> Matrix:
@@ -623,15 +680,20 @@ def main() -> None:
         R_des_palm_w = Matrix((p_w, f_w, t_w)).transposed()
         return (R_des_palm_w @ R_PALM_IN_LH_INV), p_w
 
-    def pose_long_gun_low_ready(breath: float = 0.0, crouch: bool = False) -> None:
-        """Patrulha low-ready (postura feminina ereta, arma atravessada na cintura, mao esquerda 100% colada na telha/guarda-mao!)."""
-        set_q("mixamorig:RightShoulder", 0.0, 6.0, -2.0)
-        set_q("mixamorig:LeftShoulder", 0.0, 18.0, 4.0)
+    def pose_long_gun_low_ready(breath: float = 0.0, crouch: bool = False, stride: float = 0.0, running: bool = False, bounce: float = 0.0) -> None:
+        """Patrulha low-ready organica (com balanco real de caminhada/corrida e mao esquerda 100% colada na telha/guarda-mao!)."""
+        amp = 1.0 if running else (0.55 if abs(stride) > 0.01 else 0.0)
+        set_q("mixamorig:RightShoulder", -1.5 * amp + 3.0 * stride * amp, 6.0 + 3.5 * stride * amp, -2.0 - 1.5 * bounce * amp)
+        set_q("mixamorig:LeftShoulder", -1.5 * amp - 3.0 * stride * amp, 18.0 - 3.5 * stride * amp, 4.0 + 1.5 * bounce * amp)
         bpy.context.view_layer.update()
         sh_r = arm_obj.matrix_world @ pb["mixamorig:RightArm"].head
-        des_fwd = Vector((0.68, -0.58, (-0.36 if crouch else -0.44) + 0.010 * breath)).normalized()
+        des_fwd = Vector((0.68 + 0.08 * stride * amp, -0.58 - 0.05 * stride * amp, (-0.36 if crouch else -0.44) + 0.015 * breath + 0.06 * bounce * amp)).normalized()
         des_up = Vector((-0.24, -0.34, 0.91)).normalized()
-        target_rh = Vector((sh_r.x + 0.025, sh_r.y - 0.135, sh_r.z - (0.18 if crouch else 0.22) + 0.006 * breath))
+        target_rh = Vector((
+            sh_r.x + 0.025 + 0.026 * stride * amp,
+            sh_r.y - 0.135 - 0.055 * stride * amp,
+            sh_r.z - (0.18 if crouch else 0.22) + 0.008 * breath + 0.028 * bounce * amp,
+        ))
         solve_two_bone_ik_arm("Right", target_rh, Vector((-0.78, 0.45, -0.42)), Vector((0.0, 0.0, 1.0)), Vector((0.35, -0.65, 0.65)))
         align_right_hand_for_gun(des_fwd, des_up)
         T_gun_w = get_pistol_world_matrix()
@@ -794,66 +856,94 @@ def main() -> None:
                     R_target_w = (R_cancel @ deltas[bn]) @ dst_rest_w_rot[bn]
                     set_bone_world_rot(bn, R_target_w)
 
-            # Ajustes de postura feminina + bracos especificos por modo (Foto 4: pistola pronta na mao direita + lanterna natural a esquerda!)
+            # Ajustes organicos de tronco/cintura + bracos sincronizados a passada REAL (zero rigidez de manequim!)
+            stride = get_stride_signal()
+            bounce = math.cos(2.0 * phase)
             if mode == "female_idle":
-                guide_torso_yaw(-6.0, 0.45, 0.60)
-                pose_right_arm_pistol_ready(0.012 * br, False, False)
-                pose_left_flashlight_side(-0.012 * br, False, -0.24)
+                # Respiracao viva no peito, leve giro natural e olhar vivo!
+                guide_torso_yaw(-5.0 + 1.8 * br, 0.42, 0.50)
+                rotate_bone_world_x("mixamorig:Spine1", math.radians(1.0 * br))
+                rotate_bone_world_x("mixamorig:Spine2", math.radians(1.2 * br))
+                rotate_bone_world_x("mixamorig:Head", math.radians(-1.2 * br))
+                pose_right_arm_pistol_ready(br, False, False, False, 0.0)
+                pose_left_flashlight_side(-0.18 * br, False, -0.24, False, 0.0)
             elif mode == "female_walk":
+                # Mantem 55% do quadril feminino + contra-rotacao fluida (~4.6 deg <= 6.0 deg) + leve inclinacao natural para frente!
                 hips_y = get_bone_world_yaw("mixamorig:Hips")
-                rotate_bone_world_z("mixamorig:Hips", -hips_y * 0.72)
-                guide_torso_yaw(0.0, 0.96, 0.95)
+                rotate_bone_world_z("mixamorig:Hips", -hips_y * 0.48)
+                guide_torso_yaw(1.9 * stride, 0.90, 0.86)
+                rotate_bone_world_x("mixamorig:Spine1", math.radians(-1.6 - 0.8 * bounce))
+                rotate_bone_world_x("mixamorig:Spine2", math.radians(-1.4 - 0.8 * bounce))
+                rotate_bone_world_x("mixamorig:Head", math.radians(2.2 + 0.8 * bounce))
                 lfx = (arm_obj.matrix_world @ pb["mixamorig:LeftFoot"].head).x
                 rfx = (arm_obj.matrix_world @ pb["mixamorig:RightFoot"].head).x
                 if (lfx - rfx) < 0.12:
                     pb["mixamorig:LeftUpLeg"].rotation_quaternion = (pb["mixamorig:LeftUpLeg"].rotation_quaternion @ Euler((0.0, 0.0, math.radians(-3.2)), "XYZ").to_quaternion()).normalized()
                     pb["mixamorig:RightUpLeg"].rotation_quaternion = (pb["mixamorig:RightUpLeg"].rotation_quaternion @ Euler((0.0, 0.0, math.radians(3.2)), "XYZ").to_quaternion()).normalized()
                     bpy.context.view_layer.update()
-                pose_right_arm_pistol_ready(-0.032 * math.cos(phase), False, False)
-                pose_left_flashlight_side(0.045 * math.cos(phase), False, -0.24)
+                pose_right_arm_pistol_ready(stride, False, False, True, bounce)
+                pose_left_flashlight_side(-stride, False, -0.24, False, bounce)
                 spine2_yaws.append(math.degrees(get_bone_world_yaw("mixamorig:Spine2")))
             elif mode == "female_run":
-                guide_torso_yaw(0.0, 0.75, 0.85)
+                # Corrida atletica solta: inclinacao para frente (~10 deg), contra-rotacao natural (~9 deg) e bombeamento real dos dois bracos!
+                guide_torso_yaw(4.8 * stride, 0.65, 0.80)
+                rotate_bone_world_x("mixamorig:Spine",  math.radians(-3.2 - 1.2 * bounce))
+                rotate_bone_world_x("mixamorig:Spine1", math.radians(-3.6 - 1.2 * bounce))
+                rotate_bone_world_x("mixamorig:Spine2", math.radians(-3.0 - 1.0 * bounce))
+                rotate_bone_world_x("mixamorig:Neck",   math.radians(3.8))
+                rotate_bone_world_x("mixamorig:Head",   math.radians(4.6 + 1.2 * bounce))
                 lfx = (arm_obj.matrix_world @ pb["mixamorig:LeftFoot"].head).x
                 rfx = (arm_obj.matrix_world @ pb["mixamorig:RightFoot"].head).x
                 if (lfx - rfx) < 0.10:
                     pb["mixamorig:LeftUpLeg"].rotation_quaternion = (pb["mixamorig:LeftUpLeg"].rotation_quaternion @ Euler((0.0, 0.0, math.radians(-4.0)), "XYZ").to_quaternion()).normalized()
                     pb["mixamorig:RightUpLeg"].rotation_quaternion = (pb["mixamorig:RightUpLeg"].rotation_quaternion @ Euler((0.0, 0.0, math.radians(4.0)), "XYZ").to_quaternion()).normalized()
                     bpy.context.view_layer.update()
-                pose_right_arm_pistol_ready(-0.055 * math.cos(phase), False, True)
-                pose_left_flashlight_side(0.065 * math.cos(phase), False, -0.24)
+                pose_right_arm_pistol_ready(stride, False, True, False, bounce)
+                pose_left_flashlight_side(-stride, False, -0.24, True, bounce)
             elif mode in ("crouch_idle", "crouch_walk"):
+                is_cw = (mode == "crouch_walk")
                 hips_y = get_bone_world_yaw("mixamorig:Hips")
-                rotate_bone_world_z("mixamorig:Hips", (-math.radians(10.0) - hips_y) * 0.55)
-                feminize_posture(target_lean_deg=8.0, narrow_legs_deg=0.0, is_crouch=True)
-                guide_torso_yaw(-5.0, 0.85, 0.90)
-                sw = 0.05 * math.cos(phase) if mode == "crouch_walk" else 0.01 * br
-                pose_right_arm_pistol_ready(sw, True, False)
-                pose_left_flashlight_side(-sw * 0.5, True, -0.26)
+                rotate_bone_world_z("mixamorig:Hips", (-math.radians(10.0) - hips_y) * 0.48)
+                feminize_posture(target_lean_deg=(10.5 if is_cw else 8.0), narrow_legs_deg=0.0, is_crouch=True)
+                guide_torso_yaw(-5.0 + (2.5 * stride if is_cw else 1.2 * br), 0.78, 0.85)
+                sw = stride if is_cw else 0.18 * br
+                pose_right_arm_pistol_ready(sw, True, False, is_cw, bounce if is_cw else 0.0)
+                pose_left_flashlight_side(-sw * 0.7, True, -0.26, False, bounce if is_cw else 0.0)
                 # Verifica folga real contra o topo da coxa esquerda!
                 lh_z = (arm_obj.matrix_world @ pb["mixamorig:LeftHand"].head).z
                 min_crouch_hand_clear = min(min_crouch_hand_clear, lh_z - get_lthigh_max_z())
             elif mode in ("pistol_aim", "pistol_walk", "pistol_turn_l", "pistol_turn_r", "crouch_pistol_aim", "crouch_pistol_walk", "crouch_p_turn_l", "crouch_p_turn_r"):
                 is_cr = mode.startswith("crouch")
                 if mode == "pistol_walk":
-                    # Base feminina walking.fbx: estabiliza quadril e garante pes livres!
+                    # Base feminina walking.fbx: estabiliza quadril mantendo leve fluidez!
                     hips_y = get_bone_world_yaw("mixamorig:Hips")
-                    rotate_bone_world_z("mixamorig:Hips", -hips_y * 0.65)
+                    rotate_bone_world_z("mixamorig:Hips", -hips_y * 0.55)
                 else:
                     feminize_posture(target_lean_deg=(7.0 if is_cr else 4.0), narrow_legs_deg=3.5, is_crouch=is_cr)
                 guide_torso_yaw(-14.0, 0.92, 0.96)
                 pose_pistol_harries(0.0, br)
             elif mode in ("lg_idle", "lg_walk", "lg_run", "crouch_lg_idle", "crouch_lg_walk"):
                 is_cr = mode.startswith("crouch")
+                is_lgr = (mode == "lg_run")
+                is_lgw = (mode in ("lg_walk", "crouch_lg_walk"))
                 if not is_cr:
-                    # Patrulha sobre base FEMININA (female/idle, walking, running) -> postura elegante e natural!
                     if mode == "lg_walk":
                         hips_y = get_bone_world_yaw("mixamorig:Hips")
-                        rotate_bone_world_z("mixamorig:Hips", -hips_y * 0.65)
+                        rotate_bone_world_z("mixamorig:Hips", -hips_y * 0.48)
+                        rotate_bone_world_x("mixamorig:Spine1", math.radians(-1.5 - 0.7 * bounce))
+                        rotate_bone_world_x("mixamorig:Spine2", math.radians(-1.3 - 0.7 * bounce))
+                        rotate_bone_world_x("mixamorig:Head", math.radians(2.0 + 0.7 * bounce))
+                    elif is_lgr:
+                        rotate_bone_world_x("mixamorig:Spine",  math.radians(-3.0 - 1.0 * bounce))
+                        rotate_bone_world_x("mixamorig:Spine1", math.radians(-3.4 - 1.0 * bounce))
+                        rotate_bone_world_x("mixamorig:Spine2", math.radians(-2.8 - 1.0 * bounce))
+                        rotate_bone_world_x("mixamorig:Neck",   math.radians(3.5))
+                        rotate_bone_world_x("mixamorig:Head",   math.radians(4.2 + 1.0 * bounce))
                 else:
-                    feminize_posture(target_lean_deg=8.0, narrow_legs_deg=0.0, is_crouch=True)
-                guide_torso_yaw(-12.0, 0.88, 0.94)
-                pose_long_gun_low_ready(br, crouch=is_cr)
+                    feminize_posture(target_lean_deg=9.0, narrow_legs_deg=0.0, is_crouch=True)
+                lg_yaw_sway = (4.0 * stride) if is_lgr else ((2.2 * stride) if is_lgw else (1.2 * br))
+                guide_torso_yaw(-12.0 + lg_yaw_sway, 0.76, 0.88)
+                pose_long_gun_low_ready(br, crouch=is_cr, stride=(stride if (is_lgr or is_lgw) else 0.0), running=is_lgr, bounce=(bounce if (is_lgr or is_lgw) else 0.0))
             elif mode in ("lg_aim", "lg_aim_walk", "lg_turn_l", "lg_turn_r", "crouch_lg_aim", "crouch_lg_aim_walk", "crouch_lg_turn_l", "crouch_lg_turn_r"):
                 is_cr = mode.startswith("crouch")
                 if mode == "lg_aim_walk":

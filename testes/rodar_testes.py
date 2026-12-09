@@ -437,12 +437,18 @@ def check_ps1_3d_preview(tr: TestRunner) -> None:
         zombie_dead_y = float(diag.get("zombie_dead_head_y", 9.0))
         reload_ok = bool(diag.get("reload_ok", False))
         re4_case = diag.get("re4_case", {}) if isinstance(diag.get("re4_case"), dict) else {}
+        body_holsters_ok = bool(diag.get("body_holsters_ok", False))
         re4_ok = (
             bool(re4_case.get("all_ok", False))
             and bool(re4_case.get("heal_via_case_ok", False))
+            and bool(re4_case.get("swap_back_weapon_ok", False))
+            and bool(re4_case.get("blocks_wrong_slot_ok", False))
+            and bool(re4_case.get("upgrade_pockets_ok", False))
+            and bool(re4_case.get("miriam_3d_turntable_ok", False))
+            and body_holsters_ok
             and int(re4_case.get("portraits_loaded", 0)) == 4
             and int(re4_case.get("icons_loaded", 0)) == 11
-            and str(re4_case.get("grid_size", "")) == "8x5"
+            and str(re4_case.get("grid_size", "")) == "RPG-3D(6->10)+Chest(6x4)"
         )
         zdiag = diag.get("zombie", {}) if isinstance(diag.get("zombie"), dict) else {}
         z_ok = (
@@ -499,7 +505,7 @@ def check_ps1_3d_preview(tr: TestRunner) -> None:
         tr.check(
             "Preview 3D PS1 — Godot 4.4.1 --headless --self-check",
             ok_run,
-            f"exit 0, anims={anim_count}, armIntegrity=OK(flips={arm_flips},max={arm_max_deg:.1f}deg), barrelGrip={float(diag.get('longgun_barrel_grip_dist_m', 0.0)):.2f}m, crouchClear=OK, noiseStealth=OK, zombieEat=OK, ragdoll={zombie_ragdoll_bodies}b({zombie_dead_y:.2f}m)"
+            f"exit 0, anims={anim_count}, armIntegrity=OK(flips={arm_flips},max={arm_max_deg:.1f}deg), barrelGrip={float(diag.get('longgun_barrel_grip_dist_m', 0.0)):.2f}m, inv3D+Holsters=OK, crouchClear=OK, noiseStealth=OK, zombieEat=OK, ragdoll={zombie_ragdoll_bodies}b({zombie_dead_y:.2f}m)"
             if ok_run
             else out.strip()[:260],
         )

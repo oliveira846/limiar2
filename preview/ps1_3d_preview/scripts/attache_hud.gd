@@ -1,14 +1,24 @@
 extends CanvasLayer
 class_name AttacheHUD
 
+# HUD Ultra-Clean + Inventario RPG 3D Interativo da Miriam Giratoria (360 deg) + Bau de Suprimentos (Limiar 2)
+# - Miriam 3D ao vivo dentro do inventario (SubViewport isolado, custo zero em combate):
+#   * Arraste na boneca (ou botoes FRENTE/COSTAS / teclas A-D) para girar Miriam 360 graus!
+#   * Arraste itens diretamente para as COSTAS (1 Arma Grande), CINTO DIR. (1 Arma Curta), CINTO ESQ. (1 Lanterna) ou BOLSOS (6 -> 8 -> 10 com upgrades)!
+#   * Ao puxar qualquer item, o jogo destaca e indica exatamente onde encaixar (e avisa/gira para as costas ao puxar arma grande!).
+# - Bau de Suprimentos 6x4 (24 espacos) aberto ao interagir com o Bau 3D no deposito [E].
+
 signal case_toggled(is_open: bool)
 signal item_used(item_id: String, heal_amount: int)
 signal weapon_equipped(weapon_id: String)
+signal loadout_changed(back_wid: String, belt_pistol_id: String, has_flashlight: bool)
 signal play_ui_click(pitch: float)
 
-const GRID_COLS: int = 8
-const GRID_ROWS: int = 5
-const CELL_PX: int = 54
+const CHEST_COLS: int = 6
+const CHEST_ROWS: int = 4
+const CHEST_CAPACITY: int = 24
+const BASE_POCKET_CAPACITY: int = 6
+const MAX_POCKET_CAPACITY: int = 10
 
 const PORTRAIT_PATHS: Dictionary = {
 	3: "res://assets/ui/portrait_miriam_3_normal.png",
@@ -31,17 +41,37 @@ const ICON_PATHS: Dictionary = {
 	"ammo_shotgun": "res://assets/ui/icons/icon_ammo_shotgun.png",
 }
 
-var is_open: bool = false
-var items: Array[Dictionary] = []
-var selected_id: String = "glock"
-var equipped_weapon_id: String = "glock"
-var _held_item: Dictionary = {}
-var _held_orig_x: int = 0
-var _held_orig_y: int = 0
-var _held_orig_rot: bool = false
-var _hover_cell: Vector2i = Vector2i(0, 0)
+const SLOT_LABELS: Dictionary = {
+	"back": "COSTAS · ARMA GRANDE",
+	"belt_pistol": "CINTO DIR. · ARMA CURTA",
+	"belt_flashlight": "CINTO ESQ. · LANTERNA",
+	"pocket": "BOLSOS · ITENS",
+	"upgrade": "UPGRADE DE BOLSOS (+2)",
+}
 
-# Texturas carregadas (4 retratos de vida + 11 icones ilustrados da maleta)
+var is_open: bool = false
+var chest_open: bool = false
+var pocket_capacity: int = BASE_POCKET_CAPACITY
+var equipped_weapon_id: String = "glock"
+var selected_id: String = "glock"
+
+# Dados reais do equipamento RPG + Bolsos + Bau de Suprimentos
+var body_slots: Dictionary = {
+	"back": {},
+	"belt_pistol": {},
+	"belt_flashlight": {},
+}
+var pocket_slots: Array[Dictionary] = []
+var chest_slots: Array[Dictionary] = []
+
+# Estado de arraste global (mouse drag-and-drop ou clique-pegar / clique-soltar!)
+var drag_item: Dictionary = {}
+var drag_source_zone: String = ""   # "back", "belt_pistol", "belt_flashlight", "pocket", "chest"
+var drag_source_idx: int = -1
+var _drag_press_pos: Vector2 = Vector2.ZERO
+var _drag_moved: bool = false
+
+# Texturas carregadas
 var portrait_textures: Dictionary = {}
 var item_icon_textures: Dictionary = {}
 
@@ -69,8 +99,12 @@ var _last_notice_msec: int = 0
 var _damage_flash_alpha: float = 0.0
 var _portrait_shake_timer: float = 0.0
 var _pulse_time: float = 0.0
+var _noise_level: float = 0.0
+var _zombie_ai_state: int = 0
+var _chest_prompt_visible: bool = false
+var _chest_prompt_pos: Vector2 = Vector2(-1.0, -1.0)
 
-# Nos principais de UI (HUD Ultra-Clean Minimalista — Previews 1, 2 e 5)
+# Nos da HUD de combate (Ultra-Clean Minimalista)
 var root_ctrl: Control
 var damage_flash: ColorRect
 var toast_panel: PanelContainer
@@ -79,18 +113,15 @@ var help_panel: PanelContainer
 var lbl_help_mode: Label
 var death_banner: PanelContainer
 var grapple_prompt: GrapplePromptRing
+var chest_world_prompt: PanelContainer
 
-# Canto Inferior Esquerdo — SOMENTE O ROSTO DA MIRIAM (zero texto, zero barra!)
 var portrait_dock: PanelContainer
 var portrait_frame: PanelContainer
 var portrait_rect: TextureRect
 var _portrait_base_left: float = 18.0
 const PORTRAIT_BOX_SIZE: float = 84.0
 var noise_meter: NoiseWaveMeter
-var _noise_level: float = 0.0
-var _zombie_ai_state: int = 0
 
-# Canto Inferior Direito — Capsula Minimalista (mini icone + municao + [TAB] + linha foco)
 var re4_dock: PanelContainer
 var dock_weapon_icon: TextureRect
 var lbl_ammo_big: Label
@@ -99,25 +130,66 @@ var focus_bar_wrap: Control
 var focus_bar_fill: ColorRect
 var btn_open_case: Button
 
-# Modal da Maleta Tatica RE4 (8x5)
+# Modal do Inventario RPG 3D + Bau de Suprimentos
 var case_backdrop: ColorRect
 var case_shell: PanelContainer
-var grid_canvas: AttacheGridCanvas
-var lbl_case_capacity: Label
+var lbl_modal_title: Label
+var lbl_drag_guide: Label
+
+# Palco 3D Interativo da Miriam Giratoria (SubViewport isolado)
+var preview_vp: SubViewport
+var preview_tex_rect: TextureRect
+var preview_cam: Camera3D
+var turntable_root: Node3D
+var preview_miriam: Node3D
+var preview_anim: AnimationPlayer
+var preview_back_meshes: Dictionary = {}
+var preview_belt_pistol_node: Node3D
+var preview_belt_fl_node: Node3D
+var marker_back: Marker3D
+var marker_belt_pistol: Marker3D
+var marker_belt_fl: Marker3D
+var body_overlay: Body3DOverlay
+var turntable_yaw: float = 0.18
+var turntable_target_yaw: float = 0.18
+var _turntable_auto_spin: bool = false
+var _spin_dragging: bool = false
+var _spin_last_x: float = 0.0
+var _hover_turn_back_timer: float = 0.0
+var _hover_turn_front_timer: float = 0.0
+var btn_turn_front: Button
+var btn_turn_back: Button
+
+# Bolsos (6 ativos -> 8 -> 10 com upgrades) e Bau (6x4 = 24)
+var pockets_panel: PanelContainer
+var lbl_pockets_title: Label
+var pocket_slot_ctrls: Array[SlotCardControl] = []
+
+var right_panel: PanelContainer
+var lbl_right_title: Label
+var lbl_chest_count: Label
+var chest_grid_wrap: Control
+var chest_slot_ctrls: Array[SlotCardControl] = []
+var field_locked_notice: PanelContainer
+
+# Inspetor compacto inferior direito
 var insp_icon_rect: TextureRect
 var insp_title: Label
-var insp_meta: Label
+var insp_slot_badge: Label
 var insp_desc: Label
-var insp_status: Label
-var btn_use: Button
-var btn_move: Button
-var btn_rotate: Button
-var btn_discard: Button
+var btn_primary: Button
+var btn_store: Button
+var btn_close_modal: Button
+
+# Card fantasma flutuante durante o arraste
+var drag_ghost: PanelContainer
+var drag_ghost_icon: TextureRect
+var drag_ghost_lbl: Label
 
 
 class NoiseWaveMeter extends Control:
 	var level: float = 0.0
-	var alert_state: int = 0  # 0=patrol, 1=investigate(heard!), 2=chase
+	var alert_state: int = 0
 	var t_phase: float = 0.0
 
 	func _init() -> void:
@@ -135,7 +207,6 @@ class NoiseWaveMeter extends Control:
 			border = Color("#d99a4e")
 		draw_rect(Rect2(Vector2.ZERO, size), bg, true)
 		draw_rect(Rect2(Vector2.ZERO, size), border, false, 1.0)
-
 		var bar_w := 3.5
 		var gap := 2.5
 		var start_x := 5.0
@@ -174,14 +245,8 @@ class GrapplePromptRing extends Control:
 	func _draw() -> void:
 		var center := Vector2(size.x * 0.5, 44.0)
 		var base_r := 32.0 + sin(pulse_t * 9.5) * 1.4 + tap_kick * 3.5
-
-		# Disco escuro translúcido de leitura diegética
 		draw_circle(center, base_r + 6.0, Color(0.03, 0.04, 0.06, 0.72))
-
-		# Trilha do anel base
 		draw_arc(center, base_r, 0.0, TAU, 40, Color(0.28, 0.34, 0.42, 0.65), 4.5, true)
-
-		# Arco de progresso de empurrao ([E] AFASTAR)
 		var p := clampf(progress, 0.0, 1.0)
 		if p > 0.005:
 			var arc_col := Color("#d99a4e").lerp(Color("#ef4444"), p)
@@ -189,141 +254,363 @@ class GrapplePromptRing extends Control:
 				arc_col = arc_col.lightened(0.32 * tap_kick)
 			draw_arc(center, base_r, -PI * 0.5, -PI * 0.5 + TAU * p, 40, arc_col, 5.2, true)
 			draw_arc(center, base_r, -PI * 0.5, -PI * 0.5 + TAU * p, 40, Color(arc_col.r, arc_col.g, arc_col.b, 0.28), 9.0, true)
-
-		# Keycap central [E] com pulso de urgencia
 		var k_half := 15.5 + tap_kick * 2.0
 		var krect := Rect2(center.x - k_half, center.y - k_half, k_half * 2.0, k_half * 2.0)
 		var k_bg := Color("#161d28").lerp(Color("#3b1518"), 0.35 + 0.35 * sin(pulse_t * 10.0))
 		var k_border := Color("#e8d5b5") if tap_kick > 0.15 else Color("#d99a4e")
 		draw_rect(krect, k_bg, true)
 		draw_rect(krect, k_border, false, 2.0)
-
 		var fnt := ThemeDB.fallback_font
 		if fnt:
 			draw_string(fnt, Vector2(center.x - 12.0, center.y + 7.0), "E", HORIZONTAL_ALIGNMENT_CENTER, 24, 20, Color("#f8fafc"))
-			# Micro-rotulo AFASTAR abaixo do anel com sombra discreta
 			var lbl_y := center.y + base_r + 22.0
 			draw_string(fnt, Vector2(1.0, lbl_y + 1.0), "AFASTAR", HORIZONTAL_ALIGNMENT_CENTER, int(size.x), 11, Color(0.0, 0.0, 0.0, 0.85))
 			draw_string(fnt, Vector2(0.0, lbl_y), "AFASTAR", HORIZONTAL_ALIGNMENT_CENTER, int(size.x), 11, Color("#e8d5b5"))
 
 
-class AttacheGridCanvas extends Control:
+class SlotCardControl extends Control:
 	var hud_owner: AttacheHUD
+	var zone: String = "pocket"   # "pocket" ou "chest"
+	var slot_idx: int = 0
+	var is_hovered: bool = false
 
 	func _init() -> void:
-		custom_minimum_size = Vector2(GRID_COLS * CELL_PX, GRID_ROWS * CELL_PX)
+		custom_minimum_size = Vector2(68, 62)
 		mouse_filter = Control.MOUSE_FILTER_STOP
+
+	func _notification(what: int) -> void:
+		if what == NOTIFICATION_MOUSE_ENTER:
+			is_hovered = true
+			queue_redraw()
+		elif what == NOTIFICATION_MOUSE_EXIT:
+			is_hovered = false
+			queue_redraw()
 
 	func _gui_input(event: InputEvent) -> void:
 		if not hud_owner or not hud_owner.is_open:
 			return
-		if event is InputEventMouseMotion:
-			hud_owner._on_grid_mouse_move(event.position)
-		elif event is InputEventMouseButton and event.pressed:
+		if event is InputEventMouseButton:
 			if event.button_index == MOUSE_BUTTON_LEFT:
-				hud_owner._on_grid_left_click(event.position)
+				if event.pressed:
+					if event.double_click:
+						hud_owner._on_slot_double_click(zone, slot_idx)
+					else:
+						hud_owner._on_slot_mouse_down(zone, slot_idx, get_global_mouse_position())
+				else:
+					hud_owner._on_slot_mouse_up(zone, slot_idx)
 				accept_event()
-			elif event.button_index == MOUSE_BUTTON_RIGHT:
-				hud_owner._on_grid_right_click(event.position)
+			elif event.button_index == MOUSE_BUTTON_RIGHT and event.pressed:
+				hud_owner._on_slot_right_click(zone, slot_idx)
 				accept_event()
 
 	func _draw() -> void:
 		if not hud_owner:
 			return
-		var total_rect := Rect2(Vector2.ZERO, size)
-		draw_rect(total_rect, Color("#090e15"), true)
+		var rect := Rect2(Vector2.ZERO, size)
+		var locked := (zone == "pocket") and (slot_idx >= hud_owner.pocket_capacity)
+		var it := hud_owner.get_slot_item(zone, slot_idx)
+		var is_source := (not hud_owner.drag_item.is_empty()) and hud_owner.drag_source_zone == zone and hud_owner.drag_source_idx == slot_idx
+		var drag_st := String(hud_owner.drag_item.get("slot_type", "")) if not hud_owner.drag_item.is_empty() else ""
 
-		# Grade 8x5 estilo maleta de espuma tatica RE4
-		for gy in range(GRID_ROWS):
-			for gx in range(GRID_COLS):
-				var cr := Rect2(gx * CELL_PX + 2, gy * CELL_PX + 2, CELL_PX - 4, CELL_PX - 4)
-				draw_rect(cr, Color("#0f1722"), true)
-				draw_rect(cr, Color("#1f2e42"), false, 1.0)
+		# Destaca automaticamente onde o item puxado encaixa!
+		var valid_target := false
+		var upgrade_target := false
+		if not hud_owner.drag_item.is_empty() and not is_source:
+			if zone == "pocket" and (not locked) and drag_st == "pocket" and hud_owner.drag_source_zone != "pocket":
+				valid_target = true
+			elif zone == "pocket" and locked and drag_st == "upgrade":
+				upgrade_target = true
+			elif zone == "chest" and hud_owner.chest_open and hud_owner.drag_source_zone != "chest":
+				valid_target = true
 
-		for it in hud_owner.items:
-			if hud_owner._is_holding_item(it):
-				continue
-			var is_sel := String(it["id"]) == hud_owner.selected_id
-			_draw_item_card(it, int(it["x"]), int(it["y"]), bool(it["rotated"]), is_sel, false, true)
+		var pulse := 0.55 + 0.45 * sin(hud_owner._pulse_time * 7.5)
+		var bg := Color("#0a0e14")
+		var border := Color("#263344")
+		var bw := 1.2
 
-		if not hud_owner._held_item.is_empty():
-			var hx := hud_owner._hover_cell.x
-			var hy := hud_owner._hover_cell.y
-			var rot := bool(hud_owner._held_item["rotated"])
-			var fits := hud_owner.can_place(hud_owner._held_item, hx, hy, rot, String(hud_owner._held_item["id"]))
-			_draw_item_card(hud_owner._held_item, hx, hy, rot, true, true, fits)
+		if locked:
+			bg = Color("#0c1016")
+			border = Color("#2d333d")
+			if upgrade_target:
+				bg = Color(0.24, 0.19, 0.08, 0.92)
+				border = Color("#f5c249").lightened(0.15 * pulse)
+				bw = 2.4
+		elif not it.is_empty() and not is_source:
+			var cat := String(it.get("category", "gear"))
+			bg = Color("#161f2b")
+			if cat == "weapon":
+				border = Color("#8c9bb0")
+			elif cat == "ammo":
+				border = Color("#b88d42")
+			elif cat == "heal":
+				border = Color("#2d9d74")
+			elif cat == "upgrade":
+				bg = Color("#241e10")
+				border = Color("#e8b84a")
+			else:
+				border = Color("#6a7d96")
+			if String(it.get("id", "")) == hud_owner.selected_id:
+				bg = bg.lightened(0.14)
+				border = Color("#e8be63")
+				bw = 2.2
 
-	func _draw_item_card(it: Dictionary, gx: int, gy: int, rotated: bool, selected: bool, is_ghost: bool, valid_fit: bool) -> void:
-		var dims := hud_owner.get_item_dims(it, rotated)
-		var rect := Rect2(gx * CELL_PX + 3, gy * CELL_PX + 3, dims.x * CELL_PX - 6, dims.y * CELL_PX - 6)
-		var cat := String(it.get("category", "gear"))
-
-		var bg := Color("#172230")
-		var accent := Color("#60a5fa")
-		if cat == "weapon":
-			bg = Color("#1b2433")
-			accent = Color("#94a3b8")
-		elif cat == "ammo":
-			bg = Color("#24291b")
-			accent = Color("#d8a84a")
-		elif cat == "heal":
-			bg = Color("#122a22")
-			accent = Color("#34d399")
-		elif cat == "key":
-			bg = Color("#2c2315")
-			accent = Color("#f5c249")
-
-		var is_eq := bool(it.get("equipped", false))
-		if is_ghost:
-			bg = Color(0.12, 0.45, 0.28, 0.76) if valid_fit else Color(0.58, 0.12, 0.14, 0.80)
-			accent = Color("#4ade80") if valid_fit else Color("#f87171")
-		elif is_eq and cat == "weapon":
-			bg = Color("#222b38")
-			accent = Color("#f5c249")
-		elif selected:
-			bg = bg.lightened(0.14)
+		if valid_target:
+			bg = Color(0.12, 0.22, 0.18, 0.95) if is_hovered else bg.lerp(Color("#1f3a2c"), 0.42 * pulse)
+			border = Color("#4ade80") if is_hovered else Color("#d9a94c").lerp(Color("#4ade80"), 0.5 * pulse)
+			bw = 2.4 if is_hovered else 1.8
+		elif is_hovered and not locked:
+			border = border.lightened(0.28)
+			bw = maxf(bw, 1.8)
 
 		draw_rect(rect, bg, true)
-		draw_rect(Rect2(rect.position.x, rect.position.y, rect.size.x, 3), Color(accent.r, accent.g, accent.b, 0.85), true)
-		var border_col := Color("#fde047") if (selected and not is_ghost) else accent
-		draw_rect(rect, border_col, false, 2.4 if selected else 1.3)
+		# Cantoneiras internas estilizadas (anti-flat box — godot-ui-craft!)
+		var c_col := Color(border.r, border.g, border.b, 0.42)
+		var cl := 6.0
+		draw_line(Vector2(3, 3), Vector2(3 + cl, 3), c_col, 1.0)
+		draw_line(Vector2(3, 3), Vector2(3, 3 + cl), c_col, 1.0)
+		draw_line(Vector2(size.x - 3, size.y - 3), Vector2(size.x - 3 - cl, size.y - 3), c_col, 1.0)
+		draw_line(Vector2(size.x - 3, size.y - 3), Vector2(size.x - 3, size.y - 3 - cl), c_col, 1.0)
+		draw_rect(rect, border, false, bw)
 
-		# Icone PNG ilustrado real com suporte total a rotacao 90 deg!
+		var fnt := ThemeDB.fallback_font
+		if locked:
+			if fnt:
+				var up_lbl := "+2 POCHETE" if slot_idx < 8 else "+2 MOCHILA"
+				var col_t := Color("#fde047") if upgrade_target else Color("#526071")
+				draw_string(fnt, Vector2(2, size.y * 0.46), "BLOQ.", HORIZONTAL_ALIGNMENT_CENTER, int(size.x - 4), 9, col_t)
+				draw_string(fnt, Vector2(2, size.y * 0.72), up_lbl, HORIZONTAL_ALIGNMENT_CENTER, int(size.x - 4), 8, col_t)
+			return
+
+		if it.is_empty() or is_source:
+			return
+
 		var icon_key := String(it.get("icon_key", it.get("id", "")))
 		var tex: Texture2D = hud_owner.item_icon_textures.get(icon_key, null)
 		if tex:
-			var pad_x := 4.0 if dims.y == 1 else 6.0
-			var pad_top := 11.0 if dims.y == 1 else 14.0
-			var pad_bot := 4.0 if dims.y == 1 else 12.0
-			var inner_w := maxf(16.0, rect.size.x - pad_x * 2.0)
-			var inner_h := maxf(16.0, rect.size.y - pad_top - pad_bot)
-			var center := Vector2(rect.position.x + rect.size.x * 0.5, rect.position.y + pad_top + inner_h * 0.5)
+			var pad_x := 6.0
+			var pad_top := 12.0
+			var pad_bot := 13.0
+			var avail := Vector2(maxf(14.0, size.x - pad_x * 2.0), maxf(14.0, size.y - pad_top - pad_bot))
 			var ts := tex.get_size()
-			var avail_w := inner_h if rotated else inner_w
-			var avail_h := inner_w if rotated else inner_h
-			var sc := minf(avail_w / maxf(ts.x, 1.0), avail_h / maxf(ts.y, 1.0))
+			var sc := minf(avail.x / maxf(ts.x, 1.0), avail.y / maxf(ts.y, 1.0))
 			var dw := ts.x * sc
 			var dh := ts.y * sc
-			var tint := Color(1.0, 1.0, 1.0, 0.90 if is_ghost else 1.0)
-			if rotated:
-				draw_set_transform(center, PI * 0.5, Vector2.ONE)
-				draw_texture_rect(tex, Rect2(-dw * 0.5, -dh * 0.5, dw, dh), false, tint)
-				draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
-			else:
-				draw_texture_rect(tex, Rect2(center.x - dw * 0.5, center.y - dh * 0.5, dw, dh), false, tint)
+			var cx := size.x * 0.5
+			var cy := pad_top + avail.y * 0.5
+			draw_texture_rect(tex, Rect2(cx - dw * 0.5, cy - dh * 0.5, dw, dh), false, Color.WHITE)
+		elif String(it.get("slot_type", "")) == "upgrade":
+			# Icone vetorial nitido da Pochete Tatica (+2 Bolsos) caso nao haja PNG dedicado
+			var pbox := Rect2(size.x * 0.25, 18.0, size.x * 0.50, 24.0)
+			draw_rect(pbox, Color("#5c4828"), true)
+			draw_rect(pbox, Color("#e8be63"), false, 1.6)
+			draw_rect(Rect2(pbox.position.x + 5, pbox.position.y + 5, pbox.size.x - 10, 6), Color("#8c6b36"), true)
+			if fnt:
+				draw_string(fnt, Vector2(0, 39), "+2", HORIZONTAL_ALIGNMENT_CENTER, int(size.x), 11, Color("#fef3c7"))
 
-		var fnt := ThemeDB.fallback_font
 		if fnt:
-			var short_name := String(it.get("short", it.get("name", "")))
-			draw_string(fnt, Vector2(rect.position.x + 5, rect.position.y + 13), short_name, HORIZONTAL_ALIGNMENT_LEFT, int(rect.size.x - 8), 10, Color(0.92, 0.95, 0.99))
-			if is_eq:
-				draw_string(fnt, Vector2(rect.position.x + 5, rect.end.y - 4), "EQ", HORIZONTAL_ALIGNMENT_LEFT, -1, 10, Color("#fde047"))
+			var sn := String(it.get("short", it.get("name", "")))
+			draw_string(fnt, Vector2(3, 11), sn, HORIZONTAL_ALIGNMENT_LEFT, int(size.x - 6), 9, Color("#e8e2d5"))
 			var qty := int(it.get("qty", 0))
 			if qty > 0:
-				draw_string(fnt, Vector2(rect.end.x - 26, rect.end.y - 4), "%d" % qty, HORIZONTAL_ALIGNMENT_RIGHT, 22, 12, Color("#fde68a"))
-			elif cat == "weapon" and is_eq:
-				var mtxt := "%d/%d" % [hud_owner._mag_ammo, hud_owner._mag_size]
-				draw_string(fnt, Vector2(rect.end.x - 40, rect.end.y - 4), mtxt, HORIZONTAL_ALIGNMENT_RIGHT, 36, 10, Color("#e2e8f0"))
+				draw_string(fnt, Vector2(2, size.y - 4), "x%d" % qty, HORIZONTAL_ALIGNMENT_RIGHT, int(size.x - 6), 10, Color("#f5c249"))
+			elif String(it.get("slot_type", "")) == "back":
+				draw_string(fnt, Vector2(2, size.y - 4), "COSTAS", HORIZONTAL_ALIGNMENT_RIGHT, int(size.x - 6), 8, Color("#c9a15a"))
+			elif String(it.get("slot_type", "")) == "belt_pistol":
+				draw_string(fnt, Vector2(2, size.y - 4), "CINTO", HORIZONTAL_ALIGNMENT_RIGHT, int(size.x - 6), 8, Color("#c9a15a"))
+			elif String(it.get("slot_type", "")) == "belt_flashlight":
+				draw_string(fnt, Vector2(2, size.y - 4), "CINTO", HORIZONTAL_ALIGNMENT_RIGHT, int(size.x - 6), 8, Color("#93c5fd"))
+			elif String(it.get("slot_type", "")) == "upgrade":
+				draw_string(fnt, Vector2(2, size.y - 4), "+2 SLOT", HORIZONTAL_ALIGNMENT_RIGHT, int(size.x - 6), 8, Color("#fde047"))
+
+
+class Body3DOverlay extends Control:
+	var hud_owner: AttacheHUD
+	var slot_rects: Dictionary = {}   # slot_key -> Rect2 (retangulo clicavel/soltavel projetado do osso 3D!)
+	var slot_facing: Dictionary = {}  # slot_key -> float (> 0.1 = virado para a camera!)
+
+	func _init() -> void:
+		mouse_filter = Control.MOUSE_FILTER_STOP
+
+	func _gui_input(event: InputEvent) -> void:
+		if not hud_owner or not hud_owner.is_open:
+			return
+		if event is InputEventMouseButton:
+			if event.button_index == MOUSE_BUTTON_RIGHT:
+				# Botao direito SEMPRE gira a Miriam 3D (inclusive enquanto arrasta um item com o botao esquerdo!)
+				hud_owner._spin_dragging = event.pressed
+				hud_owner._spin_last_x = event.position.x
+				hud_owner._turntable_auto_spin = false
+				accept_event()
+				return
+			if event.button_index == MOUSE_BUTTON_LEFT:
+				if event.pressed:
+					var hit_slot := _hit_test_body_slot(event.position)
+					if not hud_owner.drag_item.is_empty():
+						if hit_slot != "":
+							hud_owner.try_drop_on_body_slot(hit_slot)
+						else:
+							hud_owner.cancel_drag()
+					elif hit_slot != "" and not (hud_owner.body_slots.get(hit_slot, {}) as Dictionary).is_empty():
+						if event.double_click:
+							hud_owner._on_body_slot_double_click(hit_slot)
+						else:
+							hud_owner._start_drag_from(hit_slot, -1, get_global_mouse_position())
+					else:
+						# Arrastar em qualquer lugar livre da Miriam gira ela 360 graus!
+						hud_owner._spin_dragging = true
+						hud_owner._spin_last_x = event.position.x
+						hud_owner._turntable_auto_spin = false
+				else:
+					if hud_owner._spin_dragging:
+						hud_owner._spin_dragging = false
+					elif not hud_owner.drag_item.is_empty() and hud_owner._drag_moved:
+						var hit_slot2 := _hit_test_body_slot(event.position)
+						if hit_slot2 != "":
+							hud_owner.try_drop_on_body_slot(hit_slot2)
+				accept_event()
+		elif event is InputEventMouseMotion:
+			if hud_owner._spin_dragging:
+				var dx: float = event.position.x - hud_owner._spin_last_x
+				hud_owner._spin_last_x = event.position.x
+				hud_owner.turntable_yaw += dx * 0.015
+				hud_owner.turntable_target_yaw = hud_owner.turntable_yaw
+				hud_owner._turntable_auto_spin = false
+				queue_redraw()
+				accept_event()
+
+	func _hit_test_body_slot(local_pt: Vector2) -> String:
+		# Se estiver arrastando um item corporal, da prioridade generosa para o alvo valido visivel!
+		var drag_st := String(hud_owner.drag_item.get("slot_type", "")) if (hud_owner and not hud_owner.drag_item.is_empty()) else ""
+		if drag_st in ["back", "belt_pistol", "belt_flashlight"]:
+			var r_pref: Rect2 = slot_rects.get(drag_st, Rect2())
+			if r_pref.size.x > 1.0 and r_pref.grow(28.0).has_point(local_pt):
+				return drag_st
+		for sk in ["back", "belt_pistol", "belt_flashlight"]:
+			var r: Rect2 = slot_rects.get(sk, Rect2())
+			if r.size.x > 1.0 and r.has_point(local_pt):
+				return sk
+		return ""
+
+	func _draw() -> void:
+		if not hud_owner or not hud_owner.is_open:
+			return
+		var fnt := ThemeDB.fallback_font
+		var pulse := 0.55 + 0.45 * sin(hud_owner._pulse_time * 7.5)
+		var dragging := not hud_owner.drag_item.is_empty()
+		var drag_st := String(hud_owner.drag_item.get("slot_type", "")) if dragging else ""
+		var local_mouse := get_local_mouse_position()
+
+		# Calcula posicoes 2D projetadas dos 3 pontos 3D reais no corpo da Miriam (Costas, Cinto Dir., Cinto Esq.)
+		var anchors := hud_owner.get_projected_body_anchors(size)
+		slot_rects.clear()
+		slot_facing.clear()
+
+		var specs := [
+			{"key": "back",            "short": "COSTAS",     "sub": "Arma Grande", "box": Vector2(114, 48)},
+			{"key": "belt_pistol",     "short": "CINTO DIR.", "sub": "Arma Curta",  "box": Vector2(104, 44)},
+			{"key": "belt_flashlight", "short": "CINTO ESQ.", "sub": "Lanterna",    "box": Vector2(104, 44)},
+		]
+
+		var need_turn_hint := ""
+		for sp in specs:
+			var sk: String = String(sp["key"])
+			var ainfo: Dictionary = anchors.get(sk, {"pos": size * 0.5, "facing": 1.0})
+			var anchor_pt: Vector2 = ainfo["pos"]
+			var facing: float = float(ainfo["facing"])
+			slot_facing[sk] = facing
+
+			var bsz: Vector2 = sp["box"]
+			var is_target := dragging and (drag_st == sk)
+			var is_source := dragging and (hud_owner.drag_source_zone == sk)
+			var it: Dictionary = hud_owner.body_slots.get(sk, {})
+
+			# Posiciona o cartao do slot levemente afastado da silhueta sem sair das bordas
+			var side_off := Vector2(0.0, -26.0)
+			if sk == "back":
+				side_off = Vector2(-92.0, -48.0) if (is_target and facing > 0.05) else Vector2(-92.0, -34.0)
+			elif sk == "belt_pistol":
+				side_off = Vector2(-96.0, 4.0) if anchor_pt.x < size.x * 0.52 else Vector2(96.0, 4.0)
+			elif sk == "belt_flashlight":
+				side_off = Vector2(96.0, 4.0) if anchor_pt.x >= size.x * 0.48 else Vector2(-96.0, 4.0)
+
+			var box_center := Vector2(
+				clampf(anchor_pt.x + side_off.x, bsz.x * 0.5 + 8.0, size.x - bsz.x * 0.5 - 8.0),
+				clampf(anchor_pt.y + side_off.y, bsz.y * 0.5 + 26.0, size.y - bsz.y * 0.5 - 38.0)
+			)
+			var box_rect := Rect2(box_center - bsz * 0.5, bsz)
+			slot_rects[sk] = box_rect
+
+			var visible_side := facing > -0.10
+			var alpha := 1.0 if (visible_side or is_target) else 0.34
+			var hovered := box_rect.grow(10.0 if is_target else 0.0).has_point(local_mouse)
+
+			# Se o jogador puxou um item para um slot virado de costas, mostra aviso diegetico para girar!
+			if is_target and facing <= 0.12:
+				need_turn_hint = "↻ VIRE MIRIAM PARA AS COSTAS (Botão Dir. ou passe sobre [COSTAS])" if sk == "back" else "↻ GIRE MIRIAM PARA ENCAIXAR NO CINTO (Botão Dir. ou [FRENTE])"
+
+			# Alvo 3D pulsante DIRETAMENTE sobre o ponto do corpo quando arrasta o item correspondente!
+			if is_target:
+				var ring_r := (26.0 if sk == "back" else 20.0) + 4.0 * pulse
+				var ring_col := Color("#4ade80") if hovered else Color("#f5c249")
+				if facing <= 0.12:
+					ring_col = Color(0.95, 0.72, 0.28, 0.45)
+				draw_circle(anchor_pt, ring_r + 4.0, Color(ring_col.r, ring_col.g, ring_col.b, 0.16 * ring_col.a * pulse))
+				draw_arc(anchor_pt, ring_r, 0.0, TAU, 32, ring_col, 2.8, true)
+				draw_arc(anchor_pt, ring_r * 0.55, 0.0, TAU, 24, Color(ring_col.r, ring_col.g, ring_col.b, 0.65 * ring_col.a), 1.6, true)
+
+			# Pino diegetico no ponto 3D + linha guia fina de latao ate o cartao do slot
+			var pin_col := Color("#f5c249", alpha) if (is_target or not it.is_empty()) else Color("#64748b", alpha)
+			draw_line(anchor_pt, box_center, Color(pin_col.r, pin_col.g, pin_col.b, 0.55 * alpha), 1.3)
+			draw_circle(anchor_pt, 4.0, pin_col)
+
+			# Cartao do slot corporal
+			var bg := Color(0.06, 0.08, 0.12, 0.88 * alpha)
+			var brd := Color("#475569", alpha)
+			var bw := 1.3
+			if is_target:
+				bg = Color(0.14, 0.25, 0.18, 0.94) if hovered else Color(0.22, 0.17, 0.08, 0.92)
+				brd = Color("#4ade80") if hovered else Color("#f5c249").lightened(0.18 * pulse)
+				bw = 2.6
+			elif not it.is_empty() and not is_source:
+				var is_sel := String(it.get("id", "")) == hud_owner.selected_id
+				var is_active := String(it.get("id", "")) == hud_owner.equipped_weapon_id
+				bg = Color(0.10, 0.13, 0.19, 0.92 * alpha)
+				brd = Color("#f5c249", alpha) if (is_sel or is_active) else Color("#8a7446", alpha)
+				bw = 2.0 if (is_sel or hovered) else 1.4
+
+			draw_rect(box_rect, bg, true)
+			draw_rect(box_rect, brd, false, bw)
+
+			if fnt:
+				var hdr_txt := "SOLTE AQUI!" if (is_target and hovered) else String(sp["short"])
+				var hdr_col := Color("#4ade80") if (is_target and hovered) else (Color("#fde047") if is_target else Color("#c9a15a", alpha))
+				draw_string(fnt, Vector2(box_rect.position.x + 6, box_rect.position.y + 12), hdr_txt, HORIZONTAL_ALIGNMENT_LEFT, int(bsz.x - 10), 9, hdr_col)
+				if not it.is_empty() and not is_source:
+					var ik := String(it.get("icon_key", it.get("id", "")))
+					var tex: Texture2D = hud_owner.item_icon_textures.get(ik, null)
+					if tex:
+						var ts := tex.get_size()
+						var avail := Vector2(bsz.x - 14.0, bsz.y - 20.0)
+						var sc := minf(avail.x / maxf(ts.x, 1.0), avail.y / maxf(ts.y, 1.0))
+						var dw := ts.x * sc
+						var dh := ts.y * sc
+						var ic := Vector2(box_rect.position.x + bsz.x * 0.5, box_rect.position.y + 14.0 + avail.y * 0.5)
+						draw_texture_rect(tex, Rect2(ic.x - dw * 0.5, ic.y - dh * 0.5, dw, dh), false, Color(1, 1, 1, alpha))
+					var is_active_w := String(it.get("id", "")) == hud_owner.equipped_weapon_id
+					if is_active_w:
+						draw_string(fnt, Vector2(box_rect.position.x + 4, box_rect.end.y - 4), "NA MÃO", HORIZONTAL_ALIGNMENT_RIGHT, int(bsz.x - 8), 8, Color("#4ade80", alpha))
+				else:
+					draw_string(fnt, Vector2(box_rect.position.x + 6, box_rect.position.y + 30), String(sp["sub"]), HORIZONTAL_ALIGNMENT_LEFT, int(bsz.x - 10), 9, Color("#64748b", alpha))
+
+		# Banner diegetico de instrucao de giro quando o jogador puxa arma para um lado virado!
+		if need_turn_hint != "" and fnt:
+			var b_rect := Rect2(14.0, 8.0, size.x - 28.0, 22.0)
+			draw_rect(b_rect, Color(0.24, 0.16, 0.04, 0.92), true)
+			draw_rect(b_rect, Color("#f5c249"), false, 1.6)
+			draw_string(fnt, Vector2(b_rect.position.x + 4, b_rect.position.y + 15), need_turn_hint, HORIZONTAL_ALIGNMENT_CENTER, int(b_rect.size.x - 8), 10, Color("#fef3c7"))
+		elif not dragging and fnt:
+			var hint_rot := "Arraste sobre Miriam para girar 360° • Puxe itens para equipar"
+			draw_string(fnt, Vector2(6, 16), hint_rot, HORIZONTAL_ALIGNMENT_CENTER, int(size.x - 12), 9, Color(0.76, 0.80, 0.86, 0.72))
 
 
 func _ready() -> void:
@@ -331,6 +618,11 @@ func _ready() -> void:
 	_load_ui_textures()
 	reset_case_defaults()
 	_build_ui()
+
+
+func _exit_tree() -> void:
+	if preview_vp:
+		preview_vp.render_target_update_mode = SubViewport.UPDATE_DISABLED
 
 
 func _load_ui_textures() -> void:
@@ -346,138 +638,673 @@ func _load_ui_textures() -> void:
 			item_icon_textures[String(ik)] = load(ip) as Texture2D
 
 
+func _make_item_catalog() -> Dictionary:
+	return {
+		"glock": {
+			"id": "glock", "icon_key": "glock", "name": "Pistola Glock 19", "short": "Glock 19",
+			"desc": "Arma curta 9mm (pente 12). Encaixa no coldre direito do cinto; precisa e leve.",
+			"category": "weapon", "slot_type": "belt_pistol", "qty": 0, "can_discard": false,
+		},
+		"shotgun": {
+			"id": "shotgun", "icon_key": "shotgun", "name": "Escopeta Cano Duplo", "short": "Escopeta",
+			"desc": "Arma grande 12ga (2 cartuchos). Encaixa nas costas; dispara 5 balins e arremessa zumbis.",
+			"category": "weapon", "slot_type": "back", "qty": 0, "can_discard": false,
+		},
+		"rifle": {
+			"id": "rifle", "icon_key": "rifle", "name": "Rifle M4 5.56", "short": "Rifle M4",
+			"desc": "Arma grande 5.56mm (pente 20). Encaixa nas costas; alta cadência e dano 2×/3×.",
+			"category": "weapon", "slot_type": "back", "qty": 0, "can_discard": false,
+		},
+		"flashlight": {
+			"id": "flashlight", "icon_key": "flashlight", "name": "Lanterna Tática LED", "short": "Lanterna",
+			"desc": "Iluminação tática na mão esquerda [F]. Encaixa no suporte esquerdo do cinto.",
+			"category": "gear", "slot_type": "belt_flashlight", "qty": 0, "can_discard": false,
+		},
+		"ammo_9mm": {
+			"id": "ammo_9mm", "icon_key": "ammo_9mm", "name": "Munição 9mm (Glock)", "short": "9mm",
+			"desc": "Cartuchos 9mm Parabellum usados ao recarregar a Glock 19 [R]. Vai nos Bolsos.",
+			"category": "ammo", "slot_type": "pocket", "qty": 24, "can_discard": true,
+		},
+		"ammo_shotgun": {
+			"id": "ammo_shotgun", "icon_key": "ammo_shotgun", "name": "Cartuchos 12ga", "short": "12ga",
+			"desc": "Cartuchos calibre 12 usados ao recarregar a Escopeta [R]. Vai nos Bolsos.",
+			"category": "ammo", "slot_type": "pocket", "qty": 12, "can_discard": true,
+		},
+		"ammo_rifle": {
+			"id": "ammo_rifle", "icon_key": "ammo_rifle", "name": "Munição 5.56 (Rifle)", "short": "5.56mm",
+			"desc": "Cartuchos 5.56×45mm usados ao recarregar o Rifle M4 [R]. Vai nos Bolsos.",
+			"category": "ammo", "slot_type": "pocket", "qty": 40, "can_discard": true,
+		},
+		"first_aid_spray": {
+			"id": "first_aid_spray", "icon_key": "first_aid_spray", "name": "Spray Primeiros Socorros", "short": "Spray",
+			"desc": "Restaura 100% da saúde de Miriam (3/3 SAUDÁVEL). Vai nos Bolsos.",
+			"category": "heal", "slot_type": "pocket", "heal": 3, "qty": 1, "can_discard": true,
+		},
+		"green_herb": {
+			"id": "green_herb", "icon_key": "green_herb", "name": "Erva Verde Medicinal", "short": "Erva",
+			"desc": "Restaura +1 nível de saúde de Miriam (trata 1 mordida). Vai nos Bolsos.",
+			"category": "heal", "slot_type": "pocket", "heal": 1, "qty": 1, "can_discard": true,
+		},
+		"combat_knife": {
+			"id": "combat_knife", "icon_key": "combat_knife", "name": "Faca de Combate", "short": "Faca",
+			"desc": "Lâmina reserva de sobrevivência para emergências sem munição. Vai nos Bolsos.",
+			"category": "gear", "slot_type": "pocket", "qty": 0, "can_discard": false,
+		},
+		"warehouse_key": {
+			"id": "warehouse_key", "icon_key": "warehouse_key", "name": "Chave do Setor B", "short": "Chave",
+			"desc": "Chave de latão da porta metálica industrial do depósito. Vai nos Bolsos.",
+			"category": "key", "slot_type": "pocket", "qty": 0, "can_discard": false,
+		},
+		"pouch_upgrade": {
+			"id": "pouch_upgrade", "icon_key": "", "name": "Pochete Tática (+2 Bolsos)", "short": "Pochete +2",
+			"desc": "Upgrade de equipamento! Arraste para um espaço bloqueado dos Bolsos (ou clique Usar) para aumentar para 8 bolsos.",
+			"category": "upgrade", "slot_type": "upgrade", "add_slots": 2, "qty": 1, "can_discard": false,
+		},
+	}
+
+
 func reset_case_defaults() -> void:
-	_held_item = {}
+	cancel_drag()
+	pocket_capacity = BASE_POCKET_CAPACITY
 	equipped_weapon_id = "glock"
 	selected_id = "glock"
-	items = [
-		{
-			"id": "glock",
-			"icon_key": "glock",
-			"name": "Pistola Glock 19",
-			"short": "Glock 19",
-			"desc": "Arma padrão 9mm (pente 12). Foco rápido e estável em movimento; perfeita para tiros precisos.",
-			"category": "weapon",
-			"w": 2, "h": 2, "x": 0, "y": 0, "rotated": false,
-			"equipped": true, "qty": 0, "can_discard": false,
-		},
-		{
-			"id": "rifle",
-			"icon_key": "rifle",
-			"name": "Rifle M4 5.56",
-			"short": "Rifle M4",
-			"desc": "Carabina tática 5.56mm (pente 20). Alta cadência, dano 2× (crítico 3×) e excelente alcance.",
-			"category": "weapon",
-			"w": 4, "h": 2, "x": 2, "y": 0, "rotated": false,
-			"equipped": false, "qty": 0, "can_discard": false,
-		},
-		{
-			"id": "ammo_9mm",
-			"icon_key": "ammo_9mm",
-			"name": "Munição 9mm (Glock)",
-			"short": "9mm",
-			"desc": "Cartuchos 9mm Parabellum usados automaticamente ao recarregar a Glock 19 [R].",
-			"category": "ammo",
-			"w": 2, "h": 1, "x": 6, "y": 0, "rotated": false,
-			"equipped": false, "qty": 24, "can_discard": true,
-		},
-		{
-			"id": "ammo_rifle",
-			"icon_key": "ammo_rifle",
-			"name": "Munição 5.56 (Rifle)",
-			"short": "5.56mm",
-			"desc": "Cartuchos militares 5.56×45mm usados automaticamente ao recarregar o Rifle M4 [R].",
-			"category": "ammo",
-			"w": 2, "h": 1, "x": 6, "y": 1, "rotated": false,
-			"equipped": false, "qty": 40, "can_discard": true,
-		},
-		{
-			"id": "shotgun",
-			"icon_key": "shotgun",
-			"name": "Escopeta Cano Duplo",
-			"short": "Escopeta 12ga",
-			"desc": "Escopeta clássica cano duplo (2 cartuchos). Dispara 5 balins simultâneos e arremessa zumbis em ragdoll!",
-			"category": "weapon",
-			"w": 4, "h": 1, "x": 0, "y": 2, "rotated": false,
-			"equipped": false, "qty": 0, "can_discard": false,
-		},
-		{
-			"id": "ammo_shotgun",
-			"icon_key": "ammo_shotgun",
-			"name": "Cartuchos 12ga",
-			"short": "12ga",
-			"desc": "Cartuchos de escopeta calibre 12 usados automaticamente ao recarregar a Escopeta [R].",
-			"category": "ammo",
-			"w": 2, "h": 1, "x": 4, "y": 2, "rotated": false,
-			"equipped": false, "qty": 12, "can_discard": true,
-		},
-		{
-			"id": "first_aid_spray",
-			"icon_key": "first_aid_spray",
-			"name": "Spray Primeiros Socorros",
-			"short": "Spray",
-			"desc": "Restaura 100% da saúde de Miriam (3/3 SAUDÁVEL), limpando ferimentos graves.",
-			"category": "heal",
-			"heal": 3,
-			"w": 1, "h": 2, "x": 6, "y": 2, "rotated": false,
-			"equipped": false, "qty": 1, "can_discard": true,
-		},
-		{
-			"id": "combat_knife",
-			"icon_key": "combat_knife",
-			"name": "Faca de Combate",
-			"short": "Faca",
-			"desc": "Lâmina tática de reserva contra emergências sem munição.",
-			"category": "gear",
-			"w": 1, "h": 2, "x": 7, "y": 2, "rotated": false,
-			"equipped": false, "qty": 0, "can_discard": false,
-		},
-		{
-			"id": "flashlight",
-			"icon_key": "flashlight",
-			"name": "Lanterna Tática LED",
-			"short": "Lanterna",
-			"desc": "Apoio na mão esquerda em postura Harries. Pressione [F] para alternar.",
-			"category": "gear",
-			"w": 2, "h": 1, "x": 0, "y": 3, "rotated": false,
-			"equipped": true, "qty": 0, "can_discard": false,
-		},
-		{
-			"id": "green_herb",
-			"icon_key": "green_herb",
-			"name": "Erva Verde Medicinal",
-			"short": "Erva",
-			"desc": "Restaura +1 nível de saúde de Miriam (trata uma mordida leve).",
-			"category": "heal",
-			"heal": 1,
-			"w": 1, "h": 1, "x": 2, "y": 3, "rotated": false,
-			"equipped": false, "qty": 1, "can_discard": true,
-		},
-		{
-			"id": "warehouse_key",
-			"icon_key": "warehouse_key",
-			"name": "Chave do Setor B",
-			"short": "Chave",
-			"desc": "Chave pesada de latão da porta metálica industrial do depósito.",
-			"category": "key",
-			"w": 1, "h": 1, "x": 3, "y": 3, "rotated": false,
-			"equipped": false, "qty": 0, "can_discard": false,
-		},
-	]
-	if grid_canvas:
-		grid_canvas.queue_redraw()
-	_refresh_inspector()
+	var cat := _make_item_catalog()
+
+	body_slots = {
+		"back": (cat["shotgun"] as Dictionary).duplicate(true),
+		"belt_pistol": (cat["glock"] as Dictionary).duplicate(true),
+		"belt_flashlight": (cat["flashlight"] as Dictionary).duplicate(true),
+	}
+
+	pocket_slots.clear()
+	for _i in range(MAX_POCKET_CAPACITY):
+		pocket_slots.append({})
+	pocket_slots[0] = (cat["ammo_9mm"] as Dictionary).duplicate(true)
+	pocket_slots[1] = (cat["ammo_shotgun"] as Dictionary).duplicate(true)
+	pocket_slots[2] = (cat["first_aid_spray"] as Dictionary).duplicate(true)
+	pocket_slots[3] = (cat["green_herb"] as Dictionary).duplicate(true)
+
+	chest_slots.clear()
+	for _j in range(CHEST_CAPACITY):
+		chest_slots.append({})
+	chest_slots[0] = (cat["rifle"] as Dictionary).duplicate(true)
+	chest_slots[1] = (cat["ammo_rifle"] as Dictionary).duplicate(true)
+	chest_slots[2] = (cat["pouch_upgrade"] as Dictionary).duplicate(true)
+	chest_slots[3] = (cat["combat_knife"] as Dictionary).duplicate(true)
+	chest_slots[4] = (cat["warehouse_key"] as Dictionary).duplicate(true)
+
+	_emit_loadout_sync()
+	_refresh_all_views()
+
+
+func get_back_weapon_id() -> String:
+	return String((body_slots.get("back", {}) as Dictionary).get("id", ""))
+
+
+func get_belt_pistol_id() -> String:
+	return String((body_slots.get("belt_pistol", {}) as Dictionary).get("id", ""))
+
+
+func has_belt_flashlight() -> bool:
+	return not (body_slots.get("belt_flashlight", {}) as Dictionary).is_empty()
+
+
+func _emit_loadout_sync() -> void:
+	_sync_preview_3d_holsters()
+	loadout_changed.emit(get_back_weapon_id(), get_belt_pistol_id(), has_belt_flashlight())
 
 
 func set_equipped_weapon_visual(weapon_id: String) -> void:
 	equipped_weapon_id = weapon_id
-	for it in items:
-		if String(it.get("category", "")) == "weapon":
-			it["equipped"] = (String(it["id"]) == weapon_id)
-	if grid_canvas:
-		grid_canvas.queue_redraw()
-	_refresh_inspector()
 	_refresh_dock_weapon_visual()
+	_refresh_all_views()
+
+
+func get_slot_item(zone: String, idx: int) -> Dictionary:
+	if zone in ["back", "belt_pistol", "belt_flashlight"]:
+		return body_slots.get(zone, {}) as Dictionary
+	if zone == "pocket" and idx >= 0 and idx < pocket_slots.size():
+		return pocket_slots[idx]
+	if zone == "chest" and idx >= 0 and idx < chest_slots.size():
+		return chest_slots[idx]
+	return {}
+
+
+func _set_slot_item(zone: String, idx: int, it: Dictionary) -> void:
+	if zone in ["back", "belt_pistol", "belt_flashlight"]:
+		body_slots[zone] = it
+	elif zone == "pocket" and idx >= 0 and idx < pocket_slots.size():
+		pocket_slots[idx] = it
+	elif zone == "chest" and idx >= 0 and idx < chest_slots.size():
+		chest_slots[idx] = it
+
+
+func _find_item_location(item_id: String) -> Dictionary:
+	for sk in ["back", "belt_pistol", "belt_flashlight"]:
+		var bi: Dictionary = body_slots.get(sk, {})
+		if String(bi.get("id", "")) == item_id:
+			return {"zone": sk, "idx": -1, "item": bi}
+	for i in range(pocket_capacity):
+		if String(pocket_slots[i].get("id", "")) == item_id:
+			return {"zone": "pocket", "idx": i, "item": pocket_slots[i]}
+	for j in range(chest_slots.size()):
+		if String(chest_slots[j].get("id", "")) == item_id:
+			return {"zone": "chest", "idx": j, "item": chest_slots[j]}
+	return {}
+
+
+func _find_first_empty_slot(zone: String) -> int:
+	if zone == "pocket":
+		for i in range(pocket_capacity):
+			if pocket_slots[i].is_empty():
+				return i
+	elif zone == "chest":
+		for j in range(chest_slots.size()):
+			if chest_slots[j].is_empty():
+				return j
+	return -1
+
+
+func get_used_pockets() -> int:
+	var c := 0
+	for i in range(pocket_capacity):
+		if not pocket_slots[i].is_empty():
+			c += 1
+	return c
+
+
+func get_used_chest() -> int:
+	var c := 0
+	for it in chest_slots:
+		if not it.is_empty():
+			c += 1
+	return c
+
+
+func get_reserve_ammo(ammo_prefix: String) -> int:
+	# Municao disponivel nos Bolsos da Miriam (se o jogador guardou no Bau, precisa pegar no Bau!)
+	var total := 0
+	for i in range(pocket_capacity):
+		var it := pocket_slots[i]
+		if (not it.is_empty()) and String(it.get("id", "")).begins_with(ammo_prefix):
+			total += int(it.get("qty", 0))
+	return total
+
+
+func consume_reserve_ammo(ammo_prefix: String, needed: int) -> int:
+	if needed <= 0:
+		return 0
+	var taken := 0
+	for i in range(pocket_capacity):
+		var it := pocket_slots[i]
+		if (not it.is_empty()) and String(it.get("id", "")).begins_with(ammo_prefix):
+			var avail := int(it.get("qty", 0))
+			var take := mini(avail, needed - taken)
+			it["qty"] = avail - take
+			taken += take
+			if int(it["qty"]) <= 0:
+				pocket_slots[i] = {}
+			if taken >= needed:
+				break
+	_refresh_all_views()
+	return taken
+
+
+func apply_pocket_upgrade(add_slots: int = 2) -> bool:
+	if pocket_capacity >= MAX_POCKET_CAPACITY:
+		return false
+	pocket_capacity = mini(MAX_POCKET_CAPACITY, pocket_capacity + add_slots)
+	show_notice("Upgrade instalado! Bolsos expandidos para %d espaços!" % pocket_capacity, 2.4, true)
+	play_ui_click.emit(1.25)
+	_refresh_all_views()
+	return true
+
+
+func use_item_by_id(item_id: String) -> bool:
+	var loc := _find_item_location(item_id)
+	if loc.is_empty():
+		return false
+	var zone: String = String(loc["zone"])
+	var idx: int = int(loc["idx"])
+	var it: Dictionary = loc["item"]
+	var cat := String(it.get("category", ""))
+
+	if cat == "upgrade":
+		if not apply_pocket_upgrade(int(it.get("add_slots", 2))):
+			return false
+		_set_slot_item(zone, idx, {})
+		selected_id = get_belt_pistol_id() if get_belt_pistol_id() != "" else get_back_weapon_id()
+		_refresh_all_views()
+		return true
+
+	if cat == "heal":
+		if zone == "chest":
+			show_notice("Passe o item de cura para os Bolsos antes de usar (ou use daqui).", 1.8)
+		if _hp >= _max_hp or _is_dead:
+			show_notice("Saúde de Miriam já está cheia!", 1.8)
+			return false
+		var heal_amt := int(it.get("heal", 1))
+		it["qty"] = int(it.get("qty", 1)) - 1
+		if int(it["qty"]) <= 0:
+			_set_slot_item(zone, idx, {})
+		item_used.emit(item_id, heal_amt)
+		play_ui_click.emit(1.18)
+		_refresh_all_views()
+		return true
+
+	if cat == "weapon":
+		if zone in ["back", "belt_pistol"]:
+			weapon_equipped.emit(item_id)
+			play_ui_click.emit(1.06)
+			_refresh_all_views()
+			return true
+		elif zone == "chest" and chest_open:
+			var target_slot := String(it.get("slot_type", "back"))
+			return move_item_between("chest", idx, target_slot, -1)
+	return false
+
+
+func move_item_between(src_zone: String, src_idx: int, dst_zone: String, dst_idx: int) -> bool:
+	if src_zone == dst_zone and src_idx == dst_idx:
+		return false
+	if (src_zone == "chest" or dst_zone == "chest") and not chest_open:
+		show_notice("Aproxime-se do Baú no depósito [E] para mover itens do Baú!", 2.0, true)
+		return false
+
+	var src_item := get_slot_item(src_zone, src_idx)
+	if src_item.is_empty():
+		return false
+	var st := String(src_item.get("slot_type", "pocket"))
+
+	# Upgrade solto em slot bloqueado dos bolsos expande automaticamente!
+	if dst_zone == "pocket" and dst_idx >= pocket_capacity:
+		if st == "upgrade":
+			if apply_pocket_upgrade(int(src_item.get("add_slots", 2))):
+				_set_slot_item(src_zone, src_idx, {})
+				_refresh_all_views()
+				return true
+		show_notice("Espaço bloqueado! Instale uma Pochete/Mochila de upgrade para liberar.", 2.0, true)
+		return false
+
+	# Validacao realista de onde cada item encaixa!
+	if dst_zone in ["back", "belt_pistol", "belt_flashlight"]:
+		if st != dst_zone:
+			var want_lbl := String(SLOT_LABELS.get(st, "outro espaço"))
+			show_notice("%s não encaixa aqui — coloque em: %s!" % [String(src_item.get("short", "")), want_lbl], 2.2, true)
+			play_ui_click.emit(0.72)
+			return false
+	elif dst_zone == "pocket":
+		if st != "pocket":
+			if st == "upgrade":
+				if apply_pocket_upgrade(int(src_item.get("add_slots", 2))):
+					_set_slot_item(src_zone, src_idx, {})
+					_refresh_all_views()
+					return true
+			var want_lbl2 := String(SLOT_LABELS.get(st, "outro espaço"))
+			show_notice("%s não cabe nos Bolsos — coloque em: %s!" % [String(src_item.get("short", "")), want_lbl2], 2.2, true)
+			play_ui_click.emit(0.72)
+			return false
+
+	var dst_item := get_slot_item(dst_zone, dst_idx)
+	# Se destino esta ocupado, verifica se o item que vai voltar para src_zone cabe la!
+	if not dst_item.is_empty():
+		var dst_st := String(dst_item.get("slot_type", "pocket"))
+		if src_zone in ["back", "belt_pistol", "belt_flashlight"] and dst_st != src_zone:
+			# Se nao cabe de volta no slot corporal de origem, tenta guardar o destino no Bau (se aberto)
+			if chest_open:
+				var free_c := _find_first_empty_slot("chest")
+				if free_c >= 0:
+					_set_slot_item("chest", free_c, dst_item)
+					_set_slot_item(dst_zone, dst_idx, src_item)
+					_set_slot_item(src_zone, src_idx, {})
+					selected_id = String(src_item.get("id", ""))
+					play_ui_click.emit(1.08)
+					_emit_loadout_sync()
+					_refresh_all_views()
+					return true
+			show_notice("Não é possível trocar esses itens de lugar!", 1.8, true)
+			return false
+		if src_zone == "pocket" and dst_st != "pocket":
+			show_notice("Esse item não cabe nos Bolsos!", 1.8, true)
+			return false
+
+	_set_slot_item(dst_zone, dst_idx, src_item)
+	_set_slot_item(src_zone, src_idx, dst_item)
+	selected_id = String(src_item.get("id", ""))
+	play_ui_click.emit(1.10)
+
+	# Mensagem tatil confirmando encaixe no corpo 3D
+	if dst_zone == "back":
+		show_notice("%s colocada nas Costas!" % String(src_item.get("name", "")), 1.8, true)
+	elif dst_zone == "belt_pistol":
+		show_notice("%s encaixada no Cinto Direito!" % String(src_item.get("name", "")), 1.8, true)
+	elif dst_zone == "belt_flashlight":
+		show_notice("Lanterna presa no Cinto Esquerdo!", 1.8, true)
+	elif dst_zone == "chest":
+		show_notice("%s guardada no Baú." % String(src_item.get("short", "")), 1.5, true)
+
+	if src_zone in ["back", "belt_pistol", "belt_flashlight"] or dst_zone in ["back", "belt_pistol", "belt_flashlight"]:
+		_emit_loadout_sync()
+	_refresh_all_views()
+	return true
+
+
+func _start_drag_from(zone: String, idx: int, mouse_pos: Vector2) -> void:
+	var it := get_slot_item(zone, idx)
+	if it.is_empty():
+		return
+	selected_id = String(it.get("id", ""))
+	drag_item = it
+	drag_source_zone = zone
+	drag_source_idx = idx
+	_drag_press_pos = mouse_pos
+	_drag_moved = false
+	_update_drag_ghost(mouse_pos)
+	play_ui_click.emit(1.12)
+	_refresh_all_views()
+
+
+func cancel_drag() -> void:
+	drag_item = {}
+	drag_source_zone = ""
+	drag_source_idx = -1
+	_drag_moved = false
+	if drag_ghost:
+		drag_ghost.visible = false
+	_refresh_all_views()
+
+
+func try_drop_on_body_slot(target_slot: String) -> bool:
+	if drag_item.is_empty():
+		return false
+	var ok := move_item_between(drag_source_zone, drag_source_idx, target_slot, -1)
+	cancel_drag()
+	return ok
+
+
+func _on_slot_mouse_down(zone: String, idx: int, mouse_pos: Vector2) -> void:
+	if not drag_item.is_empty():
+		move_item_between(drag_source_zone, drag_source_idx, zone, idx)
+		cancel_drag()
+		return
+	var it := get_slot_item(zone, idx)
+	if it.is_empty():
+		return
+	_start_drag_from(zone, idx, mouse_pos)
+
+
+func _on_slot_mouse_up(zone: String, idx: int) -> void:
+	if drag_item.is_empty():
+		return
+	if _drag_moved:
+		if not (zone == drag_source_zone and idx == drag_source_idx):
+			move_item_between(drag_source_zone, drag_source_idx, zone, idx)
+		cancel_drag()
+	else:
+		# Clique simples sem arrastar apenas seleciona o item no inspetor (cancela arraste)
+		cancel_drag()
+
+
+func _on_slot_double_click(zone: String, idx: int) -> void:
+	cancel_drag()
+	var it := get_slot_item(zone, idx)
+	if it.is_empty():
+		return
+	var id := String(it.get("id", ""))
+	var st := String(it.get("slot_type", "pocket"))
+	if zone == "chest" and chest_open:
+		if st in ["back", "belt_pistol", "belt_flashlight"]:
+			# Se for arma grande, gira Miriam suavemente para mostrar encaixe nas costas!
+			if st == "back":
+				spin_miriam_to(PI)
+			move_item_between("chest", idx, st, -1)
+			return
+		elif st == "pocket":
+			var free_p := _find_first_empty_slot("pocket")
+			if free_p >= 0:
+				move_item_between("chest", idx, "pocket", free_p)
+			else:
+				show_notice("Bolsos cheios (%d/%d)! Guarde algo no Baú ou instale uma Pochete." % [get_used_pockets(), pocket_capacity], 2.2, true)
+			return
+	use_item_by_id(id)
+
+
+func _on_slot_right_click(zone: String, idx: int) -> void:
+	if not drag_item.is_empty():
+		cancel_drag()
+		return
+	var it := get_slot_item(zone, idx)
+	if it.is_empty():
+		return
+	selected_id = String(it.get("id", ""))
+	if zone == "pocket" and chest_open:
+		var free_c := _find_first_empty_slot("chest")
+		if free_c >= 0:
+			move_item_between("pocket", idx, "chest", free_c)
+			return
+	_on_slot_double_click(zone, idx)
+
+
+func _on_body_slot_double_click(slot_key: String) -> void:
+	cancel_drag()
+	var it: Dictionary = body_slots.get(slot_key, {})
+	if it.is_empty():
+		return
+	var wid := String(it.get("id", ""))
+	if slot_key in ["back", "belt_pistol"] and wid != "":
+		weapon_equipped.emit(wid)
+		play_ui_click.emit(1.06)
+		_refresh_all_views()
+
+
+func spin_miriam_to(target_yaw: float) -> void:
+	turntable_target_yaw = target_yaw
+	_turntable_auto_spin = true
+
+
+func _input(event: InputEvent) -> void:
+	if not is_open:
+		return
+	if event is InputEventMouseMotion:
+		if not drag_item.is_empty():
+			if event.position.distance_to(_drag_press_pos) > 8.0:
+				_drag_moved = true
+			_update_drag_ghost(event.position)
+	elif event is InputEventMouseButton and (not event.pressed):
+		if event.button_index == MOUSE_BUTTON_RIGHT:
+			_spin_dragging = false
+		elif event.button_index == MOUSE_BUTTON_LEFT:
+			_spin_dragging = false
+			if not drag_item.is_empty() and _drag_moved:
+				_resolve_global_drop(event.position)
+	elif event is InputEventKey and event.pressed and not event.echo:
+		if event.keycode == KEY_A or event.keycode == KEY_LEFT:
+			turntable_yaw -= 0.55
+			turntable_target_yaw = turntable_yaw
+			_turntable_auto_spin = false
+		elif event.keycode == KEY_D or event.keycode == KEY_RIGHT:
+			turntable_yaw += 0.55
+			turntable_target_yaw = turntable_yaw
+			_turntable_auto_spin = false
+
+
+func _resolve_global_drop(global_mouse: Vector2) -> void:
+	if drag_item.is_empty():
+		return
+	# 1. Soltou sobre o palco 3D da Miriam (Costas / Cinto Dir. / Cinto Esq.)?
+	if body_overlay and body_overlay.get_global_rect().has_point(global_mouse):
+		var local_pt := global_mouse - body_overlay.get_global_rect().position
+		var hit_slot := body_overlay._hit_test_body_slot(local_pt)
+		if hit_slot != "":
+			try_drop_on_body_slot(hit_slot)
+			return
+		# Se soltou no corpo 3D fora de um box exato mas o slot valido esta visivel, encaixa suavemente!
+		var dst_st := String(drag_item.get("slot_type", ""))
+		if dst_st in ["back", "belt_pistol", "belt_flashlight"]:
+			var fac := float(body_overlay.slot_facing.get(dst_st, 0.0))
+			if fac > 0.05:
+				try_drop_on_body_slot(dst_st)
+				return
+			else:
+				show_notice("Vire Miriam para o lado certo antes de encaixar! (Botão Dir. ou clique em COSTAS)", 2.2, true)
+				spin_miriam_to(PI if dst_st == "back" else 0.18)
+				cancel_drag()
+				return
+
+	# 2. Soltou sobre algum slot dos Bolsos?
+	for s_ctrl in pocket_slot_ctrls:
+		if s_ctrl.get_global_rect().has_point(global_mouse):
+			move_item_between(drag_source_zone, drag_source_idx, "pocket", s_ctrl.slot_idx)
+			cancel_drag()
+			return
+	if pockets_panel and pockets_panel.get_global_rect().has_point(global_mouse):
+		var st := String(drag_item.get("slot_type", ""))
+		if st == "upgrade":
+			use_item_by_id(String(drag_item.get("id", "")))
+			cancel_drag()
+			return
+		var fp := _find_first_empty_slot("pocket")
+		if fp >= 0:
+			move_item_between(drag_source_zone, drag_source_idx, "pocket", fp)
+			cancel_drag()
+			return
+
+	# 3. Soltou sobre algum slot do Bau (se Bau aberto)?
+	if chest_open:
+		for c_ctrl in chest_slot_ctrls:
+			if c_ctrl.get_global_rect().has_point(global_mouse):
+				move_item_between(drag_source_zone, drag_source_idx, "chest", c_ctrl.slot_idx)
+				cancel_drag()
+				return
+		if right_panel and right_panel.get_global_rect().has_point(global_mouse):
+			var fc := _find_first_empty_slot("chest")
+			if fc >= 0:
+				move_item_between(drag_source_zone, drag_source_idx, "chest", fc)
+				cancel_drag()
+				return
+
+	cancel_drag()
+
+
+func _update_drag_ghost(global_mouse: Vector2) -> void:
+	if not drag_ghost:
+		return
+	if drag_item.is_empty() or not _drag_moved:
+		drag_ghost.visible = false
+		return
+	drag_ghost.visible = true
+	drag_ghost.position = global_mouse + Vector2(12, -18)
+	var ik := String(drag_item.get("icon_key", drag_item.get("id", "")))
+	if drag_ghost_icon:
+		drag_ghost_icon.texture = item_icon_textures.get(ik, null)
+		drag_ghost_icon.visible = drag_ghost_icon.texture != null
+	if drag_ghost_lbl:
+		var st := String(drag_item.get("slot_type", "pocket"))
+		drag_ghost_lbl.text = "%s\n→ %s" % [String(drag_item.get("short", "")), String(SLOT_LABELS.get(st, ""))]
+
+
+func _process(delta: float) -> void:
+	if not is_open:
+		return
+	_pulse_time += delta
+	if _turntable_auto_spin:
+		turntable_yaw = lerp_angle(turntable_yaw, turntable_target_yaw, clampf(9.0 * delta, 0.0, 1.0))
+		if absf(angle_difference(turntable_yaw, turntable_target_yaw)) < 0.02:
+			turntable_yaw = turntable_target_yaw
+			_turntable_auto_spin = false
+
+	# Se o jogador estiver arrastando um item e passar o mouse sobre [COSTAS] ou [FRENTE], gira Miriam automaticamente!
+	if not drag_item.is_empty():
+		var gm := get_viewport().get_mouse_position() if get_viewport() else Vector2(-999, -999)
+		if btn_turn_back and btn_turn_back.get_global_rect().has_point(gm):
+			_hover_turn_back_timer += delta
+			if _hover_turn_back_timer > 0.14:
+				spin_miriam_to(PI)
+		else:
+			_hover_turn_back_timer = 0.0
+		if btn_turn_front and btn_turn_front.get_global_rect().has_point(gm):
+			_hover_turn_front_timer += delta
+			if _hover_turn_front_timer > 0.14:
+				spin_miriam_to(0.18)
+		else:
+			_hover_turn_front_timer = 0.0
+
+	if turntable_root:
+		turntable_root.rotation.y = turntable_yaw
+	if preview_anim and preview_anim.current_animation != "":
+		preview_anim.advance(delta)
+
+	if body_overlay:
+		if preview_vp and body_overlay.size.x >= 32.0 and body_overlay.size.y >= 32.0:
+			var want_sz := Vector2i(int(round(body_overlay.size.x)), int(round(body_overlay.size.y)))
+			if preview_vp.size != want_sz:
+				preview_vp.size = want_sz
+		body_overlay.queue_redraw()
+	if not drag_item.is_empty():
+		for sc in pocket_slot_ctrls:
+			sc.queue_redraw()
+		if chest_open:
+			for cc in chest_slot_ctrls:
+				cc.queue_redraw()
+		_update_panel_drop_highlights()
+
+
+func _update_panel_drop_highlights() -> void:
+	var pulse := 0.55 + 0.45 * sin(_pulse_time * 7.5)
+	var dragging := not drag_item.is_empty()
+	var drag_st := String(drag_item.get("slot_type", "")) if dragging else ""
+
+	if pockets_panel:
+		var psb := pockets_panel.get_theme_stylebox("panel") as StyleBoxFlat
+		if psb:
+			if dragging and (drag_st == "pocket" or drag_st == "upgrade"):
+				psb.border_color = Color("#4ade80").lerp(Color("#f5c249"), 0.5 * pulse)
+			else:
+				psb.border_color = Color("#3a4658")
+
+	if right_panel:
+		var rsb := right_panel.get_theme_stylebox("panel") as StyleBoxFlat
+		if rsb:
+			if dragging and chest_open and drag_source_zone != "chest":
+				rsb.border_color = Color("#f5c249").lightened(0.15 * pulse)
+			else:
+				rsb.border_color = Color("#4a5568")
+
+	if btn_turn_back:
+		if dragging and drag_st == "back" and absf(angle_difference(turntable_yaw, PI)) > 0.85:
+			_style_button(btn_turn_back, Color("#4a3610"), Color("#634918"), Color("#fde047"), Color("#fef3c7"))
+		else:
+			_style_button(btn_turn_back, Color("#151c27"), Color("#222e40"), Color("#4b5a70"), Color("#e2e8f0"))
+
+
+func get_projected_body_anchors(overlay_sz: Vector2) -> Dictionary:
+	var out: Dictionary = {}
+	if not preview_cam or not preview_vp or not turntable_root:
+		return {
+			"back": {"pos": Vector2(overlay_sz.x * 0.50, overlay_sz.y * 0.36), "facing": 1.0},
+			"belt_pistol": {"pos": Vector2(overlay_sz.x * 0.38, overlay_sz.y * 0.56), "facing": 1.0},
+			"belt_flashlight": {"pos": Vector2(overlay_sz.x * 0.62, overlay_sz.y * 0.56), "facing": 1.0},
+		}
+	var cam_dir := (preview_cam.global_position - turntable_root.global_position).normalized()
+	var vp_sz := Vector2(maxf(1.0, float(preview_vp.size.x)), maxf(1.0, float(preview_vp.size.y)))
+	var pairs := [
+		["back", marker_back, Vector3(0.0, 0.0, -1.0)],
+		["belt_pistol", marker_belt_pistol, Vector3(-0.78, 0.0, 0.62).normalized()],
+		["belt_flashlight", marker_belt_fl, Vector3(0.78, 0.0, 0.62).normalized()],
+	]
+	for p in pairs:
+		var k: String = String(p[0])
+		var m: Marker3D = p[1]
+		var loc_n: Vector3 = p[2]
+		if m and m.is_inside_tree():
+			var wp := m.global_position
+			var sp := preview_cam.unproject_position(wp)
+			var scaled := Vector2((sp.x / vp_sz.x) * overlay_sz.x, (sp.y / vp_sz.y) * overlay_sz.y)
+			var world_n := (turntable_root.global_basis * loc_n).normalized()
+			out[k] = {"pos": scaled, "facing": world_n.dot(cam_dir)}
+		else:
+			out[k] = {"pos": overlay_sz * 0.5, "facing": 1.0}
+	return out
 
 
 func _make_panel_style(bg: Color, border: Color, radius: int = 5, border_w: int = 1, pad_x: int = 10, pad_y: int = 8) -> StyleBoxFlat:
@@ -490,17 +1317,17 @@ func _make_panel_style(bg: Color, border: Color, radius: int = 5, border_w: int 
 	sb.content_margin_right = pad_x
 	sb.content_margin_top = pad_y
 	sb.content_margin_bottom = pad_y
-	sb.shadow_color = Color(0.0, 0.0, 0.0, 0.45)
-	sb.shadow_size = 6
-	sb.shadow_offset = Vector2(0, 2)
+	sb.shadow_color = Color(0.0, 0.0, 0.0, 0.48)
+	sb.shadow_size = 7
+	sb.shadow_offset = Vector2(0, 3)
 	return sb
 
 
 func _style_button(btn: Button, bg: Color, hover_bg: Color, border: Color, font_col: Color = Color("#e2e8f0")) -> void:
-	btn.add_theme_stylebox_override("normal", _make_panel_style(bg, border, 4, 1, 8, 5))
-	btn.add_theme_stylebox_override("hover", _make_panel_style(hover_bg, border.lightened(0.25), 4, 1, 8, 5))
-	btn.add_theme_stylebox_override("pressed", _make_panel_style(bg.darkened(0.20), border, 4, 1, 8, 5))
-	btn.add_theme_stylebox_override("disabled", _make_panel_style(Color("#111722"), Color("#243040"), 4, 1, 8, 5))
+	btn.add_theme_stylebox_override("normal", _make_panel_style(bg, border, 4, 1, 8, 4))
+	btn.add_theme_stylebox_override("hover", _make_panel_style(hover_bg, border.lightened(0.25), 4, 1, 8, 4))
+	btn.add_theme_stylebox_override("pressed", _make_panel_style(bg.darkened(0.20), border, 4, 1, 8, 4))
+	btn.add_theme_stylebox_override("disabled", _make_panel_style(Color("#10151e"), Color("#243040"), 4, 1, 8, 4))
 	btn.add_theme_color_override("font_color", font_col)
 	btn.add_theme_color_override("font_hover_color", Color("#ffffff"))
 	btn.add_theme_color_override("font_disabled_color", Color("#475569"))
@@ -513,36 +1340,36 @@ func _build_ui() -> void:
 	root_ctrl.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	add_child(root_ctrl)
 
-	# 1. Flash de sangue nas bordas quando Miriam leva mordida
+	# 1. Flash de sangue nas bordas
 	damage_flash = ColorRect.new()
 	damage_flash.set_anchors_preset(Control.PRESET_FULL_RECT)
 	damage_flash.color = Color(0.62, 0.04, 0.06, 0.0)
 	damage_flash.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	root_ctrl.add_child(damage_flash)
 
-	# 2. Toast efemero discreto no topo-centro (100% invisivel quando ocioso — HUD limpa!)
+	# 2. Toast efemero discreto no topo-centro
 	toast_panel = PanelContainer.new()
 	toast_panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	toast_panel.anchor_left = 0.5
 	toast_panel.anchor_right = 0.5
 	toast_panel.anchor_top = 0.0
 	toast_panel.anchor_bottom = 0.0
-	toast_panel.offset_left = -220
-	toast_panel.offset_right = 220
+	toast_panel.offset_left = -260
+	toast_panel.offset_right = 260
 	toast_panel.offset_top = 14
 	toast_panel.offset_bottom = 42
 	toast_panel.visible = false
-	toast_panel.add_theme_stylebox_override("panel", _make_panel_style(Color(0.04, 0.05, 0.08, 0.78), Color("#3c4b5e"), 4, 1, 12, 5))
+	toast_panel.add_theme_stylebox_override("panel", _make_panel_style(Color(0.05, 0.06, 0.09, 0.86), Color("#8c7344"), 4, 1, 12, 5))
 	root_ctrl.add_child(toast_panel)
 
 	lbl_hint = Label.new()
 	lbl_hint.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	lbl_hint.add_theme_font_size_override("font_size", 11)
-	lbl_hint.add_theme_color_override("font_color", Color("#e8d5b5"))
+	lbl_hint.add_theme_color_override("font_color", Color("#f1e4cc"))
 	lbl_hint.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	toast_panel.add_child(lbl_hint)
 
-	# 2b. Painel opcional de atalhos (comeca OCULTO — jogador alterna com [H] quando quiser!)
+	# 2b. Painel opcional de controles [H]
 	help_panel = PanelContainer.new()
 	help_panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	help_panel.anchor_left = 0.0
@@ -552,7 +1379,7 @@ func _build_ui() -> void:
 	help_panel.offset_left = 18
 	help_panel.offset_top = 18
 	help_panel.visible = false
-	help_panel.add_theme_stylebox_override("panel", _make_panel_style(Color(0.04, 0.06, 0.09, 0.86), Color("#384c66"), 5, 1, 12, 8))
+	help_panel.add_theme_stylebox_override("panel", _make_panel_style(Color(0.04, 0.06, 0.09, 0.88), Color("#384c66"), 5, 1, 12, 8))
 	root_ctrl.add_child(help_panel)
 
 	var hvb := VBoxContainer.new()
@@ -568,13 +1395,28 @@ func _build_ui() -> void:
 	hvb.add_child(lbl_help_mode)
 
 	var hbody := Label.new()
-	hbody.text = "WASD: Andar | Shift: Correr | Ctrl/C: Agachar | 1/2/3: Glock/Rifle/12ga\nDir./Q: Focar Cone | Esq.: Atirar | R: Recarregar | E/Espaço: Afastar Zumbi\nTAB: Maleta RE4 | F: Lanterna | B: Testar Agarrão | T: Reiniciar | F1-F3: Res."
+	hbody.text = "WASD: Andar | Shift: Correr | Ctrl/C: Agachar | 1: Arma do Cinto | 2: Arma das Costas\nDir./Q: Focar Cone | Esq.: Atirar | R: Recarregar | E: Baú de Suprimentos / Afastar Zumbi\nTAB/I: Inventário 3D (gire Miriam e arraste itens!) | F: Lanterna | B: Testar Agarrão | T: Reiniciar"
 	hbody.add_theme_font_size_override("font_size", 10)
 	hbody.add_theme_color_override("font_color", Color("#cbd5e1"))
 	hbody.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	hvb.add_child(hbody)
 
-	# 3. CANTO INFERIOR ESQUERDO — SOMENTE O ROSTO DA MIRIAM (ZERO texto, ZERO barras!)
+	# 2c. Prompt diegetico flutuante sobre o Bau 3D no deposito ([E] BAU DE SUPRIMENTOS)
+	chest_world_prompt = PanelContainer.new()
+	chest_world_prompt.name = "ChestWorldPrompt"
+	chest_world_prompt.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	chest_world_prompt.visible = false
+	chest_world_prompt.add_theme_stylebox_override("panel", _make_panel_style(Color(0.05, 0.07, 0.11, 0.88), Color("#d9a94c"), 4, 2, 10, 4))
+	root_ctrl.add_child(chest_world_prompt)
+
+	var clbl := Label.new()
+	clbl.text = "[E] BAÚ DE SUPRIMENTOS"
+	clbl.add_theme_font_size_override("font_size", 11)
+	clbl.add_theme_color_override("font_color", Color("#fef3c7"))
+	clbl.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	chest_world_prompt.add_child(clbl)
+
+	# 3. CANTO INFERIOR ESQUERDO — SOMENTE O ROSTO DA MIRIAM + MEDIDOR 5 BARRAS
 	portrait_dock = PanelContainer.new()
 	portrait_dock.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	portrait_dock.anchor_left = 0.0
@@ -598,7 +1440,6 @@ func _build_ui() -> void:
 	portrait_rect.texture = portrait_textures.get(3, null)
 	portrait_dock.add_child(portrait_rect)
 
-	# Micro-medidor acustico minimalista (5 barras silenciosas ao lado do retrato — sem texto!)
 	noise_meter = NoiseWaveMeter.new()
 	noise_meter.name = "NoiseWaveMeter"
 	noise_meter.anchor_left = 0.0
@@ -611,7 +1452,7 @@ func _build_ui() -> void:
 	noise_meter.offset_bottom = -18.0
 	root_ctrl.add_child(noise_meter)
 
-	# 4. CANTO INFERIOR DIREITO — CAPSULA MINIMALISTA (Icone + Municao + [TAB] + Linha Foco sob demanda!)
+	# 4. CANTO INFERIOR DIREITO — CAPSULA MINIMALISTA
 	re4_dock = PanelContainer.new()
 	re4_dock.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	re4_dock.anchor_left = 1.0
@@ -671,10 +1512,9 @@ func _build_ui() -> void:
 	btn_open_case.custom_minimum_size = Vector2(36, 24)
 	btn_open_case.add_theme_font_size_override("font_size", 10)
 	_style_button(btn_open_case, Color(0.08, 0.11, 0.16, 0.85), Color(0.14, 0.20, 0.28, 0.95), Color("#4c5f78"), Color("#cbd5e1"))
-	btn_open_case.pressed.connect(func(): toggle_case())
+	btn_open_case.pressed.connect(func(): toggle_case(_chest_prompt_visible))
 	dock_row.add_child(btn_open_case)
 
-	# Linha ultrafina de foco (3px) — aparece SOMENTE enquanto mira (Preview 2)!
 	focus_bar_wrap = Control.new()
 	focus_bar_wrap.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	focus_bar_wrap.custom_minimum_size = Vector2(188, 3)
@@ -694,12 +1534,12 @@ func _build_ui() -> void:
 	focus_bar_fill.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	focus_bar_wrap.add_child(focus_bar_fill)
 
-	# 5. PROMPT DIEGETICO DE AGARRAO ([E] AFASTAR — Preview 5)
+	# 5. PROMPT DIEGETICO DE AGARRAO
 	grapple_prompt = GrapplePromptRing.new()
 	grapple_prompt.name = "GrapplePromptRing"
 	root_ctrl.add_child(grapple_prompt)
 
-	# 6. Banner de Morte no topo (mantem centro 100% livre para assistir o zumbi devorando o corpo!)
+	# 6. Banner de Morte no topo
 	death_banner = PanelContainer.new()
 	death_banner.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	death_banner.anchor_left = 0.5
@@ -735,534 +1575,760 @@ func _build_ui() -> void:
 	d_sub.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	dvb.add_child(d_sub)
 
-	# 7. MODAL DA MALETA TATICA 8x5 ESTILO RESIDENT EVIL 4 (bloqueia cliques do jogo enquanto aberta!)
+	# 7. MODAL DO INVENTARIO RPG 3D INTERATIVO + BAU DE SUPRIMENTOS
+	_build_rpg_3d_inventory_modal()
+
+
+func _build_rpg_3d_inventory_modal() -> void:
 	case_backdrop = ColorRect.new()
-	case_backdrop.name = "AttacheBackdrop"
+	case_backdrop.name = "RPGInventoryBackdrop"
 	case_backdrop.set_anchors_preset(Control.PRESET_FULL_RECT)
-	case_backdrop.color = Color(0.02, 0.03, 0.06, 0.72)
+	case_backdrop.color = Color(0.02, 0.03, 0.05, 0.78)
 	case_backdrop.mouse_filter = Control.MOUSE_FILTER_STOP
 	case_backdrop.visible = false
 	root_ctrl.add_child(case_backdrop)
 
 	case_shell = PanelContainer.new()
-	case_shell.name = "AttacheCaseShell"
+	case_shell.name = "RPGInventoryShell"
 	case_shell.anchor_left = 0.5
 	case_shell.anchor_right = 0.5
 	case_shell.anchor_top = 0.5
 	case_shell.anchor_bottom = 0.5
-	case_shell.offset_left = -384
-	case_shell.offset_right = 384
-	case_shell.offset_top = -222
-	case_shell.offset_bottom = 222
-	case_shell.add_theme_stylebox_override("panel", _make_panel_style(Color("#121924"), Color("#8ba2bd"), 10, 2, 16, 14))
+	case_shell.offset_left = -520
+	case_shell.offset_right = 520
+	case_shell.offset_top = -318
+	case_shell.offset_bottom = 318
+	case_shell.mouse_filter = Control.MOUSE_FILTER_STOP
+	case_shell.add_theme_stylebox_override("panel", _make_panel_style(Color(0.07, 0.09, 0.13, 0.97), Color("#9d7e45"), 8, 2, 16, 12))
 	case_backdrop.add_child(case_shell)
 
-	var shell_vb := VBoxContainer.new()
-	shell_vb.add_theme_constant_override("separation", 10)
-	case_shell.add_child(shell_vb)
+	var main_vb := VBoxContainer.new()
+	main_vb.add_theme_constant_override("separation", 10)
+	case_shell.add_child(main_vb)
 
-	var hdr := HBoxContainer.new()
-	hdr.add_theme_constant_override("separation", 12)
-	shell_vb.add_child(hdr)
+	# Barra de titulo superior
+	var top_bar := HBoxContainer.new()
+	top_bar.add_theme_constant_override("separation", 10)
+	main_vb.add_child(top_bar)
 
-	var case_title := Label.new()
-	case_title.text = "▪ MALETA TÁTICA 8×5 — MIRIAM (ESTILO RE4)"
-	case_title.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	case_title.add_theme_font_size_override("font_size", 14)
-	case_title.add_theme_color_override("font_color", Color("#f5c85c"))
-	hdr.add_child(case_title)
+	lbl_modal_title = Label.new()
+	lbl_modal_title.text = "EQUIPAMENTO 3D — MIRIAM"
+	lbl_modal_title.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	lbl_modal_title.add_theme_font_size_override("font_size", 17)
+	lbl_modal_title.add_theme_color_override("font_color", Color("#f1e4cc"))
+	top_bar.add_child(lbl_modal_title)
 
-	lbl_case_capacity = Label.new()
-	lbl_case_capacity.text = "ESPAÇO: 30/40"
-	lbl_case_capacity.add_theme_font_size_override("font_size", 12)
-	lbl_case_capacity.add_theme_color_override("font_color", Color("#93c5fd"))
-	hdr.add_child(lbl_case_capacity)
+	lbl_drag_guide = Label.new()
+	lbl_drag_guide.text = "Arraste os itens direto nas Costas, Cinto ou Bolsos"
+	lbl_drag_guide.add_theme_font_size_override("font_size", 11)
+	lbl_drag_guide.add_theme_color_override("font_color", Color("#c9a15a"))
+	top_bar.add_child(lbl_drag_guide)
 
-	var btn_close := Button.new()
-	btn_close.text = "✕ FECHAR [TAB]"
-	btn_close.focus_mode = Control.FOCUS_NONE
-	btn_close.add_theme_font_size_override("font_size", 11)
-	_style_button(btn_close, Color("#1f2937"), Color("#374151"), Color("#64748b"), Color("#f8fafc"))
-	btn_close.pressed.connect(func(): close_case())
-	hdr.add_child(btn_close)
+	btn_close_modal = Button.new()
+	btn_close_modal.text = "FECHAR [ESC]"
+	btn_close_modal.focus_mode = Control.FOCUS_NONE
+	btn_close_modal.add_theme_font_size_override("font_size", 11)
+	_style_button(btn_close_modal, Color("#1b2330"), Color("#2c394d"), Color("#64748b"), Color("#e2e8f0"))
+	btn_close_modal.pressed.connect(func(): close_case())
+	top_bar.add_child(btn_close_modal)
 
+	# Corpo principal dividido: ESQUERDA (Miriam 3D Giratoria + Bolsos) | DIREITA (Bau de Suprimentos + Inspetor)
 	var body_hb := HBoxContainer.new()
+	body_hb.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	body_hb.add_theme_constant_override("separation", 14)
-	shell_vb.add_child(body_hb)
+	main_vb.add_child(body_hb)
 
-	var grid_frame := PanelContainer.new()
-	grid_frame.add_theme_stylebox_override("panel", _make_panel_style(Color("#070b11"), Color("#b49346"), 6, 2, 6, 6))
-	body_hb.add_child(grid_frame)
+	# --- COLUNA ESQUERDA: MIRIAM 3D INTERATIVA + BOLSOS (6 -> 10) ---
+	var left_vb := VBoxContainer.new()
+	left_vb.custom_minimum_size = Vector2(462, 0)
+	left_vb.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	left_vb.add_theme_constant_override("separation", 8)
+	body_hb.add_child(left_vb)
 
-	grid_canvas = AttacheGridCanvas.new()
-	grid_canvas.hud_owner = self
-	grid_frame.add_child(grid_canvas)
+	var stage_panel := PanelContainer.new()
+	stage_panel.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	stage_panel.add_theme_stylebox_override("panel", _make_panel_style(Color(0.05, 0.06, 0.09, 1.0), Color("#46556a"), 6, 1, 6, 6))
+	left_vb.add_child(stage_panel)
 
-	# Painel Inspetor Direito com icone ampliado + Equipar/Usar + Mover/Girar/Descartar
+	var stage_vb := VBoxContainer.new()
+	stage_vb.add_theme_constant_override("separation", 5)
+	stage_panel.add_child(stage_vb)
+
+	# SubViewport 3D isolado com Miriam giratoria + coldres 3D reais!
+	var vp_wrap := Control.new()
+	vp_wrap.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	vp_wrap.custom_minimum_size = Vector2(442, 342)
+	stage_vb.add_child(vp_wrap)
+
+	_setup_miriam_3d_turntable(vp_wrap)
+
+	body_overlay = Body3DOverlay.new()
+	body_overlay.hud_owner = self
+	body_overlay.set_anchors_preset(Control.PRESET_FULL_RECT)
+	vp_wrap.add_child(body_overlay)
+
+	# Botoes de giro rapido 360 (tambem auto-giram ao passar item arrastado por cima!)
+	var rot_bar := HBoxContainer.new()
+	rot_bar.alignment = BoxContainer.ALIGNMENT_CENTER
+	rot_bar.add_theme_constant_override("separation", 6)
+	stage_vb.add_child(rot_bar)
+
+	var btn_left := Button.new()
+	btn_left.text = "◀ GIRAR"
+	btn_left.focus_mode = Control.FOCUS_NONE
+	btn_left.add_theme_font_size_override("font_size", 10)
+	_style_button(btn_left, Color("#151c27"), Color("#222e40"), Color("#4b5a70"), Color("#e2e8f0"))
+	btn_left.pressed.connect(func(): spin_miriam_to(turntable_yaw - PI * 0.5))
+	rot_bar.add_child(btn_left)
+
+	btn_turn_front = Button.new()
+	btn_turn_front.text = "FRENTE (CINTO)"
+	btn_turn_front.focus_mode = Control.FOCUS_NONE
+	btn_turn_front.add_theme_font_size_override("font_size", 10)
+	_style_button(btn_turn_front, Color("#151c27"), Color("#222e40"), Color("#4b5a70"), Color("#e2e8f0"))
+	btn_turn_front.pressed.connect(func(): spin_miriam_to(0.18))
+	rot_bar.add_child(btn_turn_front)
+
+	btn_turn_back = Button.new()
+	btn_turn_back.text = "COSTAS (ARMA GRANDE)"
+	btn_turn_back.focus_mode = Control.FOCUS_NONE
+	btn_turn_back.add_theme_font_size_override("font_size", 10)
+	_style_button(btn_turn_back, Color("#151c27"), Color("#222e40"), Color("#4b5a70"), Color("#e2e8f0"))
+	btn_turn_back.pressed.connect(func(): spin_miriam_to(PI))
+	rot_bar.add_child(btn_turn_back)
+
+	var btn_right := Button.new()
+	btn_right.text = "GIRAR ▶"
+	btn_right.focus_mode = Control.FOCUS_NONE
+	btn_right.add_theme_font_size_override("font_size", 10)
+	_style_button(btn_right, Color("#151c27"), Color("#222e40"), Color("#4b5a70"), Color("#e2e8f0"))
+	btn_right.pressed.connect(func(): spin_miriam_to(turntable_yaw + PI * 0.5))
+	rot_bar.add_child(btn_right)
+
+	# Painel de BOLSOS (2 linhas x 5 = 6 ativos + 4 upgrades futuros)
+	pockets_panel = PanelContainer.new()
+	pockets_panel.add_theme_stylebox_override("panel", _make_panel_style(Color(0.05, 0.07, 0.10, 0.96), Color("#3a4658"), 6, 2, 10, 8))
+	left_vb.add_child(pockets_panel)
+
+	var p_vb := VBoxContainer.new()
+	p_vb.add_theme_constant_override("separation", 6)
+	pockets_panel.add_child(p_vb)
+
+	lbl_pockets_title = Label.new()
+	lbl_pockets_title.text = "BOLSOS (4/6) — Upgrades liberam até 10 espaços"
+	lbl_pockets_title.add_theme_font_size_override("font_size", 11)
+	lbl_pockets_title.add_theme_color_override("font_color", Color("#e8be63"))
+	p_vb.add_child(lbl_pockets_title)
+
+	var p_grid := GridContainer.new()
+	p_grid.columns = 5
+	p_grid.add_theme_constant_override("h_separation", 6)
+	p_grid.add_theme_constant_override("v_separation", 6)
+	p_vb.add_child(p_grid)
+
+	pocket_slot_ctrls.clear()
+	for i in range(MAX_POCKET_CAPACITY):
+		var sc := SlotCardControl.new()
+		sc.hud_owner = self
+		sc.zone = "pocket"
+		sc.slot_idx = i
+		sc.custom_minimum_size = Vector2(80, 62)
+		p_grid.add_child(sc)
+		pocket_slot_ctrls.append(sc)
+
+	# --- COLUNA DIREITA: BAU DE SUPRIMENTOS (6x4) + INSPETOR ---
+	right_panel = PanelContainer.new()
+	right_panel.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	right_panel.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	right_panel.add_theme_stylebox_override("panel", _make_panel_style(Color(0.06, 0.08, 0.11, 0.96), Color("#4a5568"), 6, 2, 12, 10))
+	body_hb.add_child(right_panel)
+
+	var right_vb := VBoxContainer.new()
+	right_vb.add_theme_constant_override("separation", 10)
+	right_panel.add_child(right_vb)
+
+	var r_hdr := HBoxContainer.new()
+	right_vb.add_child(r_hdr)
+
+	lbl_right_title = Label.new()
+	lbl_right_title.text = "BAÚ DE SUPRIMENTOS"
+	lbl_right_title.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	lbl_right_title.add_theme_font_size_override("font_size", 14)
+	lbl_right_title.add_theme_color_override("font_color", Color("#f1e4cc"))
+	r_hdr.add_child(lbl_right_title)
+
+	lbl_chest_count = Label.new()
+	lbl_chest_count.text = "5/24"
+	lbl_chest_count.add_theme_font_size_override("font_size", 13)
+	lbl_chest_count.add_theme_color_override("font_color", Color("#c9a15a"))
+	r_hdr.add_child(lbl_chest_count)
+
+	# Grade 6x4 do Bau (visivel quando aberto no Bau [E])
+	var chest_box := PanelContainer.new()
+	chest_box.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	chest_box.add_theme_stylebox_override("panel", _make_panel_style(Color(0.04, 0.05, 0.08, 1.0), Color("#263344"), 5, 1, 8, 8))
+	right_vb.add_child(chest_box)
+	chest_grid_wrap = chest_box
+
+	var c_grid := GridContainer.new()
+	c_grid.columns = CHEST_COLS
+	c_grid.add_theme_constant_override("h_separation", 6)
+	c_grid.add_theme_constant_override("v_separation", 6)
+	chest_box.add_child(c_grid)
+
+	chest_slot_ctrls.clear()
+	for j in range(CHEST_CAPACITY):
+		var cc := SlotCardControl.new()
+		cc.hud_owner = self
+		cc.zone = "chest"
+		cc.slot_idx = j
+		cc.custom_minimum_size = Vector2(76, 68)
+		c_grid.add_child(cc)
+		chest_slot_ctrls.append(cc)
+
+	# Aviso elegante quando aberto longe do Bau via [TAB]
+	field_locked_notice = PanelContainer.new()
+	field_locked_notice.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	field_locked_notice.visible = false
+	field_locked_notice.add_theme_stylebox_override("panel", _make_panel_style(Color(0.05, 0.07, 0.10, 1.0), Color("#364558"), 5, 1, 16, 16))
+	right_vb.add_child(field_locked_notice)
+
+	var fn_vb := VBoxContainer.new()
+	fn_vb.alignment = BoxContainer.ALIGNMENT_CENTER
+	fn_vb.add_theme_constant_override("separation", 10)
+	field_locked_notice.add_child(fn_vb)
+
+	var fn_t := Label.new()
+	fn_t.text = "EQUIPAMENTO EM CAMPO"
+	fn_t.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	fn_t.add_theme_font_size_override("font_size", 15)
+	fn_t.add_theme_color_override("font_color", Color("#e8be63"))
+	fn_vb.add_child(fn_t)
+
+	var fn_b := Label.new()
+	fn_b.text = "Você está longe do Baú de Suprimentos.\n\n• Gire Miriam em 3D à esquerda para conferir as armas nas Costas e no Cinto.\n• Clique duas vezes em um item dos Bolsos para usar cura.\n• Aproxime-se do Baú metálico no depósito e aperte [E] para guardar ou trocar armas (como o Rifle M4 e a Pochete +2 Bolsos)!"
+	fn_b.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	fn_b.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	fn_b.add_theme_font_size_override("font_size", 12)
+	fn_b.add_theme_color_override("font_color", Color("#cbd5e1"))
+	fn_vb.add_child(fn_b)
+
+	# Barra do Inspetor de Item + Botoes de Acao
 	var insp_panel := PanelContainer.new()
-	insp_panel.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	insp_panel.add_theme_stylebox_override("panel", _make_panel_style(Color("#0c131d"), Color("#2c3e55"), 6, 1, 12, 10))
-	body_hb.add_child(insp_panel)
+	insp_panel.custom_minimum_size = Vector2(0, 132)
+	insp_panel.add_theme_stylebox_override("panel", _make_panel_style(Color(0.05, 0.07, 0.10, 1.0), Color("#3d4c60"), 5, 1, 12, 8))
+	right_vb.add_child(insp_panel)
 
 	var insp_vb := VBoxContainer.new()
 	insp_vb.add_theme_constant_override("separation", 6)
 	insp_panel.add_child(insp_vb)
 
-	var prev_box := PanelContainer.new()
-	prev_box.custom_minimum_size = Vector2(0, 62)
-	prev_box.add_theme_stylebox_override("panel", _make_panel_style(Color("#080d14"), Color("#243347"), 5, 1, 6, 4))
-	insp_vb.add_child(prev_box)
+	var insp_top := HBoxContainer.new()
+	insp_top.add_theme_constant_override("separation", 10)
+	insp_vb.add_child(insp_top)
 
 	insp_icon_rect = TextureRect.new()
-	insp_icon_rect.custom_minimum_size = Vector2(180, 52)
+	insp_icon_rect.custom_minimum_size = Vector2(56, 42)
 	insp_icon_rect.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
 	insp_icon_rect.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
-	prev_box.add_child(insp_icon_rect)
+	insp_top.add_child(insp_icon_rect)
+
+	var insp_txt_vb := VBoxContainer.new()
+	insp_txt_vb.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	insp_txt_vb.add_theme_constant_override("separation", 2)
+	insp_top.add_child(insp_txt_vb)
+
+	var title_row := HBoxContainer.new()
+	title_row.add_theme_constant_override("separation", 8)
+	insp_txt_vb.add_child(title_row)
 
 	insp_title = Label.new()
 	insp_title.text = "Pistola Glock 19"
 	insp_title.add_theme_font_size_override("font_size", 14)
 	insp_title.add_theme_color_override("font_color", Color("#f8fafc"))
-	insp_vb.add_child(insp_title)
+	title_row.add_child(insp_title)
 
-	insp_meta = Label.new()
-	insp_meta.text = "2×2 (4 espaços) • ARMA"
-	insp_meta.add_theme_font_size_override("font_size", 11)
-	insp_meta.add_theme_color_override("font_color", Color("#d8a84a"))
-	insp_vb.add_child(insp_meta)
+	insp_slot_badge = Label.new()
+	insp_slot_badge.text = "[ENCAIXA EM: CINTO DIR.]"
+	insp_slot_badge.add_theme_font_size_override("font_size", 10)
+	insp_slot_badge.add_theme_color_override("font_color", Color("#e8be63"))
+	title_row.add_child(insp_slot_badge)
 
 	insp_desc = Label.new()
+	insp_desc.text = ""
 	insp_desc.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	insp_desc.custom_minimum_size = Vector2(210, 54)
 	insp_desc.add_theme_font_size_override("font_size", 11)
-	insp_desc.add_theme_color_override("font_color", Color("#cbd5e1"))
-	insp_vb.add_child(insp_desc)
-
-	var spacer := Control.new()
-	spacer.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	insp_vb.add_child(spacer)
-
-	btn_use = Button.new()
-	btn_use.text = "USAR / EQUIPAR"
-	btn_use.focus_mode = Control.FOCUS_NONE
-	btn_use.add_theme_font_size_override("font_size", 12)
-	_style_button(btn_use, Color("#143529"), Color("#1d513e"), Color("#34d399"), Color("#ecfdf5"))
-	btn_use.pressed.connect(_on_btn_use_pressed)
-	insp_vb.add_child(btn_use)
+	insp_desc.add_theme_color_override("font_color", Color("#b8c5d6"))
+	insp_txt_vb.add_child(insp_desc)
 
 	var act_row := HBoxContainer.new()
-	act_row.add_theme_constant_override("separation", 6)
+	act_row.add_theme_constant_override("separation", 8)
 	insp_vb.add_child(act_row)
 
-	btn_move = Button.new()
-	btn_move.text = "MOVER"
-	btn_move.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	btn_move.focus_mode = Control.FOCUS_NONE
-	btn_move.add_theme_font_size_override("font_size", 11)
-	_style_button(btn_move, Color("#17253a"), Color("#243957"), Color("#60a5fa"), Color("#eff6ff"))
-	btn_move.pressed.connect(_on_btn_move_pressed)
-	act_row.add_child(btn_move)
+	btn_primary = Button.new()
+	btn_primary.text = "EMPUNHAR / USAR"
+	btn_primary.focus_mode = Control.FOCUS_NONE
+	btn_primary.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	btn_primary.add_theme_font_size_override("font_size", 11)
+	_style_button(btn_primary, Color("#3b2d12"), Color("#564119"), Color("#d9a94c"), Color("#fef3c7"))
+	btn_primary.pressed.connect(_on_btn_primary_pressed)
+	act_row.add_child(btn_primary)
 
-	btn_rotate = Button.new()
-	btn_rotate.text = "GIRAR [R]"
-	btn_rotate.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	btn_rotate.focus_mode = Control.FOCUS_NONE
-	btn_rotate.add_theme_font_size_override("font_size", 11)
-	_style_button(btn_rotate, Color("#242014"), Color("#3b331d"), Color("#d8a84a"), Color("#fef3c7"))
-	btn_rotate.pressed.connect(func(): rotate_active_item())
-	act_row.add_child(btn_rotate)
+	btn_store = Button.new()
+	btn_store.text = "GUARDAR NO BAÚ"
+	btn_store.focus_mode = Control.FOCUS_NONE
+	btn_store.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	btn_store.add_theme_font_size_override("font_size", 11)
+	_style_button(btn_store, Color("#172130"), Color("#24334a"), Color("#4b5f7a"), Color("#e2e8f0"))
+	btn_store.pressed.connect(_on_btn_store_pressed)
+	act_row.add_child(btn_store)
 
-	btn_discard = Button.new()
-	btn_discard.text = "DESCARTAR"
-	btn_discard.focus_mode = Control.FOCUS_NONE
-	btn_discard.add_theme_font_size_override("font_size", 11)
-	_style_button(btn_discard, Color("#2c1418"), Color("#481d24"), Color("#f87171"), Color("#fee2e2"))
-	btn_discard.pressed.connect(_on_btn_discard_pressed)
-	insp_vb.add_child(btn_discard)
+	# 8. Fantasma visual do item durante o arraste (segue o mouse por cima de tudo!)
+	drag_ghost = PanelContainer.new()
+	drag_ghost.name = "DragGhostCard"
+	drag_ghost.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	drag_ghost.visible = false
+	drag_ghost.z_index = 100
+	drag_ghost.add_theme_stylebox_override("panel", _make_panel_style(Color(0.11, 0.14, 0.20, 0.94), Color("#f5c249"), 5, 2, 8, 5))
+	root_ctrl.add_child(drag_ghost)
 
-	insp_status = Label.new()
-	insp_status.text = "9mm: 24 • 5.56: 40 • 12ga: 12"
-	insp_status.add_theme_font_size_override("font_size", 10)
-	insp_status.add_theme_color_override("font_color", Color("#93c5fd"))
-	insp_vb.add_child(insp_status)
+	var gh_hb := HBoxContainer.new()
+	gh_hb.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	gh_hb.add_theme_constant_override("separation", 6)
+	drag_ghost.add_child(gh_hb)
 
-	var tip := Label.new()
-	tip.text = "Clique esq.: pegar/encaixar • Clique dir. em arma: equipar (ou cura: usar) • [R]: girar 90° • [ESC]: cancelar/fechar"
-	tip.add_theme_font_size_override("font_size", 11)
-	tip.add_theme_color_override("font_color", Color("#94a3b8"))
-	shell_vb.add_child(tip)
+	drag_ghost_icon = TextureRect.new()
+	drag_ghost_icon.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	drag_ghost_icon.custom_minimum_size = Vector2(36, 28)
+	drag_ghost_icon.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	drag_ghost_icon.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+	gh_hb.add_child(drag_ghost_icon)
 
-	_refresh_inspector()
-	_refresh_dock_weapon_visual()
+	drag_ghost_lbl = Label.new()
+	drag_ghost_lbl.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	drag_ghost_lbl.add_theme_font_size_override("font_size", 10)
+	drag_ghost_lbl.add_theme_color_override("font_color", Color("#fef3c7"))
+	gh_hb.add_child(drag_ghost_lbl)
 
-
-func get_item_dims(it: Dictionary, rotated: bool) -> Vector2i:
-	var w := int(it.get("w", 1))
-	var h := int(it.get("h", 1))
-	return Vector2i(h, w) if rotated else Vector2i(w, h)
-
-
-func get_item_by_id(id: String) -> Dictionary:
-	for it in items:
-		if String(it.get("id", "")) == id:
-			return it
-	return {}
+	_refresh_all_views()
 
 
-func _is_holding_item(it: Dictionary) -> bool:
-	return (not _held_item.is_empty()) and String(_held_item.get("id", "")) == String(it.get("id", ""))
+func _setup_miriam_3d_turntable(parent_ctrl: Control) -> void:
+	preview_vp = SubViewport.new()
+	preview_vp.name = "Miriam3DPreviewVP"
+	preview_vp.own_world_3d = true
+	preview_vp.size = Vector2i(440, 340)
+	preview_vp.msaa_3d = Viewport.MSAA_DISABLED
+	preview_vp.render_target_update_mode = SubViewport.UPDATE_DISABLED
+	parent_ctrl.add_child(preview_vp)
+
+	preview_tex_rect = TextureRect.new()
+	preview_tex_rect.name = "Miriam3DPreviewTex"
+	preview_tex_rect.set_anchors_preset(Control.PRESET_FULL_RECT)
+	preview_tex_rect.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	preview_tex_rect.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	preview_tex_rect.stretch_mode = TextureRect.STRETCH_SCALE
+	preview_tex_rect.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
+	preview_tex_rect.texture = preview_vp.get_texture()
+	parent_ctrl.add_child(preview_tex_rect)
+
+	var studio := Node3D.new()
+	studio.name = "MiriamStudio3D"
+	preview_vp.add_child(studio)
+
+	var env := Environment.new()
+	env.background_mode = Environment.BG_COLOR
+	env.background_color = Color(0.055, 0.072, 0.105, 1.0)
+	env.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
+	env.ambient_light_color = Color(0.42, 0.48, 0.58)
+	env.ambient_light_energy = 0.65
+	env.tonemap_mode = Environment.TONE_MAPPER_FILMIC
+	env.glow_enabled = false
+	var we := WorldEnvironment.new()
+	we.environment = env
+	studio.add_child(we)
+
+	var key_l := DirectionalLight3D.new()
+	key_l.rotation_degrees = Vector3(-28, 32, 0)
+	key_l.light_color = Color(1.0, 0.90, 0.76)
+	key_l.light_energy = 1.45
+	studio.add_child(key_l)
+
+	var rim_l := DirectionalLight3D.new()
+	rim_l.rotation_degrees = Vector3(-16, -140, 0)
+	rim_l.light_color = Color(0.55, 0.76, 1.0)
+	rim_l.light_energy = 0.95
+	studio.add_child(rim_l)
+
+	# Pedestal metalico circular giratorio sob as botas da Miriam
+	turntable_root = Node3D.new()
+	turntable_root.name = "MiriamTurntable"
+	turntable_root.rotation.y = turntable_yaw
+	studio.add_child(turntable_root)
+
+	var ped := MeshInstance3D.new()
+	var pcm := CylinderMesh.new()
+	pcm.top_radius = 0.46
+	pcm.bottom_radius = 0.50
+	pcm.height = 0.06
+	pcm.radial_segments = 24
+	var pmat := StandardMaterial3D.new()
+	pmat.albedo_color = Color(0.14, 0.17, 0.22)
+	pmat.metallic = 0.45
+	pmat.roughness = 0.65
+	ped.mesh = pcm
+	ped.material_override = pmat
+	ped.position = Vector3(0.0, -0.03, 0.0)
+	turntable_root.add_child(ped)
+
+	var ring_m := MeshInstance3D.new()
+	var tm := TorusMesh.new()
+	tm.inner_radius = 0.44
+	tm.outer_radius = 0.47
+	tm.rings = 24
+	tm.ring_segments = 6
+	var rmat := StandardMaterial3D.new()
+	rmat.albedo_color = Color(0.78, 0.62, 0.30)
+	rmat.emission_enabled = true
+	rmat.emission = Color(0.65, 0.48, 0.18)
+	rmat.emission_energy_multiplier = 0.7
+	ring_m.mesh = tm
+	ring_m.material_override = rmat
+	ring_m.position = Vector3(0.0, 0.005, 0.0)
+	turntable_root.add_child(ring_m)
+
+	# Instancia a Miriam 3D real dentro do SubViewport do Inventario!
+	var glb_path := "res://assets/models/protagonist.glb"
+	if ResourceLoader.exists(glb_path):
+		var ps: PackedScene = load(glb_path)
+		if ps:
+			preview_miriam = ps.instantiate() as Node3D
+			preview_miriam.name = "PreviewMiriam3D"
+			turntable_root.add_child(preview_miriam)
+			_apply_nearest_recursive(preview_miriam)
+			preview_anim = _find_node_of_class(preview_miriam, "AnimationPlayer") as AnimationPlayer
+			var skel := _find_node_of_class(preview_miriam, "Skeleton3D") as Skeleton3D
+			if preview_anim:
+				preview_anim.callback_mode_process = AnimationMixer.ANIMATION_CALLBACK_MODE_PROCESS_MANUAL
+				for an in preview_anim.get_animation_list():
+					if "idle_female" in String(an).to_lower():
+						var a := preview_anim.get_animation(an)
+						if a:
+							a.loop_mode = Animation.LOOP_LINEAR
+						preview_anim.play(an, 0.0)
+						preview_anim.seek(0.2, true)
+						break
+			if skel:
+				_attach_preview_3d_holsters(skel)
+
+	# 3 marcadores 3D reais para projeção diegética dos slots Costas / Cinto Dir. / Cinto Esq.
+	marker_back = Marker3D.new()
+	marker_back.position = Vector3(0.0, 1.15, -0.15)
+	turntable_root.add_child(marker_back)
+
+	marker_belt_pistol = Marker3D.new()
+	marker_belt_pistol.position = Vector3(-0.15, 0.88, 0.02)
+	turntable_root.add_child(marker_belt_pistol)
+
+	marker_belt_fl = Marker3D.new()
+	marker_belt_fl.position = Vector3(0.15, 0.88, 0.03)
+	turntable_root.add_child(marker_belt_fl)
+
+	preview_cam = Camera3D.new()
+	preview_cam.fov = 30.0
+	preview_cam.position = Vector3(0.0, 1.00, 3.42)
+	studio.add_child(preview_cam)
+	preview_cam.look_at(Vector3(0.0, 0.87, 0.0), Vector3.UP)
+	preview_cam.current = true
+	_sync_preview_3d_holsters()
 
 
-func can_place(it: Dictionary, gx: int, gy: int, rotated: bool, ignore_id: String = "") -> bool:
-	var dims := get_item_dims(it, rotated)
-	if gx < 0 or gy < 0 or gx + dims.x > GRID_COLS or gy + dims.y > GRID_ROWS:
-		return false
-	for other in items:
-		var oid := String(other.get("id", ""))
-		if oid == ignore_id:
-			continue
-		var odims := get_item_dims(other, bool(other.get("rotated", false)))
-		var ox := int(other.get("x", 0))
-		var oy := int(other.get("y", 0))
-		if gx < ox + odims.x and gx + dims.x > ox and gy < oy + odims.y and gy + dims.y > oy:
-			return false
-	return true
+func _attach_preview_3d_holsters(skel: Skeleton3D) -> void:
+	var s := 1.0
+	var cur: Node = skel
+	while cur != null and cur != turntable_root:
+		if cur is Node3D:
+			s *= (cur as Node3D).scale.x
+		cur = cur.get_parent()
+	var inv_s := (1.0 / s) if s > 0.0001 else 1.0
+	var s_sp2 := skel.find_bone("mixamorig_Spine2")
+	var s_hips := skel.find_bone("mixamorig_Hips")
+	var leather_mat := StandardMaterial3D.new()
+	leather_mat.albedo_color = Color(0.11, 0.09, 0.08)
+	leather_mat.roughness = 0.85
+
+	if s_sp2 >= 0:
+		var ba := BoneAttachment3D.new()
+		ba.bone_name = skel.get_bone_name(s_sp2)
+		skel.add_child(ba)
+		var bmount := Node3D.new()
+		var b_fwd := Vector3(-0.56, 0.83, 0.0).normalized()
+		var b_side := Vector3(0.0, 0.0, -1.0)
+		var b_up := b_fwd.cross(b_side).normalized()
+		bmount.position = Vector3(-0.01, -0.02, -0.155) * inv_s
+		bmount.basis = Basis(b_side, b_up, b_fwd).orthonormalized().scaled(Vector3.ONE * inv_s)
+		ba.add_child(bmount)
+
+		preview_back_meshes.clear()
+		for wid in ["rifle", "shotgun"]:
+			var wp := "res://assets/models/weapons/%s.glb" % wid
+			if ResourceLoader.exists(wp):
+				var ws: PackedScene = load(wp)
+				if ws:
+					var wi := ws.instantiate() as Node3D
+					wi.position = Vector3(0.0, -0.035, -0.265)
+					_apply_nearest_recursive(wi)
+					bmount.add_child(wi)
+					preview_back_meshes[wid] = wi
+
+	if s_hips >= 0:
+		var ha := BoneAttachment3D.new()
+		ha.bone_name = skel.get_bone_name(s_hips)
+		skel.add_child(ha)
+
+		preview_belt_pistol_node = Node3D.new()
+		var p_fwd := Vector3(0.05, -0.97, 0.24).normalized()
+		var p_side := Vector3(-1.0, 0.0, 0.0)
+		var p_up := p_fwd.cross(p_side).normalized()
+		preview_belt_pistol_node.position = Vector3(-0.145, -0.048, 0.012) * inv_s
+		preview_belt_pistol_node.basis = Basis(p_side, p_up, p_fwd).orthonormalized().scaled(Vector3.ONE * inv_s)
+		ha.add_child(preview_belt_pistol_node)
+
+		var hbox := MeshInstance3D.new()
+		var bm := BoxMesh.new()
+		bm.size = Vector3(0.044, 0.068, 0.130)
+		hbox.mesh = bm
+		hbox.material_override = leather_mat
+		hbox.position = Vector3(0.0, 0.048, 0.062)
+		preview_belt_pistol_node.add_child(hbox)
+
+		if ResourceLoader.exists("res://assets/models/weapons/glock.glb"):
+			var gs: PackedScene = load("res://assets/models/weapons/glock.glb")
+			if gs:
+				var gi := gs.instantiate() as Node3D
+				_apply_nearest_recursive(gi)
+				preview_belt_pistol_node.add_child(gi)
+
+		preview_belt_fl_node = Node3D.new()
+		preview_belt_fl_node.position = Vector3(0.142, -0.035, 0.026) * inv_s
+		preview_belt_fl_node.basis = Basis(Quaternion(Vector3.RIGHT, deg_to_rad(86.0))).scaled(Vector3.ONE * inv_s)
+		ha.add_child(preview_belt_fl_node)
+
+		var flm := MeshInstance3D.new()
+		var cm := CylinderMesh.new()
+		cm.top_radius = 0.017
+		cm.bottom_radius = 0.015
+		cm.height = 0.16
+		cm.radial_segments = 10
+		var fmat := StandardMaterial3D.new()
+		fmat.albedo_color = Color(0.18, 0.22, 0.28)
+		fmat.metallic = 0.45
+		flm.mesh = cm
+		flm.material_override = fmat
+		flm.rotation_degrees = Vector3(90.0, 0.0, 0.0)
+		preview_belt_fl_node.add_child(flm)
 
 
-func get_used_cells() -> int:
-	var total := 0
-	for it in items:
-		total += int(it.get("w", 1)) * int(it.get("h", 1))
-	return total
+func _sync_preview_3d_holsters() -> void:
+	var back_id := get_back_weapon_id()
+	for wid in preview_back_meshes.keys():
+		var wn: Node3D = preview_back_meshes[wid]
+		if is_instance_valid(wn):
+			wn.visible = (String(wid) == back_id)
+	if preview_belt_pistol_node:
+		preview_belt_pistol_node.visible = (get_belt_pistol_id() == "glock")
+	if preview_belt_fl_node:
+		preview_belt_fl_node.visible = has_belt_flashlight()
 
 
-func get_reserve_ammo(ammo_prefix: String = "ammo_9mm") -> int:
-	var total := 0
-	for it in items:
-		if String(it.get("category", "")) == "ammo" and String(it.get("id", "")).begins_with(ammo_prefix):
-			total += int(it.get("qty", 0))
-	return total
+func _apply_nearest_recursive(node: Node) -> void:
+	if node is MeshInstance3D:
+		var mi := node as MeshInstance3D
+		if mi.mesh:
+			for s in range(mi.mesh.get_surface_count()):
+				var mat := mi.get_active_material(s)
+				if mat is StandardMaterial3D:
+					var dup := mat.duplicate() as StandardMaterial3D
+					dup.texture_filter = BaseMaterial3D.TEXTURE_FILTER_NEAREST
+					dup.diffuse_mode = BaseMaterial3D.DIFFUSE_LAMBERT
+					mi.set_surface_override_material(s, dup)
+	for c in node.get_children():
+		_apply_nearest_recursive(c)
 
 
-func get_total_reserve_ammo() -> int:
-	return get_reserve_ammo(_weapon_ammo_prefix)
+func _find_node_of_class(node: Node, target_class: String) -> Node:
+	if node.get_class() == target_class:
+		return node
+	for c in node.get_children():
+		var r := _find_node_of_class(c, target_class)
+		if r:
+			return r
+	return null
 
 
-func consume_reserve_ammo(ammo_prefix: String, needed: int) -> int:
-	var taken := 0
-	var to_remove: Array[int] = []
-	for i in range(items.size()):
-		if taken >= needed:
-			break
-		var it := items[i]
-		if String(it.get("category", "")) != "ammo":
-			continue
-		if not String(it.get("id", "")).begins_with(ammo_prefix):
-			continue
-		var q := int(it.get("qty", 0))
-		if q <= 0:
-			continue
-		var take_here := mini(needed - taken, q)
-		it["qty"] = q - take_here
-		taken += take_here
-		if int(it["qty"]) <= 0:
-			to_remove.append(i)
-	for j in range(to_remove.size() - 1, -1, -1):
-		var rm_idx := to_remove[j]
-		var rm_id := String(items[rm_idx]["id"])
-		items.remove_at(rm_idx)
-		if selected_id == rm_id:
-			selected_id = equipped_weapon_id
-	if grid_canvas:
-		grid_canvas.queue_redraw()
-	_refresh_inspector()
-	return taken
-
-
-func equip_weapon_from_ui(weapon_id: String) -> bool:
-	var it := get_item_by_id(weapon_id)
-	if it.is_empty() or String(it.get("category", "")) != "weapon":
-		return false
-	set_equipped_weapon_visual(weapon_id)
-	play_ui_click.emit(1.16)
-	weapon_equipped.emit(weapon_id)
-	return true
-
-
-func pick_up_item(it: Dictionary) -> void:
-	if it.is_empty():
+func _on_btn_primary_pressed() -> void:
+	if selected_id == "":
 		return
-	_held_item = it
-	_held_orig_x = int(it["x"])
-	_held_orig_y = int(it["y"])
-	_held_orig_rot = bool(it["rotated"])
-	_hover_cell = Vector2i(_held_orig_x, _held_orig_y)
-	selected_id = String(it["id"])
-	play_ui_click.emit(1.08)
-	if grid_canvas:
-		grid_canvas.queue_redraw()
-	_refresh_inspector()
-
-
-func cancel_held_item() -> void:
-	if _held_item.is_empty():
+	var loc := _find_item_location(selected_id)
+	if loc.is_empty():
 		return
-	# ERR-009: sempre restaura x, y e rotated originais antes de soltar!
-	_held_item["x"] = _held_orig_x
-	_held_item["y"] = _held_orig_y
-	_held_item["rotated"] = _held_orig_rot
-	_held_item = {}
-	play_ui_click.emit(0.86)
-	if grid_canvas:
-		grid_canvas.queue_redraw()
-	_refresh_inspector()
-
-
-func rotate_active_item() -> bool:
-	if not _held_item.is_empty():
-		_held_item["rotated"] = not bool(_held_item["rotated"])
-		play_ui_click.emit(1.18)
-		if grid_canvas:
-			grid_canvas.queue_redraw()
-		_refresh_inspector()
-		return true
-
-	var it := get_item_by_id(selected_id)
-	if it.is_empty():
-		return false
-	var new_rot := not bool(it["rotated"])
-	var ox := int(it["x"])
-	var oy := int(it["y"])
-	# ERR-007: ignora o proprio item e compensa bordas automaticamente
-	for off in [Vector2i(0, 0), Vector2i(-1, 0), Vector2i(0, -1), Vector2i(-1, -1), Vector2i(-2, 0), Vector2i(0, -2), Vector2i(-3, 0), Vector2i(0, -3)]:
-		var nx: int = ox + off.x
-		var ny: int = oy + off.y
-		if can_place(it, nx, ny, new_rot, String(it["id"])):
-			it["x"] = nx
-			it["y"] = ny
-			it["rotated"] = new_rot
-			play_ui_click.emit(1.18)
-			if grid_canvas:
-				grid_canvas.queue_redraw()
-			_refresh_inspector()
-			return true
-	show_notice("Sem espaço para girar aqui — clique para mover o item!", 1.8)
-	return false
-
-
-func use_item_by_id(id: String) -> bool:
-	var idx := -1
-	for i in range(items.size()):
-		if String(items[i]["id"]) == id:
-			idx = i
-			break
-	if idx < 0:
-		return false
-	var it := items[idx]
-	var cat := String(it.get("category", ""))
-	if cat == "weapon":
-		return equip_weapon_from_ui(id)
-	if cat != "heal":
-		return false
-	if _is_dead or _hp >= _max_hp:
-		show_notice("Miriam já está com a saúde cheia (3/3)!", 1.8)
-		return false
-	var heal_amt := int(it.get("heal", 1))
-	items.remove_at(idx)
-	if not _held_item.is_empty() and String(_held_item["id"]) == id:
-		_held_item = {}
-	selected_id = equipped_weapon_id
-	item_used.emit(id, heal_amt)
-	play_ui_click.emit(1.24)
-	if grid_canvas:
-		grid_canvas.queue_redraw()
-	_refresh_inspector()
-	return true
-
-
-func _find_item_at_cell(cell: Vector2i) -> Dictionary:
-	for it in items:
-		var dims := get_item_dims(it, bool(it["rotated"]))
-		var ix := int(it["x"])
-		var iy := int(it["y"])
-		if cell.x >= ix and cell.x < ix + dims.x and cell.y >= iy and cell.y < iy + dims.y:
-			return it
-	return {}
-
-
-func _on_grid_mouse_move(local_pos: Vector2) -> void:
-	var cx := clampi(int(floor(local_pos.x / float(CELL_PX))), 0, GRID_COLS - 1)
-	var cy := clampi(int(floor(local_pos.y / float(CELL_PX))), 0, GRID_ROWS - 1)
-	if _hover_cell != Vector2i(cx, cy):
-		_hover_cell = Vector2i(cx, cy)
-		if grid_canvas and not _held_item.is_empty():
-			grid_canvas.queue_redraw()
-
-
-func _on_grid_left_click(local_pos: Vector2) -> void:
-	var cell := Vector2i(
-		clampi(int(floor(local_pos.x / float(CELL_PX))), 0, GRID_COLS - 1),
-		clampi(int(floor(local_pos.y / float(CELL_PX))), 0, GRID_ROWS - 1)
-	)
-	_hover_cell = cell
-	if _held_item.is_empty():
-		var hit := _find_item_at_cell(cell)
-		if not hit.is_empty():
-			pick_up_item(hit)
-	else:
-		var rot := bool(_held_item["rotated"])
-		if can_place(_held_item, cell.x, cell.y, rot, String(_held_item["id"])):
-			_held_item["x"] = cell.x
-			_held_item["y"] = cell.y
-			selected_id = String(_held_item["id"])
-			_held_item = {}
-			play_ui_click.emit(0.95)
-			if grid_canvas:
-				grid_canvas.queue_redraw()
-			_refresh_inspector()
-		else:
-			play_ui_click.emit(0.65)
-			show_notice("Espaço ocupado! Gire com [R] ou escolha outro slot.", 1.6)
-
-
-func _on_grid_right_click(local_pos: Vector2) -> void:
-	if not _held_item.is_empty():
-		rotate_active_item()
-		return
-	var cell := Vector2i(
-		clampi(int(floor(local_pos.x / float(CELL_PX))), 0, GRID_COLS - 1),
-		clampi(int(floor(local_pos.y / float(CELL_PX))), 0, GRID_ROWS - 1)
-	)
-	var hit := _find_item_at_cell(cell)
-	if not hit.is_empty():
-		selected_id = String(hit["id"])
-		var cat := String(hit.get("category", ""))
-		if cat == "heal" or cat == "weapon":
-			if not use_item_by_id(selected_id):
-				if grid_canvas:
-					grid_canvas.queue_redraw()
-				_refresh_inspector()
-		else:
-			rotate_active_item()
-
-
-func _on_btn_use_pressed() -> void:
+	var zone := String(loc["zone"])
+	var idx := int(loc["idx"])
+	var it: Dictionary = loc["item"]
+	var st := String(it.get("slot_type", "pocket"))
+	if zone == "chest" and chest_open:
+		if st in ["back", "belt_pistol", "belt_flashlight"]:
+			if st == "back":
+				spin_miriam_to(PI)
+			move_item_between("chest", idx, st, -1)
+			return
+		elif st == "pocket":
+			var fp := _find_first_empty_slot("pocket")
+			if fp >= 0:
+				move_item_between("chest", idx, "pocket", fp)
+			else:
+				show_notice("Bolsos cheios (%d/%d)!" % [get_used_pockets(), pocket_capacity], 2.0, true)
+			return
 	use_item_by_id(selected_id)
 
 
-func _on_btn_move_pressed() -> void:
-	if not _held_item.is_empty():
-		cancel_held_item()
+func _on_btn_store_pressed() -> void:
+	if not chest_open or selected_id == "":
 		return
-	var it := get_item_by_id(selected_id)
-	if not it.is_empty():
-		pick_up_item(it)
+	var loc := _find_item_location(selected_id)
+	if loc.is_empty():
+		return
+	var zone := String(loc["zone"])
+	var idx := int(loc["idx"])
+	if zone == "chest":
+		return
+	var fc := _find_first_empty_slot("chest")
+	if fc < 0:
+		show_notice("Baú de Suprimentos está cheio!", 1.8, true)
+		return
+	move_item_between(zone, idx, "chest", fc)
 
 
-func _on_btn_discard_pressed() -> void:
-	var idx := -1
-	for i in range(items.size()):
-		if String(items[i]["id"]) == selected_id:
-			idx = i
-			break
-	if idx < 0:
-		return
-	var it := items[idx]
-	if not bool(it.get("can_discard", false)):
-		show_notice("Item essencial — não pode ser descartado!", 1.8)
-		return
-	if _is_holding_item(it):
-		_held_item = {}
-	items.remove_at(idx)
-	selected_id = equipped_weapon_id
-	play_ui_click.emit(0.75)
-	if grid_canvas:
-		grid_canvas.queue_redraw()
+func _refresh_all_views() -> void:
+	_refresh_dock_weapon_visual()
+	if lbl_pockets_title:
+		lbl_pockets_title.text = "BOLSOS (%d/%d) — Upgrades futuros liberam até %d espaços" % [get_used_pockets(), pocket_capacity, MAX_POCKET_CAPACITY]
+	if lbl_chest_count:
+		lbl_chest_count.text = "%d/%d" % [get_used_chest(), CHEST_CAPACITY]
+		lbl_chest_count.visible = chest_open
+	if lbl_right_title:
+		lbl_right_title.text = "BAÚ DE SUPRIMENTOS" if chest_open else "EQUIPAMENTO EM CAMPO"
+	if lbl_modal_title:
+		lbl_modal_title.text = "EQUIPAMENTO 3D & BAÚ DE SUPRIMENTOS" if chest_open else "EQUIPAMENTO 3D — MIRIAM"
+	if chest_grid_wrap:
+		chest_grid_wrap.visible = chest_open
+	if field_locked_notice:
+		field_locked_notice.visible = not chest_open
+
+	if lbl_drag_guide:
+		if not drag_item.is_empty():
+			var st := String(drag_item.get("slot_type", "pocket"))
+			lbl_drag_guide.text = "ARRASTANDO %s → ENCAIXE EM: %s" % [String(drag_item.get("short", "")).to_upper(), String(SLOT_LABELS.get(st, ""))]
+			lbl_drag_guide.add_theme_color_override("font_color", Color("#fde047"))
+		else:
+			lbl_drag_guide.text = "Gire Miriam 360° e arraste armas/itens para Costas, Cinto ou Bolsos"
+			lbl_drag_guide.add_theme_color_override("font_color", Color("#c9a15a"))
+
+	for sc in pocket_slot_ctrls:
+		sc.queue_redraw()
+	for cc in chest_slot_ctrls:
+		cc.queue_redraw()
+	if body_overlay:
+		if preview_vp and body_overlay.size.x >= 32.0 and body_overlay.size.y >= 32.0:
+			var want_sz := Vector2i(int(round(body_overlay.size.x)), int(round(body_overlay.size.y)))
+			if preview_vp.size != want_sz:
+				preview_vp.size = want_sz
+		body_overlay.queue_redraw()
 	_refresh_inspector()
-
-
-func _refresh_dock_weapon_visual() -> void:
-	if dock_weapon_icon:
-		dock_weapon_icon.texture = item_icon_textures.get(equipped_weapon_id, null)
-
-
-func toggle_help_overlay() -> void:
-	if help_panel:
-		help_panel.visible = not help_panel.visible
-
-
-func pulse_grapple_tap() -> void:
-	if grapple_prompt:
-		grapple_prompt.trigger_tap_pulse()
+	_update_panel_drop_highlights()
 
 
 func _refresh_inspector() -> void:
 	if not insp_title:
 		return
-	var used := get_used_cells()
-	var cap_total := GRID_COLS * GRID_ROWS
-	if lbl_case_capacity:
-		lbl_case_capacity.text = "ESPAÇO: %d/%d" % [used, cap_total]
-		lbl_case_capacity.add_theme_color_override("font_color", Color("#f87171") if used >= cap_total else Color("#93c5fd"))
+	var loc := _find_item_location(selected_id)
+	var it: Dictionary = drag_item if not drag_item.is_empty() else (loc.get("item", {}) as Dictionary)
+	var zone: String = drag_source_zone if not drag_item.is_empty() else String(loc.get("zone", ""))
 
-	var it := _held_item if not _held_item.is_empty() else get_item_by_id(selected_id)
 	if it.is_empty():
-		insp_title.text = "Nenhum item"
-		insp_meta.text = ""
-		insp_desc.text = "Clique em um item na grade para inspecionar, equipar ou reorganizar."
+		insp_title.text = "Selecione ou arraste um item"
+		insp_slot_badge.text = ""
+		insp_desc.text = "Clique e arraste armas para as Costas ou Cinto da Miriam 3D, ou organize itens nos Bolsos e Baú."
 		if insp_icon_rect:
 			insp_icon_rect.texture = null
-		btn_use.disabled = true
-		btn_move.disabled = true
-		btn_rotate.disabled = true
-		btn_discard.disabled = true
+		btn_primary.disabled = true
+		btn_store.disabled = true
 		return
 
-	var dims := get_item_dims(it, bool(it.get("rotated", false)))
+	var st := String(it.get("slot_type", "pocket"))
 	var cat := String(it.get("category", "gear"))
-	var cat_pt := "ARMA" if cat == "weapon" else ("MUNIÇÃO" if cat == "ammo" else ("CURA" if cat == "heal" else ("CHAVE" if cat == "key" else "EQUIP.")))
 	insp_title.text = String(it.get("name", ""))
-	insp_meta.text = "%d×%d (%d espaços) • %s" % [dims.x, dims.y, dims.x * dims.y, cat_pt]
+	insp_slot_badge.text = "[%s]" % String(SLOT_LABELS.get(st, "ITEM"))
 	insp_desc.text = String(it.get("desc", ""))
 	if insp_icon_rect:
 		insp_icon_rect.texture = item_icon_textures.get(String(it.get("icon_key", it.get("id", ""))), null)
 
-	if cat == "weapon":
-		var already_eq := bool(it.get("equipped", false))
-		btn_use.text = "EQUIPADA ✓" if already_eq else "EQUIPAR ARMA"
-		btn_use.disabled = already_eq
-		_style_button(btn_use, Color("#2c2310"), Color("#423518"), Color("#f5c249"), Color("#fef3c7"))
+	if cat == "upgrade":
+		btn_primary.text = "INSTALAR UPGRADE (+2 BOLSOS)"
+		btn_primary.disabled = (pocket_capacity >= MAX_POCKET_CAPACITY)
+	elif zone == "chest" and chest_open:
+		if st == "back":
+			btn_primary.text = "COLOCAR NAS COSTAS"
+		elif st == "belt_pistol":
+			btn_primary.text = "COLOCAR NO CINTO DIR."
+		elif st == "belt_flashlight":
+			btn_primary.text = "COLOCAR NO CINTO ESQ."
+		else:
+			btn_primary.text = "MOVER PARA OS BOLSOS"
+		btn_primary.disabled = false
+	elif cat == "weapon":
+		var active := String(it.get("id", "")) == equipped_weapon_id
+		btn_primary.text = "EMPUNHADA ✓" if active else "EMPUNHAR ARMA"
+		btn_primary.disabled = active
 	elif cat == "heal":
-		btn_use.text = "USAR ITEM"
-		btn_use.disabled = (_hp >= _max_hp) or _is_dead
-		_style_button(btn_use, Color("#143529"), Color("#1d513e"), Color("#34d399"), Color("#ecfdf5"))
+		btn_primary.text = "USAR CURA"
+		btn_primary.disabled = (_hp >= _max_hp) or _is_dead
 	else:
-		btn_use.text = "USAR ITEM"
-		btn_use.disabled = true
+		btn_primary.text = "EQUIPADO NO CORPO" if zone != "pocket" else "NO BOLSO"
+		btn_primary.disabled = true
 
-	btn_move.text = "CANCELAR [ESC]" if not _held_item.is_empty() else "MOVER"
-	btn_move.disabled = false
-	btn_rotate.disabled = false
-	btn_discard.disabled = not bool(it.get("can_discard", false))
-
-	if insp_status:
-		var st_str := "MORTA (0/3)" if _is_dead else ("SAUDÁVEL (3/3)" if _hp >= 3 else ("FERIDA (2/3)" if _hp == 2 else "CRÍTICA (1/3)"))
-		insp_status.text = "%s | 9mm:%d • 5.56:%d • 12ga:%d" % [
-			st_str,
-			get_reserve_ammo("ammo_9mm"),
-			get_reserve_ammo("ammo_rifle"),
-			get_reserve_ammo("ammo_shotgun"),
-		]
-		var st_col := Color("#4ade80") if _hp >= 3 else (Color("#f59e0b") if _hp == 2 else Color("#f87171"))
-		insp_status.add_theme_color_override("font_color", st_col)
+	btn_store.visible = chest_open
+	btn_store.disabled = (not chest_open) or (zone == "chest")
 
 
-func open_case() -> void:
-	if is_open or _is_dead or _is_grabbed:
+func _refresh_dock_weapon_visual() -> void:
+	if not dock_weapon_icon:
+		return
+	var tex: Texture2D = item_icon_textures.get(equipped_weapon_id, null)
+	dock_weapon_icon.texture = tex
+	dock_weapon_icon.visible = tex != null
+
+
+func open_case(with_chest: bool = false) -> void:
+	if _is_dead or _is_grabbed:
+		return
+	if is_open and chest_open == with_chest:
 		return
 	is_open = true
+	chest_open = with_chest
 	if case_backdrop:
+		case_backdrop.color = Color(0.02, 0.03, 0.05, 0.86)
 		case_backdrop.visible = true
+	if portrait_dock:
+		portrait_dock.visible = false
+	if noise_meter:
+		noise_meter.visible = false
+	if re4_dock:
+		re4_dock.visible = false
+	if chest_world_prompt:
+		chest_world_prompt.visible = false
+	if preview_vp and DisplayServer.get_name() != "headless":
+		preview_vp.render_target_update_mode = SubViewport.UPDATE_ALWAYS
 	if case_shell:
 		case_shell.pivot_offset = case_shell.size * 0.5
 		case_shell.scale = Vector2(0.95, 0.95)
@@ -1270,39 +2336,58 @@ func open_case() -> void:
 		var tw := case_shell.create_tween().set_parallel(true).set_ease(Tween.EASE_OUT).set_trans(Tween.TRANS_BACK)
 		tw.tween_property(case_shell, "scale", Vector2.ONE, 0.16)
 		tw.tween_property(case_shell, "modulate:a", 1.0, 0.12)
-	if grid_canvas:
-		grid_canvas.queue_redraw()
-	_refresh_inspector()
-	play_ui_click.emit(1.02)
+	_sync_preview_3d_holsters()
+	_refresh_all_views()
+	play_ui_click.emit(1.04)
 	case_toggled.emit(true)
 
 
 func close_case() -> void:
 	if not is_open:
 		return
-	cancel_held_item()
+	cancel_drag()
 	is_open = false
+	chest_open = false
+	_spin_dragging = false
+	if preview_vp:
+		preview_vp.render_target_update_mode = SubViewport.UPDATE_DISABLED
 	if case_backdrop:
 		case_backdrop.visible = false
+	if portrait_dock:
+		portrait_dock.visible = true
+	if re4_dock:
+		re4_dock.visible = true
+	if noise_meter:
+		noise_meter.visible = not _is_dead
 	play_ui_click.emit(0.90)
 	case_toggled.emit(false)
 
 
-func toggle_case() -> void:
+func toggle_case(with_chest: bool = false) -> void:
 	if is_open:
 		close_case()
 	else:
-		open_case()
+		open_case(with_chest)
 
 
 func handle_escape_in_case() -> bool:
 	if not is_open:
 		return false
-	if not _held_item.is_empty():
-		cancel_held_item()
+	if not drag_item.is_empty():
+		cancel_drag()
 		return true
 	close_case()
 	return true
+
+
+func toggle_help_panel() -> void:
+	if help_panel:
+		help_panel.visible = not help_panel.visible
+
+
+func trigger_grapple_tap_feedback() -> void:
+	if grapple_prompt:
+		grapple_prompt.trigger_tap_pulse()
 
 
 func clear_notice() -> void:
@@ -1326,6 +2411,8 @@ func reset_visual_feedback() -> void:
 		grapple_prompt.visible = false
 		grapple_prompt.progress = 0.0
 		grapple_prompt.tap_kick = 0.0
+	if chest_world_prompt:
+		chest_world_prompt.visible = false
 
 
 func show_notice(msg: String, duration: float = 1.8, force: bool = false) -> void:
@@ -1351,6 +2438,20 @@ func set_death_banner_visible(vis: bool) -> void:
 		death_banner.visible = vis
 
 
+func set_chest_world_prompt(show_it: bool, screen_pos: Vector2) -> void:
+	_chest_prompt_visible = show_it
+	_chest_prompt_pos = screen_pos
+	if chest_world_prompt:
+		var vis := show_it and (not is_open) and (not _is_dead) and (not _is_grabbed) and screen_pos.x >= 0.0 and screen_pos.y >= 0.0
+		chest_world_prompt.visible = vis
+		if vis:
+			var vp_sz := get_viewport().get_visible_rect().size if get_viewport() else Vector2(1280, 720)
+			chest_world_prompt.position = Vector2(
+				clampf(screen_pos.x - 86.0, 14.0, vp_sz.x - 190.0),
+				clampf(screen_pos.y - 44.0, 14.0, vp_sz.y - 80.0)
+			)
+
+
 func _update_portrait_widget(delta: float) -> void:
 	if not portrait_rect or not portrait_frame:
 		return
@@ -1359,8 +2460,6 @@ func _update_portrait_widget(delta: float) -> void:
 	var ptex: Texture2D = portrait_textures.get(eff_hp, null)
 	if ptex and portrait_rect.texture != ptex:
 		portrait_rect.texture = ptex
-
-	# Moldura discreta (SEM texto de vida — o sangue no rosto fala sozinho!)
 	var col := Color("#465264")
 	if eff_hp == 2:
 		col = Color("#8f5e2c")
@@ -1369,12 +2468,9 @@ func _update_portrait_widget(delta: float) -> void:
 		col = Color(0.82 * pulse, 0.16 * pulse, 0.20 * pulse)
 	elif eff_hp <= 0:
 		col = Color("#5a1c22")
-
 	var sb := portrait_frame.get_theme_stylebox("panel") as StyleBoxFlat
 	if sb:
 		sb.border_color = col
-
-	# Shake de impacto no retrato ao tomar mordida!
 	if _portrait_shake_timer > 0.0 and portrait_dock:
 		_portrait_shake_timer = maxf(0.0, _portrait_shake_timer - delta)
 		var sx := sin(_portrait_shake_timer * 65.0) * 6.0 * (_portrait_shake_timer / 0.42)
@@ -1438,13 +2534,11 @@ func sync_hud_state(
 		_refresh_dock_weapon_visual()
 		if is_open:
 			_refresh_inspector()
-			if grid_canvas:
-				grid_canvas.queue_redraw()
 
 	_update_portrait_widget(delta)
 
 	if noise_meter:
-		noise_meter.visible = not _is_dead
+		noise_meter.visible = (not _is_dead) and (not is_open)
 		noise_meter.level = _noise_level
 		noise_meter.alert_state = _zombie_ai_state
 		noise_meter.t_phase += maxf(delta, 0.016)
@@ -1464,12 +2558,11 @@ func sync_hud_state(
 		lbl_help_mode.text = "LIMIAR 2 • %s (%s) [H: ocultar]" % [_mode_label, _pose_label]
 
 	if lbl_ammo_big:
-		lbl_ammo_big.text = "%02d" % _mag_ammo
+		lbl_ammo_big.text = "--" if weapon_id == "" else ("%02d" % _mag_ammo)
 		lbl_ammo_big.add_theme_color_override("font_color", Color("#f87171") if _mag_ammo == 0 else Color("#f1f5f9"))
 	if lbl_ammo_reserve:
-		lbl_ammo_reserve.text = "/ %d" % get_reserve_ammo(_weapon_ammo_prefix)
+		lbl_ammo_reserve.text = "" if weapon_id == "" else ("/ %d" % get_reserve_ammo(_weapon_ammo_prefix))
 
-	# Linha ultrafina de foco visivel SOMENTE enquanto mira (Preview 2)!
 	if focus_bar_wrap and focus_bar_fill:
 		var show_focus := _is_aiming and (not _is_dead) and (not _is_grabbed)
 		focus_bar_wrap.visible = show_focus
@@ -1481,7 +2574,6 @@ func sync_hud_state(
 			else:
 				focus_bar_fill.color = Color("#c8b698").lerp(Color("#d99a4e"), _aim_focus)
 
-	# Anel diegetico [E] AFASTAR — visivel SOMENTE durante agarrao do zumbi (Preview 5)!
 	if grapple_prompt:
 		var show_grab := _is_grabbed and (not _is_dead) and (not is_open)
 		grapple_prompt.visible = show_grab
@@ -1502,38 +2594,39 @@ func sync_hud_state(
 
 func run_inventory_self_check() -> Dictionary:
 	reset_case_defaults()
+	chest_open = true
+	# 1. Consumo de municao dos bolsos
 	var a9 := consume_reserve_ammo("ammo_9mm", 4) == 4
-	var a556 := consume_reserve_ammo("ammo_rifle", 5) == 5
 	var a12 := consume_reserve_ammo("ammo_shotgun", 2) == 2
-	var ammo_ok := a9 and a556 and a12
+	var ammo_ok := a9 and a12
 
-	var knife := get_item_by_id("combat_knife")
-	var orig_x := int(knife["x"])
-	var orig_y := int(knife["y"])
-	var orig_rot := bool(knife["rotated"])
-	# Tenta encaixar faca rotacionada 2x1 na linha livre 4
-	var can_fit_bottom := can_place(knife, 0, 4, true, "combat_knife")
-	var blocks_overlap := not can_place(knife, 0, 0, true, "combat_knife")
-	# ERR-009: pegar, girar e cancelar deve restaurar tudo intacto
-	pick_up_item(knife)
-	rotate_active_item()
-	cancel_held_item()
-	var cancel_restored := (int(knife["x"]) == orig_x) and (int(knife["y"]) == orig_y) and (bool(knife["rotated"]) == orig_rot) and _held_item.is_empty()
+	# 2. Arrastar Rifle M4 do Bau -> Costas (troca automatica com a Escopeta!)
+	var swapped_back := move_item_between("chest", 0, "back", -1) and (get_back_weapon_id() == "rifle") and (String(chest_slots[0].get("id", "")) == "shotgun")
+	# 3. Bloqueio de encaixe invalido (tentar colocar Escopeta do Bau no Cinto Arma Curta deve recusar!)
+	var blocks_wrong_slot := not move_item_between("chest", 0, "belt_pistol", -1)
+	# 4. Upgrade de espaco: instalar Pochete Tatica expande bolsos de 6 -> 8!
+	var upgrade_ok := use_item_by_id("pouch_upgrade") and (pocket_capacity == 8)
+	# 5. Girar Miriam 3D para as Costas (PI) e conferir SubViewport 3D + marcadores
+	spin_miriam_to(PI)
+	var has_3d_preview := (preview_vp != null) and (turntable_root != null) and (marker_back != null) and (marker_belt_pistol != null) and (marker_belt_fl != null)
+
 	var portraits_ok := portrait_textures.size() == 4
 	var icons_ok := item_icon_textures.size() == 11
 	var hud_clean_ok := (portrait_dock != null) and (grapple_prompt != null) and (help_panel != null) and (not help_panel.visible)
 
+	chest_open = false
 	reset_case_defaults()
 	return {
-		"grid_size": "%dx%d" % [GRID_COLS, GRID_ROWS],
-		"item_count": items.size(),
-		"used_cells": get_used_cells(),
+		"grid_size": "RPG-3D(6->10)+Chest(6x4)",
+		"pocket_capacity": pocket_capacity,
+		"chest_capacity": CHEST_CAPACITY,
 		"portraits_loaded": portrait_textures.size(),
 		"icons_loaded": item_icon_textures.size(),
 		"ammo_consume_ok": ammo_ok,
-		"can_fit_rotated_ok": can_fit_bottom,
-		"blocks_overlap_ok": blocks_overlap,
-		"cancel_restore_ok": cancel_restored,
+		"swap_back_weapon_ok": swapped_back,
+		"blocks_wrong_slot_ok": blocks_wrong_slot,
+		"upgrade_pockets_ok": upgrade_ok,
+		"miriam_3d_turntable_ok": has_3d_preview,
 		"hud_clean_ok": hud_clean_ok,
-		"all_ok": ammo_ok and can_fit_bottom and blocks_overlap and cancel_restored and portraits_ok and icons_ok and hud_clean_ok,
+		"all_ok": ammo_ok and swapped_back and blocks_wrong_slot and upgrade_ok and has_3d_preview and portraits_ok and icons_ok and hud_clean_ok,
 	}

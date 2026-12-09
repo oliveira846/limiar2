@@ -130,6 +130,15 @@ var current_weapon_id: String = "glock"
 var weapon_mag_ammo: Dictionary = {"glock": 12, "rifle": 20, "shotgun": 2}
 var _weapon_meshes: Dictionary = {}
 
+# Loadout corporal realista RPG (Costas = 1 Arma Grande, Cinto = 1 Arma Curta + 1 Lanterna) com coldres 3D reais no corpo!
+var back_weapon_id: String = "shotgun"
+var belt_pistol_id: String = "glock"
+var belt_flashlight_equipped: bool = true
+var back_holster_node: Node3D
+var _back_weapon_meshes: Dictionary = {}
+var belt_pistol_node: Node3D
+var belt_flashlight_node: Node3D
+
 var flashlight_on: bool = true
 var is_aiming: bool = false
 var is_crouching: bool = false
@@ -714,7 +723,124 @@ func _attach_hand_equipment() -> void:
 		muzzle_flash_light.omni_attenuation = 1.4
 		muzzle_flash_light.visible = false
 		pistol_node.add_child(muzzle_flash_light)
+		_attach_body_holsters(inv_s)
 		_apply_active_weapon_rig()
+
+
+func _attach_body_holsters(inv_s: float) -> void:
+	if not skeleton:
+		return
+	var leather_mat := StandardMaterial3D.new()
+	leather_mat.albedo_color = Color(0.11, 0.09, 0.08)
+	leather_mat.roughness = 0.85
+	leather_mat.diffuse_mode = BaseMaterial3D.DIFFUSE_LAMBERT
+
+	# 1. COSTAS (mixamorig_Spine2): Rifle M4 ou Escopeta Cano Duplo presos na diagonal nas costas (estilo The Last of Us!)
+	if _spine2_idx >= 0:
+		var back_att := BoneAttachment3D.new()
+		back_att.name = "BackHolsterAttachment"
+		back_att.bone_name = skeleton.get_bone_name(_spine2_idx)
+		skeleton.add_child(back_att)
+
+		back_holster_node = Node3D.new()
+		back_holster_node.name = "BackHolsterMount"
+		# +Z frente, -Z costas, +Y cima, -X direita -> arma encostada fora da camisa nas costas em diagonal limpa!
+		var b_fwd := Vector3(-0.56, 0.83, 0.0).normalized()
+		var b_side := Vector3(0.0, 0.0, -1.0)
+		var b_up := b_fwd.cross(b_side).normalized()
+		var b_basis := Basis(b_side, b_up, b_fwd).orthonormalized()
+		back_holster_node.position = Vector3(-0.01, -0.02, -0.155) * inv_s
+		back_holster_node.basis = b_basis.scaled(Vector3.ONE * inv_s)
+		back_att.add_child(back_holster_node)
+
+		# Bandoleira / alca discreta prendendo a arma nas costas
+		var strap := MeshInstance3D.new()
+		var sbox := BoxMesh.new()
+		sbox.size = Vector3(0.036, 0.020, 0.44)
+		strap.mesh = sbox
+		strap.material_override = leather_mat
+		strap.position = Vector3(0.0, 0.03, 0.08)
+		back_holster_node.add_child(strap)
+
+		_back_weapon_meshes.clear()
+		for wid in ["rifle", "shotgun"]:
+			var winfo: Dictionary = WEAPONS[wid]
+			var glb_path: String = String(winfo["glb"])
+			if ResourceLoader.exists(glb_path):
+				var wscene: PackedScene = load(glb_path)
+				if wscene:
+					var winst := wscene.instantiate() as Node3D
+					if winst:
+						winst.name = "Back_" + String(wid).capitalize()
+						winst.position = Vector3(0.0, -0.035, -0.265)
+						_configure_weapon_ps1_materials(winst)
+						back_holster_node.add_child(winst)
+						_back_weapon_meshes[wid] = winst
+
+	# 2. CINTO DIREITO (mixamorig_Hips): Coldre de couro + Pistola Glock 19 quando coldreada!
+	if _hips_idx >= 0:
+		var hips_att := BoneAttachment3D.new()
+		hips_att.name = "BeltHolsterAttachment"
+		hips_att.bone_name = skeleton.get_bone_name(_hips_idx)
+		skeleton.add_child(hips_att)
+
+		belt_pistol_node = Node3D.new()
+		belt_pistol_node.name = "BeltPistolMount"
+		var p_fwd := Vector3(0.05, -0.97, 0.24).normalized()
+		var p_side := Vector3(-1.0, 0.0, 0.0)
+		var p_up := p_fwd.cross(p_side).normalized()
+		var bp_basis := Basis(p_side, p_up, p_fwd).orthonormalized()
+		belt_pistol_node.position = Vector3(-0.145, -0.048, 0.012) * inv_s
+		belt_pistol_node.basis = bp_basis.scaled(Vector3.ONE * inv_s)
+		hips_att.add_child(belt_pistol_node)
+
+		var holster_box := MeshInstance3D.new()
+		var hbm := BoxMesh.new()
+		hbm.size = Vector3(0.044, 0.068, 0.130)
+		holster_box.mesh = hbm
+		holster_box.material_override = leather_mat
+		holster_box.position = Vector3(0.0, 0.048, 0.062)
+		belt_pistol_node.add_child(holster_box)
+
+		var glock_path: String = String(WEAPONS["glock"]["glb"])
+		if ResourceLoader.exists(glock_path):
+			var gscene: PackedScene = load(glock_path)
+			if gscene:
+				var ginst := gscene.instantiate() as Node3D
+				if ginst:
+					ginst.name = "Belt_Glock"
+					_configure_weapon_ps1_materials(ginst)
+					belt_pistol_node.add_child(ginst)
+
+		# 3. CINTO ESQUERDO (mixamorig_Hips): Clipe de cinto + Lanterna Tatica quando usa arma longa!
+		belt_flashlight_node = Node3D.new()
+		belt_flashlight_node.name = "BeltFlashlightMount"
+		belt_flashlight_node.position = Vector3(0.142, -0.035, 0.026) * inv_s
+		belt_flashlight_node.basis = Basis(Quaternion(Vector3.RIGHT, deg_to_rad(86.0))).scaled(Vector3.ONE * inv_s)
+		hips_att.add_child(belt_flashlight_node)
+
+		var fl_mat := StandardMaterial3D.new()
+		fl_mat.albedo_color = Color(0.16, 0.19, 0.24)
+		fl_mat.metallic = 0.45
+		fl_mat.roughness = 0.55
+		var clip := MeshInstance3D.new()
+		var cbm := BoxMesh.new()
+		cbm.size = Vector3(0.036, 0.046, 0.042)
+		clip.mesh = cbm
+		clip.material_override = leather_mat
+		belt_flashlight_node.add_child(clip)
+
+		var b_tube := MeshInstance3D.new()
+		var bcm := CylinderMesh.new()
+		bcm.top_radius = 0.017
+		bcm.bottom_radius = 0.015
+		bcm.height = 0.16
+		bcm.radial_segments = 10
+		b_tube.mesh = bcm
+		b_tube.material_override = fl_mat
+		b_tube.rotation_degrees = Vector3(90.0, 0.0, 0.0)
+		b_tube.position = Vector3(0.0, 0.0, 0.02)
+		belt_flashlight_node.add_child(b_tube)
 
 
 func _configure_weapon_ps1_materials(node: Node) -> void:
@@ -735,15 +861,71 @@ func _configure_weapon_ps1_materials(node: Node) -> void:
 
 
 func get_current_weapon_data() -> Dictionary:
-	return WEAPONS.get(current_weapon_id, WEAPONS["glock"]) as Dictionary
+	if current_weapon_id == "":
+		return {}
+	return WEAPONS.get(current_weapon_id, {}) as Dictionary
 
 
 func get_current_mag_size() -> int:
+	if current_weapon_id == "":
+		return 0
 	return int(get_current_weapon_data().get("mag_size", MAG_SIZE))
 
 
 func is_using_long_gun() -> bool:
 	return current_weapon_id == "rifle" or current_weapon_id == "shotgun"
+
+
+func has_weapon_on_body(weapon_id: String) -> bool:
+	if weapon_id == "":
+		return false
+	return weapon_id == back_weapon_id or weapon_id == belt_pistol_id
+
+
+func set_body_loadout(back_wid: String, belt_pistol: String, has_fl: bool) -> void:
+	back_weapon_id = back_wid
+	belt_pistol_id = belt_pistol
+	belt_flashlight_equipped = has_fl
+	if flashlight_spot:
+		flashlight_spot.visible = flashlight_on and belt_flashlight_equipped
+	# Se a arma ativa foi removida do corpo para o Bau, troca automaticamente para outra disponivel no corpo (ou desarmada)!
+	if current_weapon_id != "" and not has_weapon_on_body(current_weapon_id):
+		if belt_pistol_id != "":
+			equip_weapon(belt_pistol_id, false)
+		elif back_weapon_id != "":
+			equip_weapon(back_weapon_id, false)
+		else:
+			current_weapon_id = ""
+			ammo = 0
+			set_aiming(false)
+			_apply_active_weapon_rig()
+			weapon_changed.emit("", "Desarmada")
+			return
+	elif current_weapon_id == "":
+		if belt_pistol_id != "":
+			equip_weapon(belt_pistol_id, false)
+			return
+		elif back_weapon_id != "":
+			equip_weapon(back_weapon_id, false)
+			return
+	_apply_active_weapon_rig()
+
+
+func _update_body_holster_visibility() -> void:
+	var alive_free := (not is_dead) and (not is_grabbed)
+	if back_holster_node:
+		var show_back := (back_weapon_id != "") and (not is_using_long_gun())
+		back_holster_node.visible = show_back
+		for wid in _back_weapon_meshes.keys():
+			var wn: Node3D = _back_weapon_meshes[wid]
+			if is_instance_valid(wn):
+				wn.visible = show_back and (String(wid) == back_weapon_id)
+	if belt_pistol_node:
+		# Pistola no coldre do cinto sempre que estiver equipada no cinto e NAO estiver na mao direita!
+		belt_pistol_node.visible = (belt_pistol_id == "glock") and (current_weapon_id != "glock" or not alive_free)
+	if belt_flashlight_node:
+		# Lanterna no clipe do cinto quando equipada no cinto e Miriam estiver usando arma longa com as 2 maos!
+		belt_flashlight_node.visible = belt_flashlight_equipped and (is_using_long_gun() or not alive_free)
 
 
 func _apply_active_weapon_rig() -> void:
@@ -760,20 +942,26 @@ func _apply_active_weapon_rig() -> void:
 	if muzzle_flash_light:
 		muzzle_flash_light.position = mpos + Vector3(0.0, 0.0, 0.10)
 	if hand_flashlight_node:
-		# Com Rifle/Escopeta, a mao esquerda segura o guarda-mao/telha sem atravessar lanterna!
-		hand_flashlight_node.visible = (not is_using_long_gun()) and (not is_grabbed)
+		# Com Rifle/Escopeta (ou se a lanterna foi guardada no Bau), a mao esquerda fica livre!
+		hand_flashlight_node.visible = belt_flashlight_equipped and (not is_using_long_gun()) and (not is_grabbed)
 	if pistol_node:
-		# Pistola, Rifle e Escopeta ficam SEMPRE visiveis na mao direita enquanto equipadas (Foto 4 — nunca mao vazia!)
-		pistol_node.visible = (not is_dead) and (not is_grabbed) and (_shove_timer <= 0.0)
+		# Pistola, Rifle e Escopeta ficam SEMPRE visiveis na mao direita enquanto equipadas no corpo!
+		pistol_node.visible = (current_weapon_id != "") and (not is_dead) and (not is_grabbed) and (_shove_timer <= 0.0)
+	if flashlight_spot:
+		flashlight_spot.visible = flashlight_on and belt_flashlight_equipped
+	_update_body_holster_visibility()
 
 
-func equip_weapon(weapon_id: String, play_sound: bool = true) -> bool:
+func equip_weapon(weapon_id: String, play_sound: bool = true, allow_unequipped_override: bool = false) -> bool:
 	if not WEAPONS.has(weapon_id):
+		return false
+	if (not allow_unequipped_override) and (not has_weapon_on_body(weapon_id)):
 		return false
 	if current_weapon_id == weapon_id and _weapon_meshes.has(weapon_id):
 		_apply_active_weapon_rig()
 		return true
-	weapon_mag_ammo[current_weapon_id] = ammo
+	if current_weapon_id != "":
+		weapon_mag_ammo[current_weapon_id] = ammo
 	current_weapon_id = weapon_id
 	ammo = int(weapon_mag_ammo.get(weapon_id, get_current_mag_size()))
 	_reload_timer = 0.0
@@ -1089,13 +1277,13 @@ func heal_hp(amount: int) -> bool:
 
 
 func toggle_flashlight() -> void:
-	if is_dead:
+	if is_dead or not belt_flashlight_equipped:
 		return
 	flashlight_on = not flashlight_on
 	if flashlight_spot:
-		flashlight_spot.visible = flashlight_on
+		flashlight_spot.visible = flashlight_on and belt_flashlight_equipped
 	if personal_spill:
-		personal_spill.light_energy = 0.72 if flashlight_on else 0.24
+		personal_spill.light_energy = 0.72 if (flashlight_on and belt_flashlight_equipped) else 0.24
 	_play_sfx(_sfx_click, 0.96, 1.04)
 	emit_noise(NOISE_CLICK_M, 0.16, "click")
 
@@ -1116,7 +1304,7 @@ func set_crouching(active: bool) -> void:
 
 
 func set_aiming(active: bool) -> void:
-	if is_dead and active:
+	if (is_dead or current_weapon_id == "") and active:
 		return
 	var was_aiming := is_aiming
 	is_aiming = active
@@ -1137,6 +1325,8 @@ func set_aiming(active: bool) -> void:
 
 
 func start_reload() -> bool:
+	if current_weapon_id == "":
+		return false
 	var msize := get_current_mag_size()
 	if is_dead or _reload_timer > 0.0 or ammo >= msize:
 		return false
@@ -1163,7 +1353,7 @@ func start_reload() -> bool:
 
 
 func try_shoot() -> bool:
-	if is_dead or is_grabbed or _shove_timer > 0.0 or (not is_aiming) or _fire_timer > 0.0 or _reload_timer > 0.0 or _bite_stagger_timer > 0.15:
+	if is_dead or is_grabbed or current_weapon_id == "" or _shove_timer > 0.0 or (not is_aiming) or _fire_timer > 0.0 or _reload_timer > 0.0 or _bite_stagger_timer > 0.15:
 		return false
 	if ammo <= 0:
 		start_reload()
@@ -1453,6 +1643,9 @@ func reset_player() -> void:
 	hp = MAX_HP
 	bites_taken = 0
 	weapon_mag_ammo = {"glock": 12, "rifle": 20, "shotgun": 2}
+	back_weapon_id = "shotgun"
+	belt_pistol_id = "glock"
+	belt_flashlight_equipped = true
 	current_weapon_id = "glock"
 	ammo = get_current_mag_size()
 	_apply_active_weapon_rig()
@@ -1930,9 +2123,10 @@ func step_movement(delta: float, cam_basis: Basis) -> void:
 	var aim_target := 1.0 if (is_aiming and _reload_timer <= 0.0 and _bite_stagger_timer <= 0.0 and _shove_timer <= 0.0) else 0.0
 	_aim_blend = move_toward(_aim_blend, aim_target, 4.2 * delta)
 	if pistol_node:
-		pistol_node.visible = (not is_dead) and (not is_grabbed) and (_shove_timer <= 0.0)
+		pistol_node.visible = (current_weapon_id != "") and (not is_dead) and (not is_grabbed) and (_shove_timer <= 0.0)
 	if hand_flashlight_node:
-		hand_flashlight_node.visible = (not is_using_long_gun()) and (not is_grabbed) and (_shove_timer <= 0.0)
+		hand_flashlight_node.visible = belt_flashlight_equipped and (not is_using_long_gun()) and (not is_grabbed) and (_shove_timer <= 0.0)
+	_update_body_holster_visibility()
 
 	_update_animation(delta, horiz_speed, sprinting)
 	_update_blend_shapes(delta)

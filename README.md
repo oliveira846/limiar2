@@ -2,7 +2,7 @@
 
 *Survival horror* isométrico 2D em **Hi-Bit HD Pixel Art** (`960×540` *full-bleed* próximo, tiles `144×72`, protagonista `160×160` com `150 px` úteis e paleta fixa de `64` cores, Godot `4.4.1-stable`, `gl_compatibility`, Web Single-Threaded + PC + Mobile), estruturado com o **Kit de Workflow Multi-IA** (`AGENTS.md`, `CLAUDE.md`, `.agents/`, `.claude/`, `DOCUMENTOS/`, `testes/`).
 
-> **Estado Atual:** **Fase 0 — Direção de Arte (`preview/`)** com o **Preview 3D Low-Poly PS1 / Project Zomboid / RE4 jogável** (`preview/ps1_3d_preview/`, aprovado no `PG-PS1-17`: **`9.9/10`** em recortes 1:1 — **33 animações NLA autocontidas com mocap real dos 3 Packs do Mixamo**, **bloco liso PS1/Signalis com listras finas de dedos colado no guarda-mão do M4 e telha da Escopeta (`[FOREND FIT] = 0`)**, **pulso reto na lanterna em todos os 13 clipes mirando e fora de mira (`19°–32°`)**, **Glock 19 sempre pronta na mão direita quando equipada**, **zumbi caminhando e devorando o corpo da Miriam quando ela cai (`Zombie_Eat`)**, **mecânica de barulho 3D e furtividade (`PATRULHA → INVESTIGAR → CAÇANDO` + ondas no piso + medidor 5 barras)**, HUD minimalista só rosto de vida, **cone de mira lento/fixo/estilizado**, **agarrão `[E] AFASTAR`**, **ragdoll físico real no zumbi** e **preview artístico do novo Inventário RPG + Baú** em aprovação) e o **Estúdio 2D Hi-Bit HD (`960×540`)** (`preview/art_bible_preview.html`, `PG-V3-01`: **`9.8/10`**), com **`20/20` testes passando**.  
+> **Estado Atual:** **Fase 0 — Direção de Arte (`preview/`)** com o **Preview 3D Low-Poly PS1 / Project Zomboid / Inventário RPG 3D jogável** (`preview/ps1_3d_preview/`, aprovado no `PG-PS1-18`: **`9.3/10`** + polimentos pós-revisão — **locomoção fluida da cintura para cima sincronizada à passada real**, **Inventário RPG 3D com Miriam giratória 360° para arrastar itens direto nas Costas, Cinto Dir., Cinto Esq. e Bolsos `6→8→10` (Pochete +2) com indicação visual e auto-giro**, **Baú de Suprimentos 3D no depósito (`[E]`, `6×4 = 24` slots)**, **coldres 3D físicos nas costas e no cinto**, **33 animações NLA autocontidas**, **bloco liso PS1/Signalis com listras finas colado no M4/Escopeta (`[FOREND FIT] = 0`)**, **pulso reto na lanterna**, **zumbi com IA de barulho 3D, agarrão `[E] AFASTAR`, `Zombie_Eat` e ragdoll físico real**, HUD minimalista só rosto e cone de mira lento/fixo/estilizado) e o **Estúdio 2D Hi-Bit HD (`960×540`)** (`preview/art_bible_preview.html`, `PG-V3-01`: **`9.8/10`**), com **`20/20` testes passando**.  
 > Nenhum código de jogo em `src/` será criado até a aprovação visual do criador.  
 > *(O estado anterior do repositório está arquivado na tag `archive/legacy-v1`.)*
 
@@ -11,7 +11,7 @@
 ## Como Testar Agora
 
 1. **Atalho 2 cliques no Windows:** dê 2 cliques em [`JOGAR_PREVIEW_3D.bat`](JOGAR_PREVIEW_3D.bat) na raiz do projeto para abrir direto o Preview 3D PS1/Signalis no Godot `4.4.1`!  
-   *(Controles: `WASD` andar feminino, `Shift` correr, `Ctrl`/`C` agachar, `1`/`2`/`3` trocar entre Glock 19 / Rifle M4 / Escopeta Cano Duplo, segurar `Botão Dir.`/`Q` focar cone lento, `Botão Esq.`/`Espaço` atirar dentro do cone, `E`/`Espaço` afastar zumbi durante agarrão, `R` recarregar ou girar item na maleta, `Tab`/`I` abrir Maleta RE4 `8×5`, `H` mostrar/ocultar ajuda de teclas, `F` lanterna, `B` testar agarrão do zumbi, `T` reiniciar, `V` câmera 3/4 ↔ close-up, `F1`/`F2`/`F3` resoluções PS1, `G` dither.)*
+   *(Controles: `WASD` andar fluido, `Shift` correr, `Ctrl`/`C` agachar, `1` sacar arma curta do Cinto, `2` sacar arma grande das Costas, segurar `Botão Dir.`/`Q` focar cone lento, `Botão Esq.`/`Espaço` atirar dentro do cone, `E` abrir Baú de Suprimentos 3D perto do baú ou afastar zumbi durante agarrão, `R` recarregar, `Tab`/`I` abrir Inventário RPG 3D giratório 360° da Miriam, `H` mostrar/ocultar ajuda de teclas, `F` lanterna, `B` testar agarrão do zumbi, `T` reiniciar, `V` câmera 3/4 ↔ close-up, `F1`/`F2`/`F3` resoluções PS1, `G` dither.)*
 2. Ou rode pelo PowerShell e execute os testes automáticos:
    ```powershell
    cd C:\Users\deoli\limiar2
@@ -35,7 +35,7 @@
   - [`PASSAGEM.md`](DOCUMENTOS/PASSAGEM.md) (estado atual, pronto e próximos passos — **leia primeiro**),
   - [`CONTEXTO_IA.md`](DOCUMENTOS/CONTEXTO_IA.md) (identidade, regras numeradas e changelog),
   - [`DOCUMENTO_DO_JOGO.md`](DOCUMENTOS/DOCUMENTO_DO_JOGO.md) (aprovado vs. em discussão),
-  - [`LICOES_E_ERROS.md`](DOCUMENTOS/LICOES_E_ERROS.md) (37 lições que não podem voltar),
+  - [`LICOES_E_ERROS.md`](DOCUMENTOS/LICOES_E_ERROS.md) (38 lições que não podem voltar),
   - [`prompts/`](DOCUMENTOS/prompts/) (`PROMPTS_ARTE.md` e `PROMPTS_SONS.md`).
 - [`preview/`](preview/README.md) — Preview 3D PS1/Signalis jogável (`ps1_3d_preview/`), Bíblia de Arte 2D (`art_bible_spec.md`), estúdio interativo (`art_bible_preview.html`) e `62` PNGs auditados (`assets/`).
 - [`raw_videos/`](raw_videos/) — Vídeos 1080p Chroma Blue originais da protagonista (Google Flow).

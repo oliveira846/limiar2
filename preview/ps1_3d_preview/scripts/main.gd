@@ -154,11 +154,29 @@ func _setup_re4_hud() -> void:
 	hud.name = "RE4AttacheHUD"
 	hud.item_used.connect(_on_attache_item_used)
 	hud.weapon_equipped.connect(_on_attache_weapon_equipped)
+	hud.loadout_changed.connect(_on_hud_loadout_changed)
 	hud.case_toggled.connect(_on_attache_case_toggled)
 	hud.play_ui_click.connect(_on_ui_click)
 	add_child(hud)
 	if player:
 		player.reserve_ammo_provider = Callable(hud, "consume_reserve_ammo")
+		player.set_body_loadout(hud.get_back_weapon_id(), hud.get_belt_pistol_id(), hud.has_belt_flashlight())
+
+
+func _on_hud_loadout_changed(back_wid: String, belt_pistol: String, has_fl: bool) -> void:
+	if player:
+		player.set_body_loadout(back_wid, belt_pistol, has_fl)
+		_sync_hud_now(0.0)
+
+
+func _is_player_near_supply_chest() -> bool:
+	if not player or not warehouse:
+		return false
+	var d := Vector2(
+		player.global_position.x - warehouse.get_supply_chest_pos().x,
+		player.global_position.z - warehouse.get_supply_chest_pos().z
+	).length()
+	return d <= 1.95
 
 
 func _on_attache_weapon_equipped(weapon_id: String) -> void:
@@ -273,9 +291,9 @@ func _sync_hud_now(delta: float) -> void:
 		PlayerPS1.MAX_HP,
 		player.is_dead,
 		player.current_weapon_id,
-		String(wdata.get("name", "Glock 19")),
-		String(wdata.get("caliber", "9mm")),
-		String(wdata.get("ammo_prefix", "ammo_9mm")),
+		String(wdata.get("name", "Desarmada")),
+		String(wdata.get("caliber", "")),
+		String(wdata.get("ammo_prefix", "")),
 		player.ammo,
 		player.get_current_mag_size(),
 		player.aim_focus,
@@ -290,6 +308,11 @@ func _sync_hud_now(delta: float) -> void:
 		player.current_noise_level,
 		zombie.ai_state if zombie else 0
 	)
+	var near_chest := _is_player_near_supply_chest() and (not _capture_mode)
+	var chest_scr := Vector2(-1.0, -1.0)
+	if near_chest and warehouse:
+		chest_scr = _project_world_to_screen(warehouse.get_supply_chest_pos() + Vector3(0.0, 0.88, 0.0))
+	hud.set_chest_world_prompt(near_chest, chest_scr)
 
 
 func _reset_encounter() -> void:
@@ -313,15 +336,15 @@ func _input(event: InputEvent) -> void:
 	if _capture_mode:
 		return
 	if event is InputEventKey and event.pressed and not event.echo:
-		# Atalhos da Maleta RE4 (TAB / I abrem/fecham; R gira item quando aberta; ESC cancela/fecha!)
+		# Atalhos do Inventario RPG 3D (TAB / I abrem/fecham; E perto do Bau abre com Bau; ESC cancela/fecha!)
 		if event.physical_keycode == KEY_TAB or event.physical_keycode == KEY_I:
 			if hud:
-				hud.toggle_case()
+				hud.toggle_case(_is_player_near_supply_chest())
 			get_viewport().set_input_as_handled()
 			return
 		if hud and hud.is_open:
-			if event.physical_keycode == KEY_R:
-				hud.rotate_active_item()
+			if event.physical_keycode == KEY_E:
+				hud.close_case()
 				get_viewport().set_input_as_handled()
 				return
 			if event.physical_keycode == KEY_ESCAPE:
@@ -333,20 +356,34 @@ func _input(event: InputEvent) -> void:
 		match event.physical_keycode:
 			KEY_H:
 				if hud:
-					hud.toggle_help_overlay()
+					hud.toggle_help_panel()
 			KEY_E:
 				if player and player.is_grabbed:
 					if player.press_struggle_action() and hud:
-						hud.pulse_grapple_tap()
+						hud.trigger_grapple_tap_feedback()
+				elif _is_player_near_supply_chest() and hud and player and not player.is_dead:
+					hud.open_case(true)
 			KEY_1:
 				if player and not player.is_dead and not player.is_grabbed:
-					player.equip_weapon("glock")
+					var bp := hud.get_belt_pistol_id() if hud else "glock"
+					if bp != "":
+						player.equip_weapon(bp)
+					elif hud:
+						hud.show_notice("Nenhuma arma curta no Cinto! Equipe no Baú [E].", 2.0, true)
 			KEY_2:
 				if player and not player.is_dead and not player.is_grabbed:
-					player.equip_weapon("rifle")
+					var bw := hud.get_back_weapon_id() if hud else "shotgun"
+					if bw != "":
+						player.equip_weapon(bw)
+					elif hud:
+						hud.show_notice("Nenhuma arma grande nas Costas! Arraste uma do Baú [E].", 2.0, true)
 			KEY_3:
 				if player and not player.is_dead and not player.is_grabbed:
-					player.equip_weapon("shotgun")
+					var bw3 := hud.get_back_weapon_id() if hud else "shotgun"
+					if bw3 != "":
+						player.equip_weapon(bw3)
+					elif hud:
+						hud.show_notice("Troque entre Escopeta/Rifle no Baú [E] arrastando para as Costas!", 2.2, true)
 			KEY_F1:
 				_apply_resolution_preset(0)
 			KEY_F2:
@@ -372,7 +409,7 @@ func _input(event: InputEvent) -> void:
 				if player and not player.is_dead:
 					if player.is_grabbed:
 						if player.press_struggle_action() and hud:
-							hud.pulse_grapple_tap()
+							hud.trigger_grapple_tap_feedback()
 					elif player.is_aiming:
 						player.try_shoot()
 					elif hud:
@@ -381,7 +418,7 @@ func _input(event: InputEvent) -> void:
 				if player and not player.is_grabbed:
 					if not player.start_reload() and player.ammo < player.get_current_mag_size() and hud:
 						var cal := String(player.get_current_weapon_data().get("caliber", "9mm"))
-						hud.show_notice("Sem munição %s na Maleta [TAB]" % cal, 1.8)
+						hud.show_notice("Sem munição %s nos Bolsos [TAB] (pegue no Baú [E])" % cal, 1.8)
 			KEY_B:
 				if zombie and player and not player.is_dead:
 					if zombie.is_dead:
@@ -583,7 +620,8 @@ func _process_capture_sequence(_delta: float) -> void:
 			_closeup_cam = true
 			_dither_on = true
 			_apply_resolution_preset(1)
-			player.equip_weapon("rifle", false)
+			player.back_weapon_id = "rifle"
+			player.equip_weapon("rifle", false, true)
 			player.set_crouching(false)
 			player.set_aiming(true)
 			player.aim_focus = 0.76
@@ -609,7 +647,8 @@ func _process_capture_sequence(_delta: float) -> void:
 			_closeup_cam = true
 			_dither_on = true
 			_apply_resolution_preset(1)
-			player.equip_weapon("rifle", false)
+			player.back_weapon_id = "rifle"
+			player.equip_weapon("rifle", false, true)
 			player.set_crouching(true)
 			player.set_aiming(true)
 			player.aim_focus = 0.96
@@ -758,7 +797,7 @@ func _process_capture_sequence(_delta: float) -> void:
 			_capture_stage = 7
 			_capture_frame = 0
 	elif _capture_stage == 7:
-		# Cena 8: Maleta Tatica RE4 8x5 ABERTA com os 11 icones ilustrados + Rosto CRITICA (1/3) ensanguentado!
+		# Cena 8: Inventario RPG 3D Interativo da Miriam Giratoria + Bau de Suprimentos 6x4 + Upgrades!
 		if _capture_frame == 1:
 			_reset_encounter()
 			player.hp = 1
@@ -766,14 +805,16 @@ func _process_capture_sequence(_delta: float) -> void:
 			_sync_hud_now(0.0)
 			if hud:
 				hud.reset_visual_feedback()
-				hud.open_case()
+				hud.open_case(true)
 				if hud.case_shell:
 					hud.case_shell.scale = Vector2.ONE
 					hud.case_shell.modulate.a = 1.0
-				hud.selected_id = "shotgun"
-				hud._refresh_inspector()
+				hud.turntable_yaw = 2.55
+				hud.turntable_target_yaw = 2.55
+				hud.selected_id = "rifle"
+				hud._refresh_all_views()
 			_sync_hud_now(0.0)
-		if _capture_frame >= 10:
+		if _capture_frame >= 14:
 			get_viewport().get_texture().get_image().save_png(shots_dir.path_join("shot_8_re4_attache_case.png"))
 			print("[capture] Saved shot_8_re4_attache_case.png")
 			get_tree().quit(0)
@@ -876,9 +917,15 @@ func _run_headless_self_check() -> void:
 		player.step_movement(1.1, Basis.IDENTITY)
 		diag["reload_ok"] = reload_started and (player.ammo == 12) and ((hud.get_reserve_ammo("ammo_9mm") if hud else 0) == reserve_before - 1)
 
-		# 2b. Testa troca entre as 3 armas 3D do Meshy + Poses dedicadas de Rifle/Escopeta (LongGun_Idle/Aim)!
+		# 2b. Testa troca real Bau -> Costas + 3 armas 3D do Meshy + Coldres 3D no corpo + Poses dedicadas de Rifle/Escopeta!
+		var rifle_blocked_in_chest := not player.equip_weapon("rifle", false)
+		var chest_swap_to_rifle_ok := false
+		if hud:
+			hud.chest_open = true
+			chest_swap_to_rifle_ok = hud.move_item_between("chest", 0, "back", -1) and (player.back_weapon_id == "rifle")
 		var sw_rifle := player.equip_weapon("rifle", false) and player.current_weapon_id == "rifle" and player.get_current_mag_size() == 20 and player.try_shoot() and player.ammo == 19
 		var rifle_hides_fl := (player.hand_flashlight_node == null) or (not player.hand_flashlight_node.visible)
+		var belt_holsters_vis_when_longgun := (player.belt_pistol_node != null and player.belt_pistol_node.visible) and (player.belt_flashlight_node != null and player.belt_flashlight_node.visible) and (player.back_holster_node != null and not player.back_holster_node.visible)
 		player.set_facing_yaw(0.0)
 		player.set_crouching(false)
 		player.set_aiming(true)
@@ -892,9 +939,29 @@ func _run_headless_self_check() -> void:
 			var lh_lg := sk.global_transform * sk.get_bone_global_pose(l_hand)
 			var l_palm_local := Vector3(0.9705, -0.0670, 0.2315).normalized()
 			lh_palm_up_y = (lh_lg.basis.orthonormalized() * l_palm_local).normalized().y
+		var chest_swap_back_shotgun_ok := false
+		if hud:
+			chest_swap_back_shotgun_ok = hud.move_item_between("chest", 0, "back", -1) and (player.back_weapon_id == "shotgun")
+			hud.chest_open = false
 		var sw_shotgun := player.equip_weapon("shotgun", false) and player.current_weapon_id == "shotgun" and player.get_current_mag_size() == 2 and player.try_shoot() and player.ammo == 1
 		var shotgun_hides_fl := (player.hand_flashlight_node == null) or (not player.hand_flashlight_node.visible)
 		var sw_glock := player.equip_weapon("glock", false) and player.current_weapon_id == "glock" and player.get_current_mag_size() == 12
+		var back_holster_vis_when_glock := (player.back_holster_node != null and player.back_holster_node.visible) and (player.belt_pistol_node != null and not player.belt_pistol_node.visible)
+		# Verifica tambem o estado Desarmada (guardar arma das costas e do cinto no Bau bloqueia mirar/atirar/recarregar!)
+		var unarmed_safe_ok := true
+		if hud:
+			hud.chest_open = true
+			var s_back_to_chest := hud.move_item_between("back", -1, "chest", 10)
+			var s_pistol_to_chest := hud.move_item_between("belt_pistol", -1, "chest", 11)
+			var ammo_9_before := hud.get_reserve_ammo("ammo_9mm")
+			player.set_aiming(true)
+			unarmed_safe_ok = s_back_to_chest and s_pistol_to_chest and (player.current_weapon_id == "") and (not player.is_aiming) and (not player.try_shoot()) and (not player.start_reload()) and (hud.get_reserve_ammo("ammo_9mm") == ammo_9_before)
+			hud.move_item_between("chest", 10, "back", -1)
+			hud.move_item_between("chest", 11, "belt_pistol", -1)
+			hud.chest_open = false
+			player.equip_weapon("glock", false)
+		var body_holsters_ok := rifle_blocked_in_chest and chest_swap_to_rifle_ok and chest_swap_back_shotgun_ok and belt_holsters_vis_when_longgun and back_holster_vis_when_glock and unarmed_safe_ok and (warehouse != null and warehouse.supply_chest_node != null)
+		diag["body_holsters_ok"] = body_holsters_ok
 		var lg_hand_dist := 0.0
 		var max_forend_palm_err := 9.0
 		if r_hand >= 0 and l_hand >= 0 and player.pistol_node:
@@ -957,7 +1024,7 @@ func _run_headless_self_check() -> void:
 			player.step_movement(0.06, Basis.IDENTITY)
 		var turned_crouch_r_ok := (player._turn_in_place_hold > 0.0) and (player.anim_player.current_animation == player._crouch_turn_right_anim_name)
 		# Verifica tambem os turnos dedicados de Rifle (LongGun_Turn_Left/Right + Crouch_LongGun_Turn_Right)!
-		player.equip_weapon("rifle", false)
+		player.equip_weapon("rifle", false, true)
 		player.set_crouching(false)
 		player.set_facing_yaw(0.0)
 		player.set_aim_target(player.global_position + Vector3(3.0, 0.95, -2.0))
@@ -1014,7 +1081,7 @@ func _run_headless_self_check() -> void:
 			["glock", true,  true,  0.0, Vector3(-3.0, 0.95, -2.0), 0.92, 0.14, false],
 		]:
 			player.reset_player()
-			player.equip_weapon(live_spec[0], false)
+			player.equip_weapon(live_spec[0], false, true)
 			player.set_facing_yaw(0.0)
 			player.set_crouching(live_spec[2])
 			player.set_aiming(live_spec[1])
@@ -1039,7 +1106,7 @@ func _run_headless_self_check() -> void:
 					live_rifle_checks_ok = false
 		# Verifica suavidade continua de transicao ao vivo (Crouch_Idle -> Crouch_LongGun_Aim -> Crouch_LongGun_Turn_Right -> LongGun_Walk)
 		player.reset_player()
-		player.equip_weapon("rifle", false)
+		player.equip_weapon("rifle", false, true)
 		player.set_facing_yaw(0.0)
 		player.set_crouching(true)
 		player.set_aiming(false)
@@ -1318,6 +1385,7 @@ func _run_headless_self_check() -> void:
 		and miriam_death_floor_ok
 		and zombie_ragdoll_ok
 		and bool(inv_check.get("all_ok", false))
+		and bool(diag.get("body_holsters_ok", false))
 		and heal_via_case_ok
 		and bool(diag.get("reload_ok", false))
 		and bool(zdiag.get("has_model", false))
