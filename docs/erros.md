@@ -421,6 +421,16 @@ Todo novo erro adicionado a este arquivo deve seguir exatamente os campos abaixo
 
 ---
 
+### `ERR-037` — Tubos 3D desnecessários nos dedos quando o criador queria o bloco liso PS1 com listras finas (`PG-PS1-17`)
+- **Data:** `2026-12-09`
+- **Categoria:** `3D/Hands/Style`
+- **Sintoma:** O criador preferiu a silhueta limpa do bloco liso PS1/Signalis (`PG-PS1-14`) sem dedos 3D esculpidos/saltados, pedindo apenas listras finas marcando a divisão dos dedos.
+- **Causa Raiz:** Modelar lóbulos cilíndricos profundos (`48%`) alterou a simplicidade retrô do bloco PS1; além disso, a marcação anterior com `crease_flags[k] or crease_flags[kn]` pintava 2 quads largos por divisória.
+- **Solução:** Em `tools/rebuild_hands_blender.py`: restaurar o bloco oval liso contínuo (`oval_h()`, `8935` verts, `protagonist.glb = 1731 KB`) com pares estreitos de vértices (`stripe_hw = 0.026/0.032`, `~1.8 mm`) e pintar **apenas** a tira divisória interna com `crease_flags[k] and crease_flags[kn]` usando `crease_uv` quente (`0.72×` da pele), removendo também o aviso depreciado `mat.use_nodes`.
+- **Prevenção:** Em malhas low-poly PS1, usar pares estreitos de vértices + `and` (nunca `or`) para faixas/listras pintadas por face UV sem inflar geometria 3D.
+
+---
+
 ## Registro de Rodadas de Build, Testes e CI
 
 > Preencher abaixo a cada rodada de implementação em `preview/` ou `src/`, mesmo quando houver apenas warnings relevantes.
@@ -457,5 +467,6 @@ Todo novo erro adicionado a este arquivo deve seguir exatamente os campos abaixo
 | `PS1-R14 — 2026-12-09` | **Mãos Estilizadas PS1/Signalis em Bloco Unido (`GripForend` U `84°`) + Pulso Reto na Lanterna (`13°–21°`) + Trava Geométrica `0` Vértices Penetrando Telha/Trilho** | R1 `7.8` (reprovado em recorte 1:1) → **R2 `PG-PS1-14` APROVADO (`9.6 / 10`)**; `20/20` em `testes/rodar_testes.py` (`protag=1707KB`, `[FOREND FIT] shotgun=0, rifle=0`, `wristBend<=21.4°`) | `ERR-034` resolvido (zero efeito garfo, zero dedo penetrando madeira/trilho, zero pulso quebrado na lanterna, 6 recortes 1:1 validados + 8 renders OpenGL3). |
 | `PS1-R15 — 2026-12-09` | **Marcação Esculpida dos Dedinhos no Bloco PS1 (Lóbulos Contínuos, Escadinha Natural e Sulcos Pêssego Suaves `0.86×` Sem Efeito Playmobil)** | **`PG-PS1-15` APROVADO (`9.7 / 10`)**; `20/20` em `testes/rodar_testes.py` (`protag=1750KB`, `9097` verts, `[FOREND FIT] shotgun=0, rifle=0`, `wristBend<=21.4°`) | `ERR-035` resolvido (zero Playmobil, zero listras escuras artificiais, zero garfo, zero penetração em armas longas, 6 recortes 1:1 + 8 renders OpenGL3 validados). |
 | `PS1-R16 — 2026-12-09` | **Mão Colada no M4/Escopeta (`0` Vão/`0` Penetração) + Pulso Reto na Lanterna Mirando & Parada (Foto 4) + Glock Pronta Sempre na Mão + Preview Artístico do Inventário RPG & Baú** | **`PG-PS1-16` APROVADO (`9.8 / 10`)**; `20/20` em `testes/rodar_testes.py` (`protag=1749KB`, `armIntegrity=OK(flips=0,max=22.5°)`, `wristBend=19.2°–32.9°`, `[FOREND FIT]=0/0`) | `ERR-036` resolvido (mão colada no M4/Escopeta, pulso reto nos 13 clipes de lanterna, Glock sempre pronta na mão, reimport com `Start-Process -Wait` e concept RPG+Baú pronto para aprovação). |
+| `PS1-R17 — 2026-12-09` | **Bloco Liso PS1/Signalis com Listras Finas Nítidas (`3` Esquerda / `2` Direita) Sem Tubos 3D Saltados** | **`PG-PS1-17` APROVADO (`9.9 / 10`)**; `20/20` em `testes/rodar_testes.py` (`protag=1731KB`, `8935` verts, `[FOREND FIT]=0/0`, `armIntegrity=OK(flips=0,max=22.5°)`) | `ERR-037` resolvido (bloco oval liso PS1 limpo + listras finas via `and` em `0.72×`, zero tubos 3D, zero warning `use_nodes`, 4 recortes 1:1 + 8 renders OpenGL3 aprovados). |
 
-*(Adicione novos blocos `ERR-037`... acima desta tabela sempre que surgir um defeito real durante o desenvolvimento ou CI.)*
+*(Adicione novos blocos `ERR-038`... acima desta tabela sempre que surgir um defeito real durante o desenvolvimento ou CI.)*

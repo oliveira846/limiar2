@@ -115,10 +115,10 @@ def find_skin_and_crease_uvs(skin_uvs, mesh_obj):
     skin_uv = Vector((us[len(us) // 2], vs_u[len(vs_u) // 2]))
     crease_uv = skin_uv.copy()
 
-    # Tenta ler pixels reais da textura Albedo da Miriam para achar pele sombreada quente (nunca cinza/preto!)
+    # Tenta ler pixels reais da textura Albedo da Miriam para achar tom de sombra quente limpa para as listras finas dos dedos
     img = None
     for mat in mesh_obj.data.materials:
-        if mat and mat.use_nodes and mat.node_tree:
+        if mat and mat.node_tree:
             for n in mat.node_tree.nodes:
                 if n.type == "TEX_IMAGE" and n.image and n.image.size[0] >= 64:
                     # Prefere textura colorida (albedo, nao normal map azulado)
@@ -137,8 +137,8 @@ def find_skin_and_crease_uvs(skin_uvs, mesh_obj):
             return px[idx], px[idx + 1], px[idx + 2]
         sr, sg, sb = sample_rgb(skin_uv.x, skin_uv.y)
         base_lum = 0.299 * sr + 0.587 * sg + 0.114 * sb
-        # Busca tom de pele sutilmente sombreada (~14% mais escura — sombra rosada/pessego natural, NUNCA listra marrom grossa!)
-        target_lum = base_lum * 0.86
+        # Tom quente nitido (~28% mais escuro) para desenhar listras finas de divisao dos dedos sobre o bloco liso PS1!
+        target_lum = base_lum * 0.72
         best_err = 999.0
         best_uv = skin_uv.copy()
         step = max(1, w // 96)
@@ -146,9 +146,9 @@ def find_skin_and_crease_uvs(skin_uvs, mesh_obj):
             for ix in range(0, w, step):
                 idx = (iy * w + ix) * 4
                 r, g, b = px[idx], px[idx + 1], px[idx + 2]
-                if r > g * 1.05 and g > b * 1.06 and (r - b) < 0.36:
+                if r > g * 1.06 and g > b * 1.06 and (r - b) < 0.42:
                     lum = 0.299 * r + 0.587 * g + 0.114 * b
-                    if base_lum * 0.78 <= lum <= base_lum * 0.91:
+                    if base_lum * 0.64 <= lum <= base_lum * 0.78:
                         err = abs(lum - target_lum) + abs((g / max(r, 1e-4)) - (sg / max(sr, 1e-4))) * 0.8
                         if err < best_err:
                             best_err = err
@@ -168,10 +168,9 @@ def build_ps1_finger_block(
     z_taper_tip: float = 0.88,
     embed_depth: float = 0.010,
 ):
-    """Bloco anatomico PS1/PS2 de dedos unidos COM MARCACAO REAL DOS DEDINHOS (zero Playmobil e zero efeito garfo!):
-    - n_fingers lobulos cilindricos suaves fundidos lado a lado com sulcos reais entre dedos (profundidade 55%)
-    - silhueta em escadinha humana na ponta (medio mais comprido, mindinho mais curto!)
-    - retorna (rings, tip_ring_is_crease, crease_flags) para pintar os vincos com tom de pele sombreada!
+    """Bloco liso estilizado PS1/Signalis (silhueta limpa sem tubos 3D saltados) com LISTRAS FINAS nitidas dividindo os dedos!
+    - Perfil oval suave continuo (igual PG-PS1-14) + leve caimento natural no mindinho
+    - Faixas ultra-estreitas (~2mm) apenas nas divisorias dos dedos pintadas com crease_uv (usando flag AND entre vertices da faixa!)
     """
     cur_dir = Vector((side_sign, 0.0, 0.0))
     cur_up = Vector((0.0, 1.0, 0.0))
@@ -203,60 +202,43 @@ def build_ps1_finger_block(
         pts.append(mid); dirs.append(cur_dir.copy()); ups.append(cur_up.copy()); thicks.append(0.5 * (t_prev + t_next)); widths.append(w_mid); t_fracs.append(acc_mid)
         pts.append(cur.copy()); dirs.append(cur_dir.copy()); ups.append(cur_up.copy()); thicks.append(t_next); widths.append(w_end); t_fracs.append(acc_end)
 
-    # Perfil transversal fechado de dedos unidos: percorre de +Z (indicador/medio) -> -Z (mindinho) no dorso (+u) e volta na palma (-u)!
-    # Cada dedo tem 4 amostras em u (vinco esq -> arco -> topo -> arco -> vinco dir).
-    if n_fingers == 4:
-        # [indicador, medio, anelar, mindinho] — comprimentos relativos humanos femininos!
-        f_len_offs = [0.001, 0.0065, 0.0015, -0.0105]
-        f_rel_w = [0.255, 0.265, 0.255, 0.225]
-    else:
-        # [medio, anelar, mindinho] para a mao direita (junto ao indicador separado)
-        f_len_offs = [0.0050, 0.0005, -0.0095]
-        f_rel_w = [0.355, 0.345, 0.300]
-
-    # Constroi lista de (s_z em [-1..+1], u_sign (+1 dorso / -1 palma), lobe_h [0..1], len_off, is_crease)
-    # Em r = f.cross(u):
-    #   para side_sign=+1 (esq): f=(+1,0,0), u=(0,1,0) => r=(0,0,+1) (+1 = lado indicador/polegar, -1 = lado mindinho)
-    #   para side_sign=-1 (dir): f=(-1,0,0), u=(0,1,0) => r=(0,0,-1) => precisamos inverter o sinal de s_z para +Z ser sempre indicador!
     z_sign = 1.0 if side_sign > 0.0 else -1.0
-
-    # Calcula centros e bordas normalizadas [-1..+1] (de +1 indicador ate -1 mindinho)
+    f_rel_w = [0.255, 0.265, 0.255, 0.225] if n_fingers == 4 else [0.355, 0.345, 0.300]
     edges = [1.0]
     for rw in f_rel_w:
         edges.append(edges[-1] - 2.0 * rw)
     edges[-1] = -1.0
 
-    top_samples = []  # de +1 (borda indicador) ate -1 (borda mindinho)
-    # Borda externa do indicador (meio da altura, u=0)
-    top_samples.append((1.0, 0.0, 0.0, f_len_offs[0], False))
+    # Altura suave de bloco oval continuo PS1 (sem lobulos/tubos saltados!)
+    def oval_h(sz: float, is_stripe: bool) -> float:
+        base_h = math.sqrt(max(0.18, 1.0 - (sz * sz) * 0.78))
+        return base_h * (0.97 if is_stripe else 1.0)
+
+    # Meia-largura da listra fina em coordenadas normalizadas [-1..+1] (~1.8mm real na mao!)
+    stripe_hw = 0.026 if n_fingers == 4 else 0.032
+
+    top_samples = [(1.0, 0.0, 0.0, False)]  # (s_z, u_sgn, h_mult, is_stripe_edge)
     for fi in range(n_fingers):
         z0, z1 = edges[fi], edges[fi + 1]
-        lo = f_len_offs[fi]
         if fi > 0:
-            # Vinco fino e delicado entre dedo fi-1 e fi!
-            lo_mid = min(f_len_offs[fi - 1], lo) - 0.0015
-            top_samples.append((z0, +1.0, 0.48, lo_mid, True))
-        # Arco dorsal do dedo fi (largo e cheio, com faixa do vinco bem fina nas bordas 10% / 90%!)
-        top_samples.append((z0 + (z1 - z0) * 0.11, +1.0, 0.90, lo, False))
-        top_samples.append((z0 + (z1 - z0) * 0.50, +1.0, 1.06, lo + 0.0012, False))
-        top_samples.append((z0 + (z1 - z0) * 0.89, +1.0, 0.90, lo, False))
-    # Borda externa do mindinho (meio da altura, u=0)
-    top_samples.append((-1.0, 0.0, 0.0, f_len_offs[-1], False))
+            # Par de vertices estreito da listra divisoria (APENAS o quad entre eles recebe crease_uv!)
+            top_samples.append((z0 + stripe_hw, +1.0, oval_h(z0 + stripe_hw, True), True))
+            top_samples.append((z0 - stripe_hw, +1.0, oval_h(z0 - stripe_hw, True), True))
+        z_mid = 0.5 * (z0 + z1)
+        top_samples.append((z_mid, +1.0, oval_h(z_mid, False), False))
+    top_samples.append((-1.0, 0.0, 0.0, False))
 
-    # Espelho na palma (-u) voltando de -1 (mindinho) ate +1 (indicador)
     bot_samples = []
     for fi in range(n_fingers - 1, -1, -1):
         z0, z1 = edges[fi], edges[fi + 1]
-        lo = f_len_offs[fi]
-        bot_samples.append((z0 + (z1 - z0) * 0.89, -1.0, 0.88, lo, False))
-        bot_samples.append((z0 + (z1 - z0) * 0.50, -1.0, 1.02, lo + 0.0010, False))
-        bot_samples.append((z0 + (z1 - z0) * 0.11, -1.0, 0.88, lo, False))
+        z_mid = 0.5 * (z0 + z1)
+        bot_samples.append((z_mid, -1.0, oval_h(z_mid, False), False))
         if fi > 0:
-            lo_mid = min(f_len_offs[fi - 1], lo) - 0.0015
-            bot_samples.append((z0, -1.0, 0.50, lo_mid, True))
+            bot_samples.append((z0 - stripe_hw, -1.0, oval_h(z0 - stripe_hw, True), True))
+            bot_samples.append((z0 + stripe_hw, -1.0, oval_h(z0 + stripe_hw, True), True))
 
     profile = top_samples + bot_samples
-    crease_flags = [s[4] for s in profile]
+    crease_flags = [s[3] for s in profile]
 
     rings = []
     for i in range(len(pts)):
@@ -272,31 +254,26 @@ def build_ps1_finger_block(
         ry = thicks[i]
         rz = widths[i]
         tf = t_fracs[i]
-        # Profundidade dos vincos cresce suavemente da raiz (tf=0) ate a ponta (tf=1)
-        groove_blend = min(1.0, tf * 1.45)
-        # Escadinha de comprimento individual dos dedos aplicada progressivamente ao longo da extensao
-        len_blend = max(0.0, (tf - 0.12) / 0.88)
         ring = []
-        for s_z, u_sgn, lobe_h, lo, _is_cr in profile:
-            eff_h = (1.0 - groove_blend) * (0.92 if u_sgn != 0.0 else 0.0) + groove_blend * lobe_h
-            # Na ultima secao, afina suavemente a ponta arredondada de cada dedo
-            tip_round = 0.86 if i == len(pts) - 1 else 1.0
-            fwd_shift = lo * len_blend
-            p = pts[i] + u * (u_sgn * eff_h * ry * tip_round) + r * (z_sign * s_z * rz) + f * fwd_shift
+        for s_z, u_sgn, h_m, _is_st in profile:
+            # Arredondamento suave na ponta (leve curva anatomica no canto do mindinho, zero tubos!)
+            tip_curve = (-0.005 * max(0.0, -s_z - 0.35) * tf)
+            p = pts[i] + u * (u_sgn * h_m * ry) + r * (z_sign * s_z * rz) + f * tip_curve
             ring.append(p)
         rings.append(ring)
 
-    # Anel final fechado em ponta arredondada (mantendo escadinha individual de cada dedinho!)
+    # Anel final suave fechando a ponta do bloco liso PS1
     f_end = dirs[-1]
     u_end = (ups[-1] - f_end * ups[-1].dot(f_end)).normalized()
     r_end = f_end.cross(u_end).normalized()
     tip_ring = []
-    for s_z, u_sgn, lobe_h, lo, _is_cr in profile:
-        p = pts[-1] + u_end * (u_sgn * lobe_h * thicks[-1] * 0.34) + r_end * (z_sign * s_z * widths[-1] * 0.94) + f_end * (lo + thicks[-1] * (0.62 if lobe_h > 0.6 else 0.22))
+    for s_z, u_sgn, h_m, _is_st in profile:
+        tip_curve = -0.005 * max(0.0, -s_z - 0.35)
+        p = pts[-1] + u_end * (u_sgn * h_m * thicks[-1] * 0.42) + r_end * (z_sign * s_z * widths[-1] * 0.90) + f_end * (thicks[-1] * 0.56 + tip_curve)
         tip_ring.append(p)
     rings.append(tip_ring)
 
-    tip = pts[-1] + f_end * (thicks[-1] * 0.68)
+    tip = pts[-1] + f_end * (thicks[-1] * 0.74)
     return rings, tip, crease_flags
 
 
@@ -401,8 +378,8 @@ def add_hand_mesh_to_bmesh(bm, uv_layer, skin_uv, side_sign: float, pose_name: s
             for k in range(ns):
                 kn = (k + 1) % ns
                 f = bm.faces.new((r0[k], r0[kn], r1[kn], r1[k]))
-                # Vinco fino e suave com sombreamento continuo (tom pessego sombreado apenas no fundo estreito do sulco!)
-                is_groove_face = bool(crease_flags and r_i >= 1 and (crease_flags[k] or crease_flags[kn]))
+                # APENAS a faixa fina entre os 2 vertices da divisoria recebe crease_uv (listra fina limpa no bloco liso!)
+                is_groove_face = bool(crease_flags and r_i >= 1 and crease_flags[k] and crease_flags[kn])
                 f.smooth = True
                 uv_use = crease_uv if is_groove_face else skin_uv
                 for lp in f.loops:
@@ -413,8 +390,8 @@ def add_hand_mesh_to_bmesh(bm, uv_layer, skin_uv, side_sign: float, pose_name: s
         for k in range(ns):
             kn = (k + 1) % ns
             f = bm.faces.new((last_r[k], last_r[kn], v_tip))
-            is_groove_tip = bool(crease_flags and (crease_flags[k] or crease_flags[kn]))
-            f.smooth = not is_groove_tip
+            is_groove_tip = bool(crease_flags and crease_flags[k] and crease_flags[kn])
+            f.smooth = True
             uv_use = crease_uv if is_groove_tip else skin_uv
             for lp in f.loops:
                 lp[uv_layer].uv = uv_use
