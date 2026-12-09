@@ -60,6 +60,8 @@ var _zombie_hp: int = 4
 var _zombie_max_hp: int = 4
 var _zombie_dead: bool = false
 var _zombie_ragdoll: bool = false
+var _is_grabbed: bool = false
+var _grab_progress: float = 0.0
 var _mode_label: String = ""
 var _pose_label: String = ""
 var _hint_timer: float = 0.0
@@ -68,35 +70,31 @@ var _damage_flash_alpha: float = 0.0
 var _portrait_shake_timer: float = 0.0
 var _pulse_time: float = 0.0
 
-# Nos principais de UI
+# Nos principais de UI (HUD Ultra-Clean Minimalista — Previews 1, 2 e 5)
 var root_ctrl: Control
 var damage_flash: ColorRect
-var top_panel: PanelContainer
-var lbl_mode: Label
-var lbl_pose_top: Label
+var toast_panel: PanelContainer
 var lbl_hint: Label
-var footer_panel: PanelContainer
+var help_panel: PanelContainer
+var lbl_help_mode: Label
 var death_banner: PanelContainer
+var grapple_prompt: GrapplePromptRing
 
-# Dock Inferior Esquerdo — Retrato de Vida da Miriam (estilo referencia com sangue progressivo!)
+# Canto Inferior Esquerdo — SOMENTE O ROSTO DA MIRIAM (zero texto, zero barra!)
 var portrait_dock: PanelContainer
 var portrait_frame: PanelContainer
 var portrait_rect: TextureRect
-var lbl_health_status: Label
-var health_pip_rects: Array[ColorRect] = []
-var _portrait_base_left: float = 12.0
+var _portrait_base_left: float = 18.0
+const PORTRAIT_BOX_SIZE: float = 84.0
 
-# Dock Inferior Direito — Arma Equipada + Municao + Foco + Botao Maleta RE4
+# Canto Inferior Direito — Capsula Minimalista (mini icone + municao + [TAB] + linha foco)
 var re4_dock: PanelContainer
 var dock_weapon_icon: TextureRect
-var lbl_weapon_title: Label
 var lbl_ammo_big: Label
 var lbl_ammo_reserve: Label
-var lbl_zombie_mini: Label
+var focus_bar_wrap: Control
 var focus_bar_fill: ColorRect
-var lbl_focus_tag: Label
 var btn_open_case: Button
-var weapon_slot_btns: Dictionary = {}
 
 # Modal da Maleta Tatica RE4 (8x5)
 var case_backdrop: ColorRect
@@ -112,6 +110,57 @@ var btn_use: Button
 var btn_move: Button
 var btn_rotate: Button
 var btn_discard: Button
+
+
+class GrapplePromptRing extends Control:
+	var progress: float = 0.0
+	var pulse_t: float = 0.0
+	var tap_kick: float = 0.0
+
+	func _init() -> void:
+		custom_minimum_size = Vector2(108, 114)
+		size = Vector2(108, 114)
+		mouse_filter = Control.MOUSE_FILTER_IGNORE
+		visible = false
+
+	func trigger_tap_pulse() -> void:
+		tap_kick = 1.0
+		queue_redraw()
+
+	func _draw() -> void:
+		var center := Vector2(size.x * 0.5, 44.0)
+		var base_r := 32.0 + sin(pulse_t * 9.5) * 1.4 + tap_kick * 3.5
+
+		# Disco escuro translúcido de leitura diegética
+		draw_circle(center, base_r + 6.0, Color(0.03, 0.04, 0.06, 0.72))
+
+		# Trilha do anel base
+		draw_arc(center, base_r, 0.0, TAU, 40, Color(0.28, 0.34, 0.42, 0.65), 4.5, true)
+
+		# Arco de progresso de empurrao ([E] AFASTAR)
+		var p := clampf(progress, 0.0, 1.0)
+		if p > 0.005:
+			var arc_col := Color("#d99a4e").lerp(Color("#ef4444"), p)
+			if tap_kick > 0.2:
+				arc_col = arc_col.lightened(0.32 * tap_kick)
+			draw_arc(center, base_r, -PI * 0.5, -PI * 0.5 + TAU * p, 40, arc_col, 5.2, true)
+			draw_arc(center, base_r, -PI * 0.5, -PI * 0.5 + TAU * p, 40, Color(arc_col.r, arc_col.g, arc_col.b, 0.28), 9.0, true)
+
+		# Keycap central [E] com pulso de urgencia
+		var k_half := 15.5 + tap_kick * 2.0
+		var krect := Rect2(center.x - k_half, center.y - k_half, k_half * 2.0, k_half * 2.0)
+		var k_bg := Color("#161d28").lerp(Color("#3b1518"), 0.35 + 0.35 * sin(pulse_t * 10.0))
+		var k_border := Color("#e8d5b5") if tap_kick > 0.15 else Color("#d99a4e")
+		draw_rect(krect, k_bg, true)
+		draw_rect(krect, k_border, false, 2.0)
+
+		var fnt := ThemeDB.fallback_font
+		if fnt:
+			draw_string(fnt, Vector2(center.x - 12.0, center.y + 7.0), "E", HORIZONTAL_ALIGNMENT_CENTER, 24, 20, Color("#f8fafc"))
+			# Micro-rotulo AFASTAR abaixo do anel com sombra discreta
+			var lbl_y := center.y + base_r + 22.0
+			draw_string(fnt, Vector2(1.0, lbl_y + 1.0), "AFASTAR", HORIZONTAL_ALIGNMENT_CENTER, int(size.x), 11, Color(0.0, 0.0, 0.0, 0.85))
+			draw_string(fnt, Vector2(0.0, lbl_y), "AFASTAR", HORIZONTAL_ALIGNMENT_CENTER, int(size.x), 11, Color("#e8d5b5"))
 
 
 class AttacheGridCanvas extends Control:
@@ -427,46 +476,61 @@ func _build_ui() -> void:
 	damage_flash.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	root_ctrl.add_child(damage_flash)
 
-	# 2. Tag discreta no canto superior esquerdo
-	top_panel = PanelContainer.new()
-	top_panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	top_panel.offset_left = 12
-	top_panel.offset_top = 12
-	top_panel.add_theme_stylebox_override("panel", _make_panel_style(Color(0.04, 0.06, 0.10, 0.82), Color("#384c66"), 5, 1, 10, 6))
-	root_ctrl.add_child(top_panel)
-
-	var top_vb := VBoxContainer.new()
-	top_vb.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	top_vb.add_theme_constant_override("separation", 2)
-	top_panel.add_child(top_vb)
-
-	var title := Label.new()
-	title.text = "• LIMIAR 2 — DEPÓSITO SETOR B (PS1 / RE4)"
-	title.add_theme_font_size_override("font_size", 12)
-	title.add_theme_color_override("font_color", Color("#f5c85c"))
-	title.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	top_vb.add_child(title)
-
-	lbl_mode = Label.new()
-	lbl_mode.add_theme_font_size_override("font_size", 11)
-	lbl_mode.add_theme_color_override("font_color", Color("#cbd5e1"))
-	lbl_mode.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	top_vb.add_child(lbl_mode)
-
-	lbl_pose_top = Label.new()
-	lbl_pose_top.add_theme_font_size_override("font_size", 11)
-	lbl_pose_top.add_theme_color_override("font_color", Color("#86efac"))
-	lbl_pose_top.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	top_vb.add_child(lbl_pose_top)
+	# 2. Toast efemero discreto no topo-centro (100% invisivel quando ocioso — HUD limpa!)
+	toast_panel = PanelContainer.new()
+	toast_panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	toast_panel.anchor_left = 0.5
+	toast_panel.anchor_right = 0.5
+	toast_panel.anchor_top = 0.0
+	toast_panel.anchor_bottom = 0.0
+	toast_panel.offset_left = -220
+	toast_panel.offset_right = 220
+	toast_panel.offset_top = 14
+	toast_panel.offset_bottom = 42
+	toast_panel.visible = false
+	toast_panel.add_theme_stylebox_override("panel", _make_panel_style(Color(0.04, 0.05, 0.08, 0.78), Color("#3c4b5e"), 4, 1, 12, 5))
+	root_ctrl.add_child(toast_panel)
 
 	lbl_hint = Label.new()
+	lbl_hint.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	lbl_hint.add_theme_font_size_override("font_size", 11)
-	lbl_hint.add_theme_color_override("font_color", Color("#fb923c"))
-	lbl_hint.visible = false
+	lbl_hint.add_theme_color_override("font_color", Color("#e8d5b5"))
 	lbl_hint.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	top_vb.add_child(lbl_hint)
+	toast_panel.add_child(lbl_hint)
 
-	# 3. DOCK INFERIOR ESQUERDO — RETRATO DE VIDA DA MIRIAM (ESTILO REFERENCIA COM SANGUE PROGRESSIVO!)
+	# 2b. Painel opcional de atalhos (comeca OCULTO — jogador alterna com [H] quando quiser!)
+	help_panel = PanelContainer.new()
+	help_panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	help_panel.anchor_left = 0.0
+	help_panel.anchor_right = 0.0
+	help_panel.anchor_top = 0.0
+	help_panel.anchor_bottom = 0.0
+	help_panel.offset_left = 18
+	help_panel.offset_top = 18
+	help_panel.visible = false
+	help_panel.add_theme_stylebox_override("panel", _make_panel_style(Color(0.04, 0.06, 0.09, 0.86), Color("#384c66"), 5, 1, 12, 8))
+	root_ctrl.add_child(help_panel)
+
+	var hvb := VBoxContainer.new()
+	hvb.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	hvb.add_theme_constant_override("separation", 3)
+	help_panel.add_child(hvb)
+
+	lbl_help_mode = Label.new()
+	lbl_help_mode.text = "LIMIAR 2 — CONTROLES [H para ocultar]"
+	lbl_help_mode.add_theme_font_size_override("font_size", 11)
+	lbl_help_mode.add_theme_color_override("font_color", Color("#e8c074"))
+	lbl_help_mode.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	hvb.add_child(lbl_help_mode)
+
+	var hbody := Label.new()
+	hbody.text = "WASD: Andar | Shift: Correr | Ctrl/C: Agachar | 1/2/3: Glock/Rifle/12ga\nDir./Q: Focar Cone | Esq.: Atirar | R: Recarregar | E/Espaço: Afastar Zumbi\nTAB: Maleta RE4 | F: Lanterna | B: Testar Agarrão | T: Reiniciar | F1-F3: Res."
+	hbody.add_theme_font_size_override("font_size", 10)
+	hbody.add_theme_color_override("font_color", Color("#cbd5e1"))
+	hbody.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	hvb.add_child(hbody)
+
+	# 3. CANTO INFERIOR ESQUERDO — SOMENTE O ROSTO DA MIRIAM (ZERO texto, ZERO barras!)
 	portrait_dock = PanelContainer.new()
 	portrait_dock.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	portrait_dock.anchor_left = 0.0
@@ -474,216 +538,109 @@ func _build_ui() -> void:
 	portrait_dock.anchor_top = 1.0
 	portrait_dock.anchor_bottom = 1.0
 	portrait_dock.offset_left = _portrait_base_left
-	portrait_dock.offset_right = _portrait_base_left + 196
-	portrait_dock.offset_top = -140
-	portrait_dock.offset_bottom = -42
-	portrait_dock.add_theme_stylebox_override("panel", _make_panel_style(Color(0.05, 0.07, 0.11, 0.90), Color("#475c78"), 6, 2, 8, 8))
+	portrait_dock.offset_right = _portrait_base_left + PORTRAIT_BOX_SIZE
+	portrait_dock.offset_top = -(18.0 + PORTRAIT_BOX_SIZE)
+	portrait_dock.offset_bottom = -18.0
+	portrait_dock.add_theme_stylebox_override("panel", _make_panel_style(Color(0.05, 0.06, 0.08, 0.90), Color("#465264"), 3, 2, 2, 2))
 	root_ctrl.add_child(portrait_dock)
-
-	var p_hb := HBoxContainer.new()
-	p_hb.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	p_hb.add_theme_constant_override("separation", 9)
-	portrait_dock.add_child(p_hb)
-
-	portrait_frame = PanelContainer.new()
-	portrait_frame.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	portrait_frame.custom_minimum_size = Vector2(80, 80)
-	portrait_frame.add_theme_stylebox_override("panel", _make_panel_style(Color("#0b1019"), Color("#34d399"), 4, 2, 2, 2))
-	p_hb.add_child(portrait_frame)
+	portrait_frame = portrait_dock
 
 	portrait_rect = TextureRect.new()
 	portrait_rect.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	portrait_rect.custom_minimum_size = Vector2(74, 74)
+	portrait_rect.set_anchors_preset(Control.PRESET_FULL_RECT)
+	portrait_rect.custom_minimum_size = Vector2(PORTRAIT_BOX_SIZE - 8.0, PORTRAIT_BOX_SIZE - 8.0)
 	portrait_rect.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
 	portrait_rect.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
 	portrait_rect.texture = portrait_textures.get(3, null)
-	portrait_frame.add_child(portrait_rect)
+	portrait_dock.add_child(portrait_rect)
 
-	var p_info_vb := VBoxContainer.new()
-	p_info_vb.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	p_info_vb.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	p_info_vb.alignment = BoxContainer.ALIGNMENT_CENTER
-	p_info_vb.add_theme_constant_override("separation", 5)
-	p_hb.add_child(p_info_vb)
-
-	var p_name := Label.new()
-	p_name.text = "MIRIAM"
-	p_name.add_theme_font_size_override("font_size", 11)
-	p_name.add_theme_color_override("font_color", Color("#94a3b8"))
-	p_name.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	p_info_vb.add_child(p_name)
-
-	lbl_health_status = Label.new()
-	lbl_health_status.text = "SAUDÁVEL"
-	lbl_health_status.add_theme_font_size_override("font_size", 14)
-	lbl_health_status.add_theme_color_override("font_color", Color("#4ade80"))
-	lbl_health_status.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	p_info_vb.add_child(lbl_health_status)
-
-	var pip_row := HBoxContainer.new()
-	pip_row.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	pip_row.add_theme_constant_override("separation", 4)
-	p_info_vb.add_child(pip_row)
-	health_pip_rects.clear()
-	for _i in range(3):
-		var pip := ColorRect.new()
-		pip.custom_minimum_size = Vector2(24, 8)
-		pip.color = Color("#22c55e")
-		pip.mouse_filter = Control.MOUSE_FILTER_IGNORE
-		pip_row.add_child(pip)
-		health_pip_rects.append(pip)
-
-	# 4. DOCK INFERIOR DIREITO — ARMA EQUIPADA (ICONE REAL) + MUNICAO + FOCO + MALETA RE4!
+	# 4. CANTO INFERIOR DIREITO — CAPSULA MINIMALISTA (Icone + Municao + [TAB] + Linha Foco sob demanda!)
 	re4_dock = PanelContainer.new()
 	re4_dock.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	re4_dock.anchor_left = 1.0
 	re4_dock.anchor_right = 1.0
 	re4_dock.anchor_top = 1.0
 	re4_dock.anchor_bottom = 1.0
-	re4_dock.offset_left = -362
-	re4_dock.offset_right = -12
-	re4_dock.offset_top = -140
-	re4_dock.offset_bottom = -42
-	re4_dock.add_theme_stylebox_override("panel", _make_panel_style(Color(0.05, 0.07, 0.11, 0.90), Color("#b49346"), 6, 2, 10, 8))
+	re4_dock.offset_left = -226
+	re4_dock.offset_right = -18
+	re4_dock.offset_top = -66
+	re4_dock.offset_bottom = -18
+	re4_dock.add_theme_stylebox_override("panel", _make_panel_style(Color(0.04, 0.06, 0.09, 0.78), Color("#38475a"), 5, 1, 10, 6))
 	root_ctrl.add_child(re4_dock)
 
-	var dock_hb := HBoxContainer.new()
-	dock_hb.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	dock_hb.add_theme_constant_override("separation", 10)
-	re4_dock.add_child(dock_hb)
+	var dock_vb := VBoxContainer.new()
+	dock_vb.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	dock_vb.add_theme_constant_override("separation", 4)
+	re4_dock.add_child(dock_vb)
 
-	# Coluna esquerda do dock: icone real da arma + barra FOCO + seletores [1][2][3]
-	var dock_left := VBoxContainer.new()
-	dock_left.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	dock_left.add_theme_constant_override("separation", 4)
-	dock_hb.add_child(dock_left)
-
-	var w_box := PanelContainer.new()
-	w_box.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	w_box.custom_minimum_size = Vector2(154, 48)
-	w_box.add_theme_stylebox_override("panel", _make_panel_style(Color("#0c131d"), Color("#2c3e55"), 4, 1, 6, 3))
-	dock_left.add_child(w_box)
+	var dock_row := HBoxContainer.new()
+	dock_row.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	dock_row.alignment = BoxContainer.ALIGNMENT_CENTER
+	dock_row.add_theme_constant_override("separation", 8)
+	dock_vb.add_child(dock_row)
 
 	dock_weapon_icon = TextureRect.new()
 	dock_weapon_icon.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	dock_weapon_icon.custom_minimum_size = Vector2(140, 40)
+	dock_weapon_icon.custom_minimum_size = Vector2(56, 26)
 	dock_weapon_icon.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
 	dock_weapon_icon.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
 	dock_weapon_icon.texture = item_icon_textures.get("glock", null)
-	w_box.add_child(dock_weapon_icon)
-
-	var focus_row := HBoxContainer.new()
-	focus_row.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	focus_row.add_theme_constant_override("separation", 6)
-	dock_left.add_child(focus_row)
-
-	lbl_focus_tag = Label.new()
-	lbl_focus_tag.text = "FOCO"
-	lbl_focus_tag.add_theme_font_size_override("font_size", 10)
-	lbl_focus_tag.add_theme_color_override("font_color", Color("#94a3b8"))
-	lbl_focus_tag.custom_minimum_size = Vector2(36, 0)
-	lbl_focus_tag.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	focus_row.add_child(lbl_focus_tag)
-
-	var focus_bg := PanelContainer.new()
-	focus_bg.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	focus_bg.custom_minimum_size = Vector2(110, 10)
-	focus_bg.add_theme_stylebox_override("panel", _make_panel_style(Color("#0c121b"), Color("#2a3a4f"), 2, 1, 1, 1))
-	focus_row.add_child(focus_bg)
-
-	focus_bar_fill = ColorRect.new()
-	focus_bar_fill.color = Color("#f59e0b")
-	focus_bar_fill.custom_minimum_size = Vector2(0, 8)
-	focus_bar_fill.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
-	focus_bar_fill.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	focus_bg.add_child(focus_bar_fill)
-
-	# Slots rapidos [1] Glock [2] Rifle [3] Escopeta
-	var qrow := HBoxContainer.new()
-	qrow.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	qrow.add_theme_constant_override("separation", 4)
-	dock_left.add_child(qrow)
-	weapon_slot_btns.clear()
-	for pair in [["glock", "1:Glock"], ["rifle", "2:Rifle"], ["shotgun", "3:12ga"]]:
-		var wid: String = pair[0]
-		var b := Button.new()
-		b.text = pair[1]
-		b.focus_mode = Control.FOCUS_NONE
-		b.custom_minimum_size = Vector2(48, 18)
-		b.add_theme_font_size_override("font_size", 9)
-		_style_button(b, Color("#121c2a"), Color("#1e2d44"), Color("#334155"), Color("#cbd5e1"))
-		b.pressed.connect(func(): equip_weapon_from_ui(wid))
-		qrow.add_child(b)
-		weapon_slot_btns[wid] = b
-
-	# Coluna direita do dock: nome da arma, municao grande, status zumbi e botao [TAB] MALETA
-	var dock_right := VBoxContainer.new()
-	dock_right.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	dock_right.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	dock_right.add_theme_constant_override("separation", 2)
-	dock_hb.add_child(dock_right)
-
-	lbl_weapon_title = Label.new()
-	lbl_weapon_title.text = "GLOCK 19 • 9mm"
-	lbl_weapon_title.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
-	lbl_weapon_title.add_theme_font_size_override("font_size", 10)
-	lbl_weapon_title.add_theme_color_override("font_color", Color("#f5c85c"))
-	lbl_weapon_title.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	dock_right.add_child(lbl_weapon_title)
+	dock_row.add_child(dock_weapon_icon)
 
 	var ammo_row := HBoxContainer.new()
 	ammo_row.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	ammo_row.alignment = BoxContainer.ALIGNMENT_END
-	ammo_row.add_theme_constant_override("separation", 4)
-	dock_right.add_child(ammo_row)
+	ammo_row.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	ammo_row.alignment = BoxContainer.ALIGNMENT_CENTER
+	ammo_row.add_theme_constant_override("separation", 3)
+	dock_row.add_child(ammo_row)
 
 	lbl_ammo_big = Label.new()
 	lbl_ammo_big.text = "12"
-	lbl_ammo_big.add_theme_font_size_override("font_size", 24)
-	lbl_ammo_big.add_theme_color_override("font_color", Color("#f8fafc"))
+	lbl_ammo_big.add_theme_font_size_override("font_size", 19)
+	lbl_ammo_big.add_theme_color_override("font_color", Color("#f1f5f9"))
 	lbl_ammo_big.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	ammo_row.add_child(lbl_ammo_big)
 
 	lbl_ammo_reserve = Label.new()
 	lbl_ammo_reserve.text = "/ 24"
-	lbl_ammo_reserve.add_theme_font_size_override("font_size", 13)
-	lbl_ammo_reserve.add_theme_color_override("font_color", Color("#d8a84a"))
+	lbl_ammo_reserve.add_theme_font_size_override("font_size", 12)
+	lbl_ammo_reserve.add_theme_color_override("font_color", Color("#c2a878"))
 	lbl_ammo_reserve.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	ammo_row.add_child(lbl_ammo_reserve)
 
-	lbl_zombie_mini = Label.new()
-	lbl_zombie_mini.text = "Zumbi: HP 4/4"
-	lbl_zombie_mini.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
-	lbl_zombie_mini.add_theme_font_size_override("font_size", 10)
-	lbl_zombie_mini.add_theme_color_override("font_color", Color("#94a3b8"))
-	lbl_zombie_mini.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	dock_right.add_child(lbl_zombie_mini)
-
 	btn_open_case = Button.new()
-	btn_open_case.text = "[TAB] MALETA"
+	btn_open_case.text = "TAB"
 	btn_open_case.focus_mode = Control.FOCUS_NONE
-	btn_open_case.add_theme_font_size_override("font_size", 11)
-	_style_button(btn_open_case, Color("#152030"), Color("#24364f"), Color("#6b7f9e"), Color("#f8fafc"))
+	btn_open_case.custom_minimum_size = Vector2(36, 24)
+	btn_open_case.add_theme_font_size_override("font_size", 10)
+	_style_button(btn_open_case, Color(0.08, 0.11, 0.16, 0.85), Color(0.14, 0.20, 0.28, 0.95), Color("#4c5f78"), Color("#cbd5e1"))
 	btn_open_case.pressed.connect(func(): toggle_case())
-	dock_right.add_child(btn_open_case)
+	dock_row.add_child(btn_open_case)
 
-	# 5. Rodape compacto de controles
-	footer_panel = PanelContainer.new()
-	footer_panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	footer_panel.anchor_top = 1.0
-	footer_panel.anchor_bottom = 1.0
-	footer_panel.offset_left = 12
-	footer_panel.offset_top = -34
-	footer_panel.offset_bottom = -8
-	footer_panel.add_theme_stylebox_override("panel", _make_panel_style(Color(0.04, 0.06, 0.10, 0.78), Color("#253447"), 4, 1, 10, 4))
-	root_ctrl.add_child(footer_panel)
+	# Linha ultrafina de foco (3px) — aparece SOMENTE enquanto mira (Preview 2)!
+	focus_bar_wrap = Control.new()
+	focus_bar_wrap.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	focus_bar_wrap.custom_minimum_size = Vector2(188, 3)
+	focus_bar_wrap.visible = false
+	dock_vb.add_child(focus_bar_wrap)
 
-	var flbl := Label.new()
-	flbl.text = "WASD: Andar | Shift: Correr | Ctrl/C: Agachar | 1/2/3: Glock/Rifle/Escopeta | Dir./Q: Focar Cone | Esq.: Atirar | R: Recarregar | TAB: Maleta | B: Mordida | T: Reiniciar"
-	flbl.add_theme_font_size_override("font_size", 11)
-	flbl.add_theme_color_override("font_color", Color("#cbd5e1"))
-	flbl.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	footer_panel.add_child(flbl)
+	var focus_bg_rect := ColorRect.new()
+	focus_bg_rect.set_anchors_preset(Control.PRESET_FULL_RECT)
+	focus_bg_rect.color = Color(0.16, 0.20, 0.26, 0.65)
+	focus_bg_rect.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	focus_bar_wrap.add_child(focus_bg_rect)
+
+	focus_bar_fill = ColorRect.new()
+	focus_bar_fill.position = Vector2.ZERO
+	focus_bar_fill.size = Vector2(0, 3)
+	focus_bar_fill.color = Color("#d99a4e")
+	focus_bar_fill.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	focus_bar_wrap.add_child(focus_bar_fill)
+
+	# 5. PROMPT DIEGETICO DE AGARRAO ([E] AFASTAR — Preview 5)
+	grapple_prompt = GrapplePromptRing.new()
+	grapple_prompt.name = "GrapplePromptRing"
+	root_ctrl.add_child(grapple_prompt)
 
 	# 6. Banner de Morte (3/3 mordidas)
 	death_banner = PanelContainer.new()
@@ -1170,16 +1127,16 @@ func _on_btn_discard_pressed() -> void:
 func _refresh_dock_weapon_visual() -> void:
 	if dock_weapon_icon:
 		dock_weapon_icon.texture = item_icon_textures.get(equipped_weapon_id, null)
-	if lbl_weapon_title:
-		lbl_weapon_title.text = "%s • %s" % [_weapon_name.to_upper(), _weapon_caliber]
-	for wid in weapon_slot_btns.keys():
-		var b: Button = weapon_slot_btns[wid]
-		if not is_instance_valid(b):
-			continue
-		if String(wid) == equipped_weapon_id:
-			_style_button(b, Color("#2a2210"), Color("#3c3118"), Color("#f5c249"), Color("#fde047"))
-		else:
-			_style_button(b, Color("#111926"), Color("#1e2d44"), Color("#334155"), Color("#94a3b8"))
+
+
+func toggle_help_overlay() -> void:
+	if help_panel:
+		help_panel.visible = not help_panel.visible
+
+
+func pulse_grapple_tap() -> void:
+	if grapple_prompt:
+		grapple_prompt.trigger_tap_pulse()
 
 
 func _refresh_inspector() -> void:
@@ -1244,7 +1201,7 @@ func _refresh_inspector() -> void:
 
 
 func open_case() -> void:
-	if is_open or _is_dead:
+	if is_open or _is_dead or _is_grabbed:
 		return
 	is_open = true
 	if case_backdrop:
@@ -1295,7 +1252,8 @@ func clear_notice() -> void:
 	_hint_timer = 0.0
 	if lbl_hint:
 		lbl_hint.text = ""
-		lbl_hint.visible = false
+	if toast_panel:
+		toast_panel.visible = false
 
 
 func reset_visual_feedback() -> void:
@@ -1306,17 +1264,22 @@ func reset_visual_feedback() -> void:
 		damage_flash.color = Color(0.62, 0.04, 0.06, 0.0)
 	if portrait_dock:
 		portrait_dock.offset_left = _portrait_base_left
-		portrait_dock.offset_right = _portrait_base_left + 196
+		portrait_dock.offset_right = _portrait_base_left + PORTRAIT_BOX_SIZE
+	if grapple_prompt:
+		grapple_prompt.visible = false
+		grapple_prompt.progress = 0.0
+		grapple_prompt.tap_kick = 0.0
 
 
-func show_notice(msg: String, duration: float = 2.0, force: bool = false) -> void:
+func show_notice(msg: String, duration: float = 1.8, force: bool = false) -> void:
 	var now := Time.get_ticks_msec()
 	if (not force) and (now - _last_notice_msec < 600) and lbl_hint and lbl_hint.text == msg:
 		return
 	_last_notice_msec = now
 	if lbl_hint:
 		lbl_hint.text = msg
-		lbl_hint.visible = true
+	if toast_panel:
+		toast_panel.visible = msg != ""
 	_hint_timer = duration
 
 
@@ -1332,7 +1295,7 @@ func set_death_banner_visible(vis: bool) -> void:
 
 
 func _update_portrait_widget(delta: float) -> void:
-	if not portrait_rect or not portrait_frame or not lbl_health_status:
+	if not portrait_rect or not portrait_frame:
 		return
 	_pulse_time += delta
 	var eff_hp := 0 if _is_dead else clampi(_hp, 0, 3)
@@ -1340,36 +1303,29 @@ func _update_portrait_widget(delta: float) -> void:
 	if ptex and portrait_rect.texture != ptex:
 		portrait_rect.texture = ptex
 
-	var col := Color("#34d399")
-	var txt := "SAUDÁVEL"
+	# Moldura discreta (SEM texto de vida — o sangue no rosto fala sozinho!)
+	var col := Color("#465264")
 	if eff_hp == 2:
-		col = Color("#f59e0b")
-		txt = "FERIDA"
+		col = Color("#8f5e2c")
 	elif eff_hp == 1:
-		var pulse := 0.72 + 0.28 * sin(_pulse_time * 7.5)
-		col = Color(0.95 * pulse, 0.18 * pulse, 0.22 * pulse)
-		txt = "CRÍTICA!"
+		var pulse := 0.65 + 0.35 * sin(_pulse_time * 7.0)
+		col = Color(0.82 * pulse, 0.16 * pulse, 0.20 * pulse)
 	elif eff_hp <= 0:
-		col = Color("#88222a")
-		txt = "MORTA"
+		col = Color("#5a1c22")
 
-	lbl_health_status.text = txt
-	lbl_health_status.add_theme_color_override("font_color", col.lightened(0.18))
 	var sb := portrait_frame.get_theme_stylebox("panel") as StyleBoxFlat
 	if sb:
 		sb.border_color = col
-	for i in range(health_pip_rects.size()):
-		health_pip_rects[i].color = col if i < eff_hp else Color("#1c2432")
 
 	# Shake de impacto no retrato ao tomar mordida!
 	if _portrait_shake_timer > 0.0 and portrait_dock:
 		_portrait_shake_timer = maxf(0.0, _portrait_shake_timer - delta)
 		var sx := sin(_portrait_shake_timer * 65.0) * 6.0 * (_portrait_shake_timer / 0.42)
 		portrait_dock.offset_left = _portrait_base_left + sx
-		portrait_dock.offset_right = _portrait_base_left + 196.0 + sx
+		portrait_dock.offset_right = _portrait_base_left + PORTRAIT_BOX_SIZE + sx
 	elif portrait_dock:
 		portrait_dock.offset_left = _portrait_base_left
-		portrait_dock.offset_right = _portrait_base_left + 196.0
+		portrait_dock.offset_right = _portrait_base_left + PORTRAIT_BOX_SIZE
 
 
 func sync_hud_state(
@@ -1390,7 +1346,10 @@ func sync_hud_state(
 	z_hp: int,
 	z_max_hp: int,
 	z_dead: bool,
-	z_ragdoll: bool = false
+	z_ragdoll: bool = false,
+	grabbed: bool = false,
+	grab_prog: float = 0.0,
+	grab_screen_pos: Vector2 = Vector2(-1.0, -1.0)
 ) -> void:
 	var changed := (_hp != hp_val) or (_is_dead != dead) or (_mag_ammo != mag_ammo) or (equipped_weapon_id != weapon_id)
 	_hp = hp_val
@@ -1407,6 +1366,8 @@ func sync_hud_state(
 	_zombie_max_hp = z_max_hp
 	_zombie_dead = z_dead
 	_zombie_ragdoll = z_ragdoll
+	_is_grabbed = grabbed
+	_grab_progress = grab_prog
 	_mode_label = mode_str
 	_pose_label = pose_str
 
@@ -1423,43 +1384,52 @@ func sync_hud_state(
 
 	if _hint_timer > 0.0:
 		_hint_timer -= delta
-		if _hint_timer <= 0.0 and lbl_hint:
-			lbl_hint.visible = false
+		if _hint_timer <= 0.0 and toast_panel:
+			toast_panel.visible = false
 
 	if damage_flash:
 		var base_blood := 0.16 if _is_dead else (0.09 if _hp == 1 else (0.035 if _hp == 2 else 0.0))
 		_damage_flash_alpha = move_toward(_damage_flash_alpha, base_blood, 1.4 * delta)
 		damage_flash.color = Color(0.62, 0.04, 0.06, _damage_flash_alpha)
 
-	if lbl_mode:
-		lbl_mode.text = _mode_label
-	if lbl_pose_top:
-		lbl_pose_top.text = "Pose: %s" % _pose_label
+	if lbl_help_mode:
+		lbl_help_mode.text = "LIMIAR 2 • %s (%s) [H: ocultar]" % [_mode_label, _pose_label]
+
 	if lbl_ammo_big:
 		lbl_ammo_big.text = "%02d" % _mag_ammo
-		lbl_ammo_big.add_theme_color_override("font_color", Color("#f87171") if _mag_ammo == 0 else Color("#f8fafc"))
+		lbl_ammo_big.add_theme_color_override("font_color", Color("#f87171") if _mag_ammo == 0 else Color("#f1f5f9"))
 	if lbl_ammo_reserve:
 		lbl_ammo_reserve.text = "/ %d" % get_reserve_ammo(_weapon_ammo_prefix)
-	if lbl_zombie_mini:
-		if _zombie_dead:
-			lbl_zombie_mini.text = "Zumbi: ABATIDO (RAGDOLL)" if _zombie_ragdoll else "Zumbi: ABATIDO"
-		else:
-			lbl_zombie_mini.text = "Zumbi: HP %d/%d" % [_zombie_hp, _zombie_max_hp]
-	if focus_bar_fill and lbl_focus_tag:
-		var w_px := int(round(clampf(_aim_focus, 0.0, 1.0) * 106.0)) if _is_aiming else 0
-		focus_bar_fill.custom_minimum_size = Vector2(w_px, 8)
-		if _is_aiming and _aim_focus >= 0.90:
-			focus_bar_fill.color = Color("#ef4444")
-			lbl_focus_tag.text = "CRÍT!"
-			lbl_focus_tag.add_theme_color_override("font_color", Color("#f87171"))
-		elif _is_aiming:
-			focus_bar_fill.color = Color("#f59e0b").lerp(Color("#fde047"), _aim_focus)
-			lbl_focus_tag.text = "FOCO"
-			lbl_focus_tag.add_theme_color_override("font_color", Color("#fde047"))
-		else:
-			focus_bar_fill.color = Color("#475569")
-			lbl_focus_tag.text = "FOCO"
-			lbl_focus_tag.add_theme_color_override("font_color", Color("#94a3b8"))
+
+	# Linha ultrafina de foco visivel SOMENTE enquanto mira (Preview 2)!
+	if focus_bar_wrap and focus_bar_fill:
+		var show_focus := _is_aiming and (not _is_dead) and (not _is_grabbed)
+		focus_bar_wrap.visible = show_focus
+		if show_focus:
+			var track_w := maxf(focus_bar_wrap.size.x, 188.0)
+			focus_bar_fill.size = Vector2(clampf(_aim_focus, 0.0, 1.0) * track_w, 3.0)
+			if _aim_focus >= 0.90:
+				focus_bar_fill.color = Color("#dc2626")
+			else:
+				focus_bar_fill.color = Color("#c8b698").lerp(Color("#d99a4e"), _aim_focus)
+
+	# Anel diegetico [E] AFASTAR — visivel SOMENTE durante agarrao do zumbi (Preview 5)!
+	if grapple_prompt:
+		var show_grab := _is_grabbed and (not _is_dead) and (not is_open)
+		grapple_prompt.visible = show_grab
+		if show_grab:
+			grapple_prompt.progress = _grab_progress
+			grapple_prompt.pulse_t += maxf(delta, 0.016)
+			grapple_prompt.tap_kick = move_toward(grapple_prompt.tap_kick, 0.0, 5.0 * maxf(delta, 0.016))
+			var vp_sz := get_viewport().get_visible_rect().size if get_viewport() else Vector2(1280, 720)
+			var pos_xy := Vector2(vp_sz.x * 0.56, vp_sz.y * 0.42)
+			if grab_screen_pos.x >= 0.0 and grab_screen_pos.y >= 0.0:
+				pos_xy = Vector2(
+					clampf(grab_screen_pos.x + 112.0, 118.0, vp_sz.x - 130.0),
+					clampf(grab_screen_pos.y - 54.0, 48.0, vp_sz.y - 160.0)
+				)
+			grapple_prompt.position = pos_xy
+			grapple_prompt.queue_redraw()
 
 
 func run_inventory_self_check() -> Dictionary:
@@ -1483,6 +1453,7 @@ func run_inventory_self_check() -> Dictionary:
 	var cancel_restored := (int(knife["x"]) == orig_x) and (int(knife["y"]) == orig_y) and (bool(knife["rotated"]) == orig_rot) and _held_item.is_empty()
 	var portraits_ok := portrait_textures.size() == 4
 	var icons_ok := item_icon_textures.size() == 11
+	var hud_clean_ok := (portrait_dock != null) and (grapple_prompt != null) and (help_panel != null) and (not help_panel.visible)
 
 	reset_case_defaults()
 	return {
@@ -1495,5 +1466,6 @@ func run_inventory_self_check() -> Dictionary:
 		"can_fit_rotated_ok": can_fit_bottom,
 		"blocks_overlap_ok": blocks_overlap,
 		"cancel_restore_ok": cancel_restored,
-		"all_ok": ammo_ok and can_fit_bottom and blocks_overlap and cancel_restored and portraits_ok and icons_ok,
+		"hud_clean_ok": hud_clean_ok,
+		"all_ok": ammo_ok and can_fit_bottom and blocks_overlap and cancel_restored and portraits_ok and icons_ok and hud_clean_ok,
 	}

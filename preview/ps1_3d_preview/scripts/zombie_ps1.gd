@@ -64,7 +64,11 @@ var _hit_stagger: float = 0.0
 var _respawn_timer: float = 0.0
 var _attack_sway: float = 0.0
 
-# Estado de bote / agarrar e morder Miriam (3 mordidas -> morte)
+# Estado de agarrao / mordida continua em Miriam (jogador aperta [E] para empurrar!)
+const GRAB_HOLD_DIST_M: float = 0.64
+var is_grabbing: bool = false
+var _grab_bite_timer: float = 0.0
+var _shove_stun_timer: float = 0.0
 var _bite_lunge_timer: float = 0.0
 var _bite_cooldown: float = 0.0
 var _bite_applied_this_lunge: bool = false
@@ -280,26 +284,26 @@ func apply_zombie_shamble_pose(phase: float, bite_lunge_factor: float = 0.0) -> 
 		true
 	)
 
-	var grab_in := lunge * 0.28
-	_rotate_bone_skeleton_space(_l_shoulder_idx, Quaternion(Vector3.UP, -0.18 - grab_in * 0.4))
+	var grab_in := lunge * 0.42
+	_rotate_bone_skeleton_space(_l_shoulder_idx, Quaternion(Vector3.UP, -0.18 - grab_in * 0.45))
 	_rotate_bone_skeleton_space(
 		_l_arm_idx,
-		Quaternion(Vector3.RIGHT, -0.06 + reach_bob - stagger_back * 0.35 + 0.28 * lunge)
-		* Quaternion(Vector3.UP, -1.42 + grab_in)
-		* Quaternion(Vector3.BACK, 0.88)
+		Quaternion(Vector3.RIGHT, -0.06 + reach_bob - stagger_back * 0.35 + 0.14 * lunge)
+		* Quaternion(Vector3.UP, -1.42 - grab_in * 0.45)
+		* Quaternion(Vector3.BACK, 0.88 - 0.18 * lunge)
 	)
-	_rotate_bone_skeleton_space(_l_forearm_idx, Quaternion(Vector3.RIGHT, -0.26 + 0.22 * lunge) * Quaternion(Vector3.UP, -0.12 - grab_in))
-	_rotate_bone_skeleton_space(_l_hand_idx, Quaternion(Vector3.RIGHT, 0.50))
+	_rotate_bone_skeleton_space(_l_forearm_idx, Quaternion(Vector3.RIGHT, -0.26 - 0.14 * lunge) * Quaternion(Vector3.UP, -0.18 - grab_in * 0.85))
+	_rotate_bone_skeleton_space(_l_hand_idx, Quaternion(Vector3.RIGHT, 0.50 + 0.20 * lunge))
 
-	_rotate_bone_skeleton_space(_r_shoulder_idx, Quaternion(Vector3.UP, 0.18 + grab_in * 0.4))
+	_rotate_bone_skeleton_space(_r_shoulder_idx, Quaternion(Vector3.UP, 0.18 + grab_in * 0.45))
 	_rotate_bone_skeleton_space(
 		_r_arm_idx,
-		Quaternion(Vector3.RIGHT, 0.06 - reach_bob - stagger_back * 0.35 + 0.28 * lunge)
-		* Quaternion(Vector3.UP, 1.44 - grab_in)
-		* Quaternion(Vector3.BACK, -0.88)
+		Quaternion(Vector3.RIGHT, 0.06 - reach_bob - stagger_back * 0.35 + 0.14 * lunge)
+		* Quaternion(Vector3.UP, 1.44 + grab_in * 0.45)
+		* Quaternion(Vector3.BACK, -0.88 + 0.18 * lunge)
 	)
-	_rotate_bone_skeleton_space(_r_forearm_idx, Quaternion(Vector3.RIGHT, -0.34 + 0.22 * lunge) * Quaternion(Vector3.UP, 0.12 + grab_in))
-	_rotate_bone_skeleton_space(_r_hand_idx, Quaternion(Vector3.RIGHT, 0.56))
+	_rotate_bone_skeleton_space(_r_forearm_idx, Quaternion(Vector3.RIGHT, -0.34 - 0.14 * lunge) * Quaternion(Vector3.UP, 0.18 + grab_in * 0.85))
+	_rotate_bone_skeleton_space(_r_hand_idx, Quaternion(Vector3.RIGHT, 0.56 + 0.20 * lunge))
 
 
 func _exit_tree() -> void:
@@ -558,24 +562,94 @@ func trigger_ragdoll_for_capture(hit_dir: Vector3 = Vector3(1.0, 0.0, -0.35), im
 	_activate_ragdoll(hit_dir, impulse_power)
 
 
-func trigger_bite_now() -> bool:
-	if is_dead or not target_node or not is_instance_valid(target_node):
+func release_grab(notify_target: bool = false) -> void:
+	var was_grabbing := is_grabbing
+	is_grabbing = false
+	_grab_bite_timer = 0.0
+	_bite_lunge_timer = 0.0
+	if notify_target and was_grabbing and target_node and is_instance_valid(target_node):
+		if target_node.has_method("release_grab_silently"):
+			target_node.call("release_grab_silently")
+
+
+func on_shoved_away(push_dir: Vector3) -> void:
+	is_grabbing = false
+	_grab_bite_timer = 0.0
+	_bite_lunge_timer = 0.0
+	_shove_stun_timer = 1.65
+	_bite_cooldown = 2.65
+	_hit_stagger = 1.0
+	var dir_xz := Vector3(push_dir.x, 0.0, push_dir.z)
+	if dir_xz.length() < 0.05:
+		dir_xz = -model_root.global_basis.z
+	dir_xz = dir_xz.normalized()
+	velocity = dir_xz * 4.4
+
+
+func start_grapple_now() -> bool:
+	if is_dead or is_grabbing or _shove_stun_timer > 0.0 or not target_node or not is_instance_valid(target_node):
 		return false
-	if target_node.get("is_dead") == true:
+	if bool(target_node.get("is_dead")):
 		return false
+	var started := false
+	if target_node.has_method("start_zombie_grab"):
+		started = bool(target_node.call("start_zombie_grab", self))
+	if not started:
+		return false
+	is_grabbing = true
+	_grab_bite_timer = 0.42
+	_bite_lunge_timer = 0.55
+	_bite_cooldown = bite_cooldown_sec
 	var to_p := target_node.global_position - global_position
 	to_p.y = 0.0
 	if to_p.length() > 0.05:
 		model_root.rotation.y = atan2(to_p.x, to_p.z)
-	_bite_lunge_timer = 0.72
-	_bite_applied_this_lunge = false
-	_bite_cooldown = bite_cooldown_sec
+		var away := -to_p.normalized()
+		global_position = Vector3(
+			target_node.global_position.x + away.x * GRAB_HOLD_DIST_M,
+			global_position.y,
+			target_node.global_position.z + away.z * GRAB_HOLD_DIST_M
+		)
+	velocity = Vector3.ZERO
 	return true
+
+
+func trigger_bite_now() -> bool:
+	return start_grapple_now()
+
+
+func trigger_grapple_for_capture() -> void:
+	if not target_node or not is_instance_valid(target_node):
+		return
+	is_dead = false
+	is_grabbing = true
+	_grab_bite_timer = 1.4
+	_bite_lunge_timer = 0.52
+	_shove_stun_timer = 0.0
+	_hit_stagger = 0.0
+	var to_p := target_node.global_position - global_position
+	to_p.y = 0.0
+	if to_p.length() < 0.05:
+		to_p = Vector3(-1.0, 0.0, 0.4)
+	var away := -to_p.normalized()
+	global_position = Vector3(
+		target_node.global_position.x + away.x * GRAB_HOLD_DIST_M,
+		0.0,
+		target_node.global_position.z + away.z * GRAB_HOLD_DIST_M
+	)
+	model_root.rotation.y = atan2(to_p.x, to_p.z)
+	if anim_player and _walk_anim_name != "":
+		anim_player.play(_walk_anim_name, 0.0)
+		anim_player.seek(0.22, true)
+		apply_zombie_shamble_pose(0.22 * TAU, 0.92)
+		_snapshot_smoother()
 
 
 func take_hit(hit_dir: Vector3, damage: int = 1, was_crit: bool = false, impulse_power: float = 1.0) -> void:
 	if is_dead:
 		return
+	if is_grabbing:
+		release_grab(true)
 	hp = maxi(0, hp - maxi(1, damage))
 	_hit_stagger = 1.0
 	_bite_lunge_timer = 0.0
@@ -594,8 +668,13 @@ func take_hit(hit_dir: Vector3, damage: int = 1, was_crit: bool = false, impulse
 
 
 func reset_zombie() -> void:
+	if is_grabbing:
+		release_grab(true)
 	_clear_ragdoll()
 	is_dead = false
+	is_grabbing = false
+	_grab_bite_timer = 0.0
+	_shove_stun_timer = 0.0
 	hp = max_hp
 	_death_anim_time = 0.0
 	_hit_stagger = 0.0
@@ -619,9 +698,11 @@ func reset_zombie() -> void:
 func step_zombie(delta: float) -> void:
 	_time += delta
 	if _hit_stagger > 0.0:
-		_hit_stagger = move_toward(_hit_stagger, 0.0, 3.2 * delta)
+		_hit_stagger = move_toward(_hit_stagger, 0.0, 2.8 * delta)
 	if _bite_cooldown > 0.0:
 		_bite_cooldown = maxf(0.0, _bite_cooldown - delta)
+	if _shove_stun_timer > 0.0:
+		_shove_stun_timer = maxf(0.0, _shove_stun_timer - delta)
 
 	# RAGDOLL FISICO REAL NA MORTE DO ZUMBI (11 corpos rigidos + 10 juntas ConeTwistJoint3D!)
 	if is_dead:
@@ -650,6 +731,42 @@ func step_zombie(delta: float) -> void:
 			reset_zombie()
 		return
 
+	# ESTADO DE AGARRAO ATIVO: segura Miriam e drena vida periodicamente ate o jogador empurrar [E]!
+	if is_grabbing:
+		if not target_node or not is_instance_valid(target_node) or bool(target_node.get("is_dead")) or not bool(target_node.get("is_grabbed")):
+			release_grab(false)
+		else:
+			var to_p_g := target_node.global_position - global_position
+			to_p_g.y = 0.0
+			if to_p_g.length() > 0.04:
+				var want_yaw := atan2(to_p_g.x, to_p_g.z)
+				model_root.rotation.y = lerp_angle(model_root.rotation.y, want_yaw, clampf(14.0 * delta, 0.0, 1.0))
+				var desired_pos := target_node.global_position - to_p_g.normalized() * GRAB_HOLD_DIST_M
+				desired_pos.y = global_position.y
+				global_position = global_position.lerp(desired_pos, clampf(12.0 * delta, 0.0, 1.0))
+			velocity = Vector3.ZERO
+			if _bite_lunge_timer > 0.0:
+				_bite_lunge_timer = maxf(0.0, _bite_lunge_timer - delta)
+			_grab_bite_timer -= delta
+			if _grab_bite_timer <= 0.0:
+				_grab_bite_timer = 1.85
+				_bite_lunge_timer = 0.68
+				if target_node.has_method("apply_grab_bite_damage"):
+					var bit_ok: bool = bool(target_node.call("apply_grab_bite_damage"))
+					if bit_ok:
+						bit_target.emit(target_node)
+				if bool(target_node.get("is_dead")):
+					release_grab(false)
+			var g_phase := _time * 3.8
+			if anim_player and _walk_anim_name != "":
+				if anim_player.current_animation != _walk_anim_name:
+					anim_player.play(_walk_anim_name, 0.0)
+				anim_player.seek(0.22, true)
+			var lunge_amp := 0.72 + 0.28 * sin(clampf(_bite_lunge_timer / 0.68, 0.0, 1.0) * PI)
+			apply_zombie_shamble_pose(g_phase, lunge_amp)
+			_smooth_pose(delta, 16.0)
+			return
+
 	var move_dir := Vector3.ZERO
 	var dist := 99.0
 	var target_dead := false
@@ -664,18 +781,10 @@ func step_zombie(delta: float) -> void:
 
 		if target_dead:
 			_attack_sway = sin(_time * 2.6) * 0.6
-		elif _bite_lunge_timer > 0.0:
-			_bite_lunge_timer = maxf(0.0, _bite_lunge_timer - delta)
-			if (not _bite_applied_this_lunge) and _bite_lunge_timer <= 0.50:
-				_bite_applied_this_lunge = true
-				if target_node.has_method("receive_zombie_bite"):
-					var bit_ok: bool = target_node.call("receive_zombie_bite", global_position)
-					if bit_ok:
-						bit_target.emit(target_node)
-						if not bool(target_node.get("is_dead")) and dist > 0.05:
-							velocity = -to_p.normalized() * 2.2
+		elif _shove_stun_timer > 0.0:
+			_attack_sway = 0.0
 		elif dist <= bite_reach_m and _bite_cooldown <= 0.0 and _hit_stagger <= 0.15:
-			trigger_bite_now()
+			start_grapple_now()
 		elif dist > bite_reach_m * 0.85 and dist < 12.0:
 			move_dir = to_p.normalized()
 			_attack_sway = move_toward(_attack_sway, 0.0, 4.0 * delta)
@@ -688,21 +797,21 @@ func step_zombie(delta: float) -> void:
 			anim_player.play(_walk_anim_name)
 		var alen := maxf(anim_player.current_animation_length, 0.1)
 		var anim_rate := 0.68 if move_dir.length() > 0.1 else 0.14
-		if _hit_stagger > 0.25 or _bite_lunge_timer > 0.0:
-			anim_rate = 0.12
+		if _hit_stagger > 0.25 or _shove_stun_timer > 0.0:
+			anim_rate = 0.10
 		anim_player.advance(delta * anim_rate)
 		phase = (anim_player.current_animation_position / alen) * TAU
 
 	var limp_speed_mult := 1.25 if sin(phase + 0.35 * TAU) < 0.0 else 0.44
 	var desired_vel := move_dir * (base_shamble_speed * limp_speed_mult)
-	if _hit_stagger > 0.2 or _bite_lunge_timer > 0.0:
+	if _hit_stagger > 0.2 or _shove_stun_timer > 0.0:
 		desired_vel = Vector3.ZERO
 	velocity.x = move_toward(velocity.x, desired_vel.x, 4.5 * delta)
 	velocity.z = move_toward(velocity.z, desired_vel.z, 4.5 * delta)
 	velocity.y = 0.0
 	move_and_slide()
 
-	var lunge_curve := sin(clampf(_bite_lunge_timer / 0.72, 0.0, 1.0) * PI) if _bite_lunge_timer > 0.0 else (0.35 if target_dead else 0.0)
+	var lunge_curve := 0.35 if target_dead else 0.0
 	apply_zombie_shamble_pose(phase, lunge_curve)
 	_smooth_pose(delta, 18.0)
 

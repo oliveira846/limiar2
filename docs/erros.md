@@ -308,6 +308,19 @@ Todo novo erro adicionado a este arquivo deve seguir exatamente os campos abaixo
 
 ---
 
+### `ERR-028` — Cone de mira tremendo no cano, arma longa atravessando lanterna e braços do zumbi abrindo em T-pose no agarrão (`PG-PS1-08`)
+- **Data:** `2026-12-09`
+- **Categoria:** `3D/Gameplay/UI`
+- **Sintoma:** (1) Com o cone acoplado ao cano/mão (`pistol_muzzle`), o cone chacoalhava durante respiração e recuo, e bordas finas `< 0.01 m` quebravam por sub-pixel culling em `640×360`; (2) equipar Rifle M4 ou Escopeta Cano Duplo na postura Harries de pistola deixava a lanterna na mão esquerda atravessando o guarda-mão; (3) na 1ª captura do agarrão (`shot_6_zombie_bite.png`), somar `+grab_in` no eixo `UP` dos ombros do zumbi abria o braço direito para fora em vez de abraçar os ombros da Miriam, e o anel `[E] AFASTAR` em `+56 px` ficava sobre o rosto do zumbi.
+- **Causa Raiz:** Origem do cone ligada ao nó da mão/arma herda transformações da animação; armas longas exigem apoio da mão esquerda sob o fuste/guarda-mão com `hand_flashlight_node` oculta; e o sinal do eixo `UP` na rotação `skeleton_space` dos braços do zumbi afastava os ombros quando `grab_in > 0`.
+- **Solução:**
+  1. Ancorar `aim_cone_rig` em `Vector3(global_position.x, 0.055, global_position.z)` orientado por `_cone_smooth_dir` (`body_fwd_xz`), desenhar leque truncado (`near_r = 0.55 m`, bordas `0.0145–0.017 m`, arco pontilhado 58%, linha central carmesim `>= 65%`), desacelerar fechamento (`focus_stand = 0.25–0.30/s`) e testar `slow_focus_ok` + `cone_stable_ok` no `--self-check`.
+  2. Gravar 5 animações nativas no Blender 5.3 (`LongGun_Idle`, `LongGun_Aim`, `LongGun_Recoil`, `Grab_Struggle`, `Shove_Push` → `15` anims em `protagonist.glb` `1523 KB`) usando 2-bone IK + composição `R_des_gun_w @ R_gun_in_rh_inv`, ocultando `hand_flashlight_node` quando `is_using_long_gun()`.
+  3. Inverter o sinal de `grab_in` em `zombie_ps1.gd` para envolver os ombros de Miriam (`GRAB_HOLD_DIST_M = 0.64 m`), sincronizar liberação bidirecional (`release_grab` / `release_grab_silently` em `take_hit`, `reset`, morte), mover o anel `[E] AFASTAR` para `+112 px` e adotar HUD ultra-clean (só rosto bottom-left, cápsula mínima bottom-right, ajuda oculta em `[H]`).
+- **Prevenção:** Nunca ancorar indicadores de mira em ossos animados de mão/recuo, sempre testar visualmente os frames reais de agarrão/arma longa em OpenGL3 e manter asserções de estabilidade do cone, ocultação da lanterna e ciclo completo de agarrão/empurrão em `main.gd` + `testes/rodar_testes.py`.
+
+---
+
 ## Registro de Rodadas de Build, Testes e CI
 
 > Preencher abaixo a cada rodada de implementação em `preview/` ou `src/`, mesmo quando houver apenas warnings relevantes.
@@ -335,5 +348,6 @@ Todo novo erro adicionado a este arquivo deve seguir exatamente os campos abaixo
 | `PS1-R05 — 2026-12-08` | **Controles Project Zomboid + Correção Disparo Mouse + Crouch Natural + Harries Duas Mãos + Transições Suaves + 3 Mordidas Zumbi ↔ Miriam (`10` Anims NLA, `6` WAVs)** | **`PG-PS1-05` APROVADO (`9.8 / 10`)**; `20/20` em `testes/rodar_testes.py` (0 erros/warnings/leaks Godot `4.4.1`) | `ERR-025` resolvido (`MOUSE_FILTER_IGNORE` + `_input()`, `mouse_shoot_ok=true`, `zomboid_facing_ok=true`, `Harries=0.18 m`, `crouch=-0.38 m` natural, `_smooth_skeleton_pose`, `bite_3x_ok=true`, `protag=1427 KB`, 6 renders OpenGL3). |
 | `PS1-R06 — 2026-12-09` | **Mortes Esqueletais Reais (Zumbi `Zombie_Death` + Miriam `Death_Fall` no chão) + Cone de Mira 3D Focável com Tiro Aleatório + HUD & Maleta Tática `6×4` RE4 (`AttacheHUD`)** | **`PG-PS1-06` APROVADO (`9.8 / 10`)**; `20/20` em `testes/rodar_testes.py` (0 erros/warnings/leaks Godot `4.4.1`) | `ERR-026` resolvido (`miriam_dead_head_y=0.26 m`, `zombie_dead_head_y=0.22 m`, `aim_cone_ok=true`, `re4_case.all_ok=true`, `heal_via_case_ok=true`, `protag=1430 KB`, `zumbi=1871 KB`, 8 renders OpenGL3). |
 | `PS1-R07 — 2026-12-09` | **Retrato de Vida com Sangue Progressivo (Referência) + 11 Ícones Ilustrados na Maleta RE4 `8×5` + 3 Armas 3D no Meshy (Glock, Rifle M4, Escopeta Cano Duplo) + Ragdoll Físico Real no Zumbi** | **`PG-PS1-07` APROVADO (`9.8 / 10`)**; `20/20` em `testes/rodar_testes.py` (0 erros/warnings/leaks Godot `4.4.1`) | `ERR-027` resolvido (`armas=3/3`, `retratos=4/4`, `icones=11/11` com `halo=0`, `ragdoll=11b(0.10–0.12 m)`, `Miriam=0.26 m`, `RE4(8×5)=OK`, 8 renders OpenGL3). |
+| `PS1-R08 — 2026-12-09` | **6 Melhorias Aprovadas (Cone Lento/Fixo/Estilizado + HUD Minimalista Só Rosto + Poses Rifle/Escopeta no Blender 5.3 + Agarrão Zumbi com Anel `[E] AFASTAR`, `15` Anims NLA)** | **`PG-PS1-08` APROVADO (`9.9 / 10`)**; `20/20` em `testes/rodar_testes.py` (0 erros/warnings/leaks Godot `4.4.1`) | `ERR-028` resolvido (`anims=15`, `protag=1523 KB`, `slow_focus_ok`, `cone_stable_ok`, `longgun_poses_ok`, `grapple_struggle_ok`, `hud_clean_ok`, 8 renders OpenGL3). |
 
-*(Adicione novos blocos `ERR-028`... acima desta tabela sempre que surgir um defeito real durante o desenvolvimento ou CI.)*
+*(Adicione novos blocos `ERR-029`... acima desta tabela sempre que surgir um defeito real durante o desenvolvimento ou CI.)*

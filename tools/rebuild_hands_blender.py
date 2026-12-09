@@ -435,6 +435,75 @@ def bake_protagonist_animations(arm_obj, mesh_obj):
         lh.rotation_quaternion = (base_w.inverted() @ lh_new_w).to_quaternion()
         bpy.context.view_layer.update()
 
+    # Matriz da arma no espaco local de mixamorig:RightHand (identica a p_basis em player_ps1.gd!)
+    R_gun_in_rh = Matrix((
+        Vector((-0.78426, -0.02988,  0.61971)),
+        Vector(( 0.62014, -0.07003,  0.78136)),
+        Vector(( 0.01895,  0.99705,  0.07432)),
+    )).transposed()
+    R_gun_in_rh_inv = R_gun_in_rh.inverted()
+
+    def align_right_hand_for_gun(des_fwd_w, des_up_w):
+        w_z = des_fwd_w.normalized()
+        w_x = des_up_w.cross(w_z).normalized()
+        w_y = w_z.cross(w_x).normalized()
+        R_des_gun_w = Matrix((w_x, w_y, w_z)).transposed()
+        R_rh_w = R_des_gun_w @ R_gun_in_rh_inv
+        rh = pb["mixamorig:RightHand"]
+        p = rh.parent
+        base_w = (arm_obj.matrix_world @ p.matrix).to_3x3() @ (p.bone.matrix_local.inverted() @ rh.bone.matrix_local).to_3x3()
+        rh.rotation_mode = 'QUATERNION'
+        rh.rotation_quaternion = (base_w.inverted() @ R_rh_w).to_quaternion()
+        bpy.context.view_layer.update()
+
+    def pose_long_gun_two_handed(mode="aim", recoil=0.0, breath=0.0):
+        """Poses de Rifle M4 / Escopeta Cano Duplo fieis aos Previews 3 e 4:
+        - 'idle': PRONTA (low-ready) duas maos na diagonal baixa (~35 deg)
+        - 'aim':  MIRANDO (coronha encostada no ombro direito, mao esquerda sob guarda-mao/telha)
+        """
+        bpy.context.view_layer.update()
+        sh_r = arm_obj.matrix_world @ pb["mixamorig:RightArm"].head
+        if mode == "idle":
+            # PRONTA (Low-Ready): mao direita perto da cintura direita, cano diagonal para frente-esquerda-baixo
+            set_q("mixamorig:RightShoulder", 2.0, 6.0, -4.0)
+            set_q("mixamorig:LeftShoulder", 2.0, 12.0, 4.0)
+            bpy.context.view_layer.update()
+            sh_r = arm_obj.matrix_world @ pb["mixamorig:RightArm"].head
+            des_fwd = Vector((0.40, -0.70, -0.59 + 0.015 * breath)).normalized()
+            des_up = Vector((-0.18, -0.45, 0.87)).normalized()
+            target_rh = Vector((sh_r.x + 0.02, sh_r.y - 0.19, sh_r.z - 0.34 + 0.008 * breath))
+            solve_two_bone_ik_arm("Right", target_rh, Vector((-0.78, 0.45, -0.42)), Vector((0, 0, 1)), Vector((0.35, -0.65, 0.65)))
+            align_right_hand_for_gun(des_fwd, des_up)
+            rh_w = arm_obj.matrix_world @ pb["mixamorig:RightHand"].head
+            # Mao esquerda apoia o guarda-mao / telha 25 cm a frente da mao direita!
+            target_lh = rh_w + des_fwd * 0.25 - des_up * 0.01
+            solve_two_bone_ik_arm("Left", target_lh, Vector((0.62, 0.25, -0.74)), Vector((0, 0, 1)), Vector((-0.4, -0.5, -0.75)))
+            set_q("mixamorig:LeftHand", 10.0, -14.0, 16.0)
+            bpy.context.view_layer.update()
+        else:
+            # MIRANDO (Coronha encostada no ombro direito + mao esquerda estendida sob o guarda-mao/telha!)
+            set_q("mixamorig:RightShoulder", -2.0, 6.0 - 6.0 * recoil, 4.0)
+            set_q("mixamorig:LeftShoulder", -2.0, 26.0, 8.0)
+            bpy.context.view_layer.update()
+            sh_r = arm_obj.matrix_world @ pb["mixamorig:RightArm"].head
+            pitch_up = 0.16 * recoil + 0.008 * breath
+            des_fwd = Vector((0.0, -math.cos(pitch_up), math.sin(pitch_up))).normalized()
+            des_up = Vector((0.0, math.sin(pitch_up), math.cos(pitch_up))).normalized()
+            # Mao direita a ~0.22m a frente do ombro direito -> coronha encostada firme no ombro!
+            target_rh = Vector((
+                sh_r.x + 0.055,
+                sh_r.y - 0.220 + 0.044 * recoil,
+                sh_r.z - 0.068 + 0.018 * recoil + 0.004 * breath,
+            ))
+            solve_two_bone_ik_arm("Right", target_rh, Vector((-0.62, 0.30, -0.72)), Vector((0, 0, 1)), Vector((0.25, -0.35, 0.90)))
+            align_right_hand_for_gun(des_fwd, des_up)
+            rh_w = arm_obj.matrix_world @ pb["mixamorig:RightHand"].head
+            # Mao esquerda estendida 26 cm a frente segurando por baixo do guarda-mao / telha!
+            target_lh = rh_w + des_fwd * 0.26 + Vector((0.025, 0.0, 0.014))
+            solve_two_bone_ik_arm("Left", target_lh, Vector((0.42, 0.16, -0.89)), Vector((0, 0, 1)), Vector((-0.3, -0.2, -0.92)))
+            set_q("mixamorig:LeftHand", 8.0, -18.0, 14.0)
+            bpy.context.view_layer.update()
+
     def pose_arms_relaxed(sway_r=0.0, sway_l=0.0, crouch=False):
         if not crouch:
             set_q("mixamorig:RightShoulder", 0.0, 0.0, -8.0)
@@ -710,6 +779,136 @@ def bake_protagonist_animations(arm_obj, mesh_obj):
             print(f"  Death_Fall final frame 42: head_z={head_z:.3f}m")
         key_all(f)
 
+    # 9. LongGun_Idle (PRONTA / Low-Ready com Rifle M4 ou Escopeta Cano Duplo — Previews 3 e 4!)
+    act_lg_idle = create_fresh_action("LongGun_Idle")
+    for f in range(0, 49, 6):
+        t = 2.0 * math.pi * (f / 48.0)
+        br = math.sin(t)
+        reset_pose()
+        set_q("mixamorig:Hips", 3.0, -8.0, -1.5)
+        set_q("mixamorig:Spine", -1.0 + 0.4 * br, 3.0, 1.0)
+        set_q("mixamorig:Spine1", 0.0 + 0.6 * br, 3.0, 0.5)
+        set_q("mixamorig:Spine2", 1.0 + 0.8 * br, 2.0, 0.0)
+        set_q("mixamorig:Neck", 0.5 - 0.6 * br, -1.0, 0.0)
+        set_q("mixamorig:Head", 1.5 - 0.5 * br, 1.0 * math.sin(t), 0.0)
+        set_q("mixamorig:LeftUpLeg", -12.0, -5.0, -2.0)
+        set_q("mixamorig:LeftLeg", 16.0, 0.0, 0.0)
+        set_q("mixamorig:LeftFoot", -4.0, 0.0, 1.5)
+        set_q("mixamorig:RightUpLeg", 8.0, 6.0, 2.0)
+        set_q("mixamorig:RightLeg", 10.0, 0.0, 0.0)
+        set_q("mixamorig:RightFoot", -16.0, 0.0, -1.5)
+        pose_long_gun_two_handed("idle", 0.0, br)
+        ground_hips(0.0)
+        key_all(f)
+
+    # 10. LongGun_Aim (MIRANDO com coronha no ombro direito + mao esquerda no guarda-mao — Previews 3 e 4!)
+    act_lg_aim = create_fresh_action("LongGun_Aim")
+    for f in range(0, 49, 6):
+        t = 2.0 * math.pi * (f / 48.0)
+        br = math.sin(t)
+        reset_pose()
+        set_q("mixamorig:Hips", 5.0, -22.0, 0.0)
+        set_q("mixamorig:Spine", 2.0 + 0.3 * br, 7.0, 0.0)
+        set_q("mixamorig:Spine1", 2.5 + 0.4 * br, 7.0, 0.0)
+        set_q("mixamorig:Spine2", 2.0 + 0.5 * br, 6.0, 0.0)
+        set_q("mixamorig:Neck", -3.0 - 0.4 * br, 3.0, -4.0)
+        set_q("mixamorig:Head", 2.0 - 0.3 * br, 5.0, -6.0)
+        set_q("mixamorig:LeftUpLeg", -18.0, -6.0, -2.5)
+        set_q("mixamorig:LeftLeg", 26.0, 0.0, 0.0)
+        set_q("mixamorig:LeftFoot", -8.0, 0.0, 2.0)
+        set_q("mixamorig:RightUpLeg", 14.0, 10.0, 3.0)
+        set_q("mixamorig:RightLeg", 14.0, 0.0, 0.0)
+        set_q("mixamorig:RightFoot", -22.0, 0.0, -2.0)
+        pose_long_gun_two_handed("aim", 0.0, br)
+        ground_hips(0.0)
+        if f == 0:
+            rh_w = arm_obj.matrix_world @ pb["mixamorig:RightHand"].head
+            lh_w = arm_obj.matrix_world @ pb["mixamorig:LeftHand"].head
+            rh_mat = (arm_obj.matrix_world @ pb["mixamorig:RightHand"].matrix).to_3x3()
+            gfwd = (rh_mat @ Vector((0.01895, 0.99705, 0.07432))).normalized()
+            print(f"  LongGun_Aim sanity: rh->lh={(lh_w - rh_w).length:.3f}m, gun_fwd_bl=({gfwd.x:.2f},{gfwd.y:.2f},{gfwd.z:.2f})")
+        key_all(f)
+
+    # 11. LongGun_Recoil (Coice pesado de Rifle / Escopeta contra o ombro!)
+    act_lg_recoil = create_fresh_action("LongGun_Recoil")
+    for f, rec, spk in [(0, 0.0, 0.0), (2, 1.0, -5.0), (6, 0.35, -1.8), (12, 0.0, 0.0)]:
+        reset_pose()
+        set_q("mixamorig:Hips", 5.0, -22.0, 0.0)
+        set_q("mixamorig:Spine", 2.0 + spk * 0.3, 7.0, 0.0)
+        set_q("mixamorig:Spine1", 2.5 + spk * 0.4, 7.0, 0.0)
+        set_q("mixamorig:Spine2", 2.0 + spk * 0.6, 6.0 - 4.0 * rec, 0.0)
+        set_q("mixamorig:Neck", -3.0 - spk * 0.4, 3.0, -4.0)
+        set_q("mixamorig:Head", 2.0 - spk * 0.3, 5.0, -6.0)
+        set_q("mixamorig:LeftUpLeg", -18.0, -6.0, -2.5)
+        set_q("mixamorig:LeftLeg", 26.0, 0.0, 0.0)
+        set_q("mixamorig:LeftFoot", -8.0, 0.0, 2.0)
+        set_q("mixamorig:RightUpLeg", 14.0, 10.0, 3.0)
+        set_q("mixamorig:RightLeg", 14.0, 0.0, 0.0)
+        set_q("mixamorig:RightFoot", -22.0, 0.0, -2.0)
+        pose_long_gun_two_handed("aim", rec, 0.0)
+        ground_hips(0.0)
+        key_all(f)
+
+    # 12. Grab_Struggle (Miriam resistindo ao agarrao do zumbi com os dois bracos contra o peito dele — Preview 5!)
+    act_struggle = create_fresh_action("Grab_Struggle")
+    for f in range(0, 25, 3):
+        t = 2.0 * math.pi * (f / 24.0)
+        st = math.sin(t)
+        ct = math.cos(t)
+        reset_pose()
+        set_q("mixamorig:Hips", -6.0 + 2.0 * ct, 6.0 * st, 3.0 * st)
+        set_q("mixamorig:Spine", -7.0 + 2.5 * ct, -3.0 * st, -2.0 * st)
+        set_q("mixamorig:Spine1", -5.0 + 2.0 * ct, -3.0 * st, 0.0)
+        set_q("mixamorig:Spine2", -3.0 + 2.0 * ct, -2.0 * st, 0.0)
+        set_q("mixamorig:Neck", 6.0, -8.0 * st, -4.0 * ct)
+        set_q("mixamorig:Head", 8.0, -10.0 * st, -5.0 * ct)
+        set_q("mixamorig:LeftUpLeg", -22.0, -6.0, -3.0)
+        set_q("mixamorig:LeftLeg", 32.0, 0.0, 0.0)
+        set_q("mixamorig:LeftFoot", -10.0, 0.0, 2.0)
+        set_q("mixamorig:RightUpLeg", 16.0, 8.0, 3.0)
+        set_q("mixamorig:RightLeg", 18.0, 0.0, 0.0)
+        set_q("mixamorig:RightFoot", -26.0, 0.0, -2.0)
+        set_q("mixamorig:RightShoulder", -4.0, 14.0, 4.0)
+        set_q("mixamorig:LeftShoulder", -4.0, 14.0, -4.0)
+        bpy.context.view_layer.update()
+        sh_r = arm_obj.matrix_world @ pb["mixamorig:RightArm"].head
+        sh_l = arm_obj.matrix_world @ pb["mixamorig:LeftArm"].head
+        # Ambas as maos empurrando contra o peito do zumbi a ~32 cm a frente!
+        solve_two_bone_ik_arm("Right", Vector((sh_r.x + 0.04, sh_r.y - 0.34 - 0.04 * st, sh_r.z - 0.06 + 0.02 * ct)), Vector((-0.72, 0.25, -0.65)), Vector((0, 0, 1)), Vector((0.3, -0.4, 0.85)))
+        solve_two_bone_ik_arm("Left",  Vector((sh_l.x - 0.04, sh_l.y - 0.34 + 0.04 * st, sh_l.z - 0.06 - 0.02 * ct)), Vector(( 0.72, 0.25, -0.65)), Vector((0, 0, 1)), Vector((-0.3, -0.4, 0.85)))
+        set_q("mixamorig:RightHand", -22.0, 0.0, 0.0)
+        set_q("mixamorig:LeftHand",  -22.0, 0.0, 0.0)
+        ground_hips(0.0)
+        key_all(f)
+
+    # 13. Shove_Push (Empurrao explosivo com as duas maos para afastar o zumbi — Preview 5!)
+    act_shove = create_fresh_action("Shove_Push")
+    for f, reach, lean in [(0, 0.28, -8.0), (4, 0.24, -10.0), (8, 0.56, 14.0), (13, 0.44, 6.0), (18, 0.30, 0.0)]:
+        reset_pose()
+        set_q("mixamorig:Hips", lean * 0.4, -6.0, 0.0)
+        set_q("mixamorig:Spine", lean * 0.5, 3.0, 0.0)
+        set_q("mixamorig:Spine1", lean * 0.4, 3.0, 0.0)
+        set_q("mixamorig:Spine2", lean * 0.3, 2.0, 0.0)
+        set_q("mixamorig:Neck", -lean * 0.4, 0.0, 0.0)
+        set_q("mixamorig:Head", -lean * 0.3, 0.0, 0.0)
+        set_q("mixamorig:LeftUpLeg", -26.0, -5.0, -2.5)
+        set_q("mixamorig:LeftLeg", 36.0, 0.0, 0.0)
+        set_q("mixamorig:LeftFoot", -10.0, 0.0, 2.0)
+        set_q("mixamorig:RightUpLeg", 18.0, 8.0, 2.5)
+        set_q("mixamorig:RightLeg", 16.0, 0.0, 0.0)
+        set_q("mixamorig:RightFoot", -26.0, 0.0, -2.0)
+        set_q("mixamorig:RightShoulder", -2.0, 20.0, 4.0)
+        set_q("mixamorig:LeftShoulder", -2.0, 20.0, -4.0)
+        bpy.context.view_layer.update()
+        sh_r = arm_obj.matrix_world @ pb["mixamorig:RightArm"].head
+        sh_l = arm_obj.matrix_world @ pb["mixamorig:LeftArm"].head
+        solve_two_bone_ik_arm("Right", Vector((sh_r.x + 0.05, sh_r.y - reach, sh_r.z - 0.05)), Vector((-0.70, 0.25, -0.66)), Vector((0, 0, 1)), Vector((0.3, -0.4, 0.85)))
+        solve_two_bone_ik_arm("Left",  Vector((sh_l.x - 0.05, sh_l.y - reach, sh_l.z - 0.05)), Vector(( 0.70, 0.25, -0.66)), Vector((0, 0, 1)), Vector((-0.3, -0.4, 0.85)))
+        set_q("mixamorig:RightHand", -32.0, 0.0, 0.0)
+        set_q("mixamorig:LeftHand",  -32.0, 0.0, 0.0)
+        ground_hips(0.0)
+        key_all(f)
+
     # 6 & 7. Walk_Female & Run_Female (refinados da base Mixamo)
     def bake_mocap(src_name, dst_name, n_frames, outward_deg, is_run):
         src_act = bpy.data.actions[src_name]
@@ -795,6 +994,11 @@ def bake_protagonist_animations(arm_obj, mesh_obj):
         ("Reload_Pistol", act_reload),
         ("Hit_Bite", act_bite),
         ("Death_Fall", act_death),
+        ("LongGun_Idle", act_lg_idle),
+        ("LongGun_Aim", act_lg_aim),
+        ("LongGun_Recoil", act_lg_recoil),
+        ("Grab_Struggle", act_struggle),
+        ("Shove_Push", act_shove),
     ]:
         tr = arm_obj.animation_data.nla_tracks.new()
         tr.name = name

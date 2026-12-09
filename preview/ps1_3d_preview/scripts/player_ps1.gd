@@ -6,6 +6,8 @@ signal bite_received(bites_taken: int, hp_left: int, is_fatal: bool)
 signal player_died()
 signal hp_changed(hp_now: int, max_hp: int)
 signal weapon_changed(weapon_id: String, weapon_name: String)
+signal grab_state_changed(is_grabbed_now: bool, progress: float)
+signal grab_escaped()
 
 @export var walk_speed: float = 2.25
 @export var run_speed: float = 4.35
@@ -23,12 +25,12 @@ const RELOAD_DURATION: float = 0.80
 const BITE_STAGGER_DURATION: float = 0.78
 const BITE_INVULN_DURATION: float = 1.65
 
-# Cone de mira com foco progressivo (estilo The Last of Us / RE2R / Project Zomboid)
-const SPREAD_MAX_DEG: float = 24.0
-const SPREAD_MIN_DEG: float = 2.0
-const FOCUS_RATE_STAND: float = 0.85
-const FOCUS_RATE_CROUCH: float = 1.20
-const FOCUS_MAX_MOVING: float = 0.42
+# Cone de mira lento e tenso (Miriam e investigadora civil, nao atiradora de elite!)
+const SPREAD_MAX_DEG: float = 26.0
+const SPREAD_MIN_DEG: float = 2.6
+const FOCUS_RATE_STAND: float = 0.28
+const FOCUS_RATE_CROUCH: float = 0.42
+const FOCUS_MAX_MOVING: float = 0.26
 const FOCUS_CRIT_THRESHOLD: float = 0.90
 
 # Catalogo centralizado das 3 armas 3D reais geradas no Meshy (Regra #3: dados separados da logica!)
@@ -43,13 +45,13 @@ const WEAPONS: Dictionary = {
 		"damage": 1,
 		"crit_damage": 2,
 		"pellets": 1,
-		"fire_cooldown": 0.28,
+		"fire_cooldown": 0.30,
 		"reload_time": 0.85,
-		"spread_max_deg": 24.0,
-		"spread_min_deg": 2.0,
-		"focus_stand": 0.85,
-		"focus_crouch": 1.20,
-		"shot_bloom": 0.60,
+		"spread_max_deg": 26.0,
+		"spread_min_deg": 2.6,
+		"focus_stand": 0.28,
+		"focus_crouch": 0.42,
+		"shot_bloom": 0.68,
 		"ragdoll_impulse": 1.05,
 		"cam_shake": 0.08,
 		"muzzle_local": Vector3(0.0, 0.066, 0.160),
@@ -69,13 +71,13 @@ const WEAPONS: Dictionary = {
 		"damage": 2,
 		"crit_damage": 3,
 		"pellets": 1,
-		"fire_cooldown": 0.16,
+		"fire_cooldown": 0.17,
 		"reload_time": 1.15,
-		"spread_max_deg": 20.0,
-		"spread_min_deg": 1.6,
-		"focus_stand": 0.95,
-		"focus_crouch": 1.35,
-		"shot_bloom": 0.40,
+		"spread_max_deg": 24.0,
+		"spread_min_deg": 2.0,
+		"focus_stand": 0.25,
+		"focus_crouch": 0.40,
+		"shot_bloom": 0.48,
 		"ragdoll_impulse": 1.48,
 		"cam_shake": 0.10,
 		"muzzle_local": Vector3(0.0, 0.103, 0.520),
@@ -95,13 +97,13 @@ const WEAPONS: Dictionary = {
 		"damage": 1,
 		"crit_damage": 2,
 		"pellets": 5,
-		"fire_cooldown": 0.46,
+		"fire_cooldown": 0.48,
 		"reload_time": 1.25,
-		"spread_max_deg": 28.0,
-		"spread_min_deg": 7.5,
-		"focus_stand": 0.78,
-		"focus_crouch": 1.10,
-		"shot_bloom": 0.86,
+		"spread_max_deg": 30.0,
+		"spread_min_deg": 8.5,
+		"focus_stand": 0.30,
+		"focus_crouch": 0.44,
+		"shot_bloom": 0.90,
 		"ragdoll_impulse": 2.65,
 		"cam_shake": 0.18,
 		"muzzle_local": Vector3(0.0, 0.097, 0.582),
@@ -121,6 +123,11 @@ var flashlight_on: bool = true
 var is_aiming: bool = false
 var is_crouching: bool = false
 var is_dead: bool = false
+var is_grabbed: bool = false
+var grab_progress: float = 0.0
+var _grab_attacker: Node3D = null
+var _shove_timer: float = 0.0
+var _cone_smooth_dir: Vector3 = Vector3(0.0, 0.0, 1.0)
 var ammo: int = MAG_SIZE
 var hp: int = MAX_HP
 var bites_taken: int = 0
@@ -178,7 +185,7 @@ var _bs_grip_left: int = -1
 var _grip_r_val: float = 0.0
 var _grip_l_val: float = 1.0
 
-# 10 animacoes nativas gravadas no Blender 5.3 dentro de protagonist.glb
+# 15 animacoes nativas gravadas no Blender 5.3 dentro de protagonist.glb
 var _idle_anim_name: String = ""
 var _walk_anim_name: String = ""
 var _run_anim_name: String = ""
@@ -189,6 +196,11 @@ var _shoot_recoil_anim_name: String = ""
 var _reload_anim_name: String = ""
 var _hit_bite_anim_name: String = ""
 var _death_fall_anim_name: String = ""
+var _longgun_idle_anim_name: String = ""
+var _longgun_aim_anim_name: String = ""
+var _longgun_recoil_anim_name: String = ""
+var _grab_struggle_anim_name: String = ""
+var _shove_push_anim_name: String = ""
 var _active_anim: String = ""
 var _recoil_anim_timer: float = 0.0
 var _recoil_just_fired: bool = false
@@ -213,6 +225,9 @@ var _upper_aim_bones: Array[int] = []
 
 var _aim_upper_quats: Dictionary = {}
 var _recoil_upper_quats: Dictionary = {}
+var _longgun_idle_quats: Dictionary = {}
+var _longgun_aim_quats: Dictionary = {}
+var _longgun_recoil_quats: Dictionary = {}
 
 # Suavizacao continua por osso (zero cortes bruscos / gatilhos roboticos!)
 var _prev_bone_quats: Array[Quaternion] = []
@@ -359,11 +374,21 @@ func _setup_animations_and_skeleton(root: Node) -> void:
 			var low := sname.to_lower()
 			var anim := anim_player.get_animation(aname)
 			if anim:
-				if "recoil" in low or "shoot" in low or "reload" in low or "bite" in low or "death" in low:
+				if "recoil" in low or "shoot" in low or "reload" in low or "bite" in low or "death" in low or "shove" in low:
 					anim.loop_mode = Animation.LOOP_NONE
 				else:
 					anim.loop_mode = Animation.LOOP_LINEAR
-			if "crouch_walk" in low:
+			if "longgun_idle" in low:
+				_longgun_idle_anim_name = sname
+			elif "longgun_aim" in low:
+				_longgun_aim_anim_name = sname
+			elif "longgun_recoil" in low:
+				_longgun_recoil_anim_name = sname
+			elif "grab_struggle" in low or "struggle" in low:
+				_grab_struggle_anim_name = sname
+			elif "shove_push" in low or "shove" in low:
+				_shove_push_anim_name = sname
+			elif "crouch_walk" in low:
 				_crouch_walk_anim_name = sname
 			elif "crouch_idle" in low or ("crouch" in low and _crouch_idle_anim_name == ""):
 				_crouch_idle_anim_name = sname
@@ -405,18 +430,23 @@ func _setup_animations_and_skeleton(root: Node) -> void:
 func _cache_upper_body_aim_poses() -> void:
 	if not anim_player or not skeleton:
 		return
-	if _aim_idle_anim_name != "":
-		anim_player.play(_aim_idle_anim_name, 0.0)
-		anim_player.seek(0.0, true)
-		for bidx in _upper_aim_bones:
-			if bidx >= 0:
-				_aim_upper_quats[bidx] = skeleton.get_bone_pose_rotation(bidx)
-	if _shoot_recoil_anim_name != "":
-		anim_player.play(_shoot_recoil_anim_name, 0.0)
-		anim_player.seek(0.067, true)
-		for bidx in _upper_aim_bones:
-			if bidx >= 0:
-				_recoil_upper_quats[bidx] = skeleton.get_bone_pose_rotation(bidx)
+	var pairs := [
+		[_aim_idle_anim_name, 0.0, _aim_upper_quats],
+		[_shoot_recoil_anim_name, 0.067, _recoil_upper_quats],
+		[_longgun_idle_anim_name, 0.0, _longgun_idle_quats],
+		[_longgun_aim_anim_name, 0.0, _longgun_aim_quats],
+		[_longgun_recoil_anim_name, 0.067, _longgun_recoil_quats],
+	]
+	for p in pairs:
+		var aname: String = p[0]
+		var seek_t: float = p[1]
+		var dst: Dictionary = p[2]
+		if aname != "":
+			anim_player.play(aname, 0.0)
+			anim_player.seek(seek_t, true)
+			for bidx in _upper_aim_bones:
+				if bidx >= 0:
+					dst[bidx] = skeleton.get_bone_pose_rotation(bidx)
 
 
 func _snapshot_pose_smoother() -> void:
@@ -671,6 +701,10 @@ func get_current_mag_size() -> int:
 	return int(get_current_weapon_data().get("mag_size", MAG_SIZE))
 
 
+func is_using_long_gun() -> bool:
+	return current_weapon_id == "rifle" or current_weapon_id == "shotgun"
+
+
 func _apply_active_weapon_rig() -> void:
 	var wdata := get_current_weapon_data()
 	for wid in _weapon_meshes.keys():
@@ -684,6 +718,11 @@ func _apply_active_weapon_rig() -> void:
 		muzzle_flash_mesh.position = mpos + Vector3(0.0, 0.0, 0.08)
 	if muzzle_flash_light:
 		muzzle_flash_light.position = mpos + Vector3(0.0, 0.0, 0.10)
+	if hand_flashlight_node:
+		# Com Rifle/Escopeta, a mao esquerda segura o guarda-mao/telha sem atravessar lanterna!
+		hand_flashlight_node.visible = (not is_using_long_gun()) and (not is_grabbed)
+	if pistol_node:
+		pistol_node.visible = (is_using_long_gun() or is_aiming or _aim_blend > 0.12 or _reload_timer > 0.0) and (not is_dead) and (not is_grabbed)
 
 
 func equip_weapon(weapon_id: String, play_sound: bool = true) -> bool:
@@ -724,7 +763,7 @@ func _setup_lights_and_aim_cone() -> void:
 	flashlight_spot.shadow_bias = 0.04
 	flashlight_rig.add_child(flashlight_spot)
 
-	# CONE DE MIRA 3D FOCAVEL (fecha de +/-24 deg ate +/-2 deg conforme o foco sobe!)
+	# CONE DE MIRA 3D FIXO, DISCRETO E ESTILIZADO (Preview 2: gradiente suave + arco pontilhado + linha central carmesim!)
 	aim_cone_rig = Node3D.new()
 	aim_cone_rig.name = "AimConeRig"
 	aim_cone_rig.visible = false
@@ -732,13 +771,12 @@ func _setup_lights_and_aim_cone() -> void:
 
 	_cone_fill_imm = ImmediateMesh.new()
 	_cone_fill_mat = StandardMaterial3D.new()
-	_cone_fill_mat.albedo_color = Color(1.0, 0.62, 0.22, 0.16)
-	_cone_fill_mat.emission_enabled = true
-	_cone_fill_mat.emission = Color(1.0, 0.58, 0.18)
-	_cone_fill_mat.emission_energy_multiplier = 1.8
+	_cone_fill_mat.vertex_color_use_as_albedo = true
+	_cone_fill_mat.albedo_color = Color(1.0, 1.0, 1.0, 1.0)
 	_cone_fill_mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
 	_cone_fill_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
 	_cone_fill_mat.cull_mode = BaseMaterial3D.CULL_DISABLED
+	_cone_fill_mat.no_depth_test = false
 	aim_cone_fill_mesh = MeshInstance3D.new()
 	aim_cone_fill_mesh.name = "AimConeFill"
 	aim_cone_fill_mesh.mesh = _cone_fill_imm
@@ -748,10 +786,8 @@ func _setup_lights_and_aim_cone() -> void:
 
 	_cone_edge_imm = ImmediateMesh.new()
 	_cone_edge_mat = StandardMaterial3D.new()
-	_cone_edge_mat.albedo_color = Color(1.0, 0.76, 0.28, 0.92)
-	_cone_edge_mat.emission_enabled = true
-	_cone_edge_mat.emission = Color(1.0, 0.68, 0.22)
-	_cone_edge_mat.emission_energy_multiplier = 3.6
+	_cone_edge_mat.vertex_color_use_as_albedo = true
+	_cone_edge_mat.albedo_color = Color(1.0, 1.0, 1.0, 1.0)
 	_cone_edge_mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
 	_cone_edge_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
 	_cone_edge_mat.cull_mode = BaseMaterial3D.CULL_DISABLED
@@ -775,53 +811,102 @@ func _setup_lights_and_aim_cone() -> void:
 func _rebuild_aim_cone_geometry(half_angle_deg: float, cone_len: float) -> void:
 	if not _cone_fill_imm or not _cone_edge_imm:
 		return
-	var half_rad := deg_to_rad(clampf(half_angle_deg, 1.5, 32.0))
-	var segs := 14
+	var half_rad := deg_to_rad(clampf(half_angle_deg, 1.5, 34.0))
+	var segs := 16
 
-	# Cor dinamica: Ambar aberto -> Dourado focando -> Vermelho critico travado!
-	var c_wide := Color(1.0, 0.56, 0.16)
-	var c_mid := Color(1.0, 0.88, 0.42)
-	var c_crit := Color(1.0, 0.14, 0.20)
-	var col := c_wide.lerp(c_mid, clampf(aim_focus * 1.4, 0.0, 1.0)) if aim_focus < FOCUS_CRIT_THRESHOLD else c_crit
-	_cone_fill_mat.albedo_color = Color(col.r, col.g, col.b, lerpf(0.14, 0.26, aim_focus))
-	_cone_fill_mat.emission = col
-	_cone_edge_mat.albedo_color = Color(col.r, col.g, col.b, 0.94)
-	_cone_edge_mat.emission = col
-	_cone_edge_mat.emission_energy_multiplier = 4.6 if aim_focus >= FOCUS_CRIT_THRESHOLD else 3.2
+	# Paleta discreta e estilizada (Preview 2): fumaca-areia calma -> ambar sutil -> carmesim preciso!
+	var c_open := Color(0.84, 0.82, 0.75)
+	var c_mid := Color(0.92, 0.72, 0.52)
+	var c_crit := Color(0.92, 0.22, 0.28)
+	var col: Color
+	if aim_focus < 0.65:
+		col = c_open.lerp(c_mid, clampf(aim_focus / 0.65, 0.0, 1.0))
+	else:
+		col = c_mid.lerp(c_crit, clampf((aim_focus - 0.65) / 0.28, 0.0, 1.0))
 
-	# 1. Leque translucido do cone (em -Z local pois looking_at aponta -Z para frente!)
+	var fill_near_a := lerpf(0.14, 0.22, aim_focus)
+	var fill_far_a := lerpf(0.03, 0.065, aim_focus)
+	var edge_near_a := lerpf(0.56, 0.84, aim_focus)
+	var edge_far_a := lerpf(0.34, 0.58, aim_focus)
+
+	var col_fill_near := Color(col.r, col.g, col.b, fill_near_a)
+	var col_fill_far := Color(col.r, col.g, col.b, fill_far_a)
+	var col_edge_near := Color(col.r, col.g, col.b, edge_near_a)
+	var col_edge_far := Color(col.r, col.g, col.b, edge_far_a)
+
+	# 1. Leque truncado translucido (comeca 0.55m a frente da Miriam — zero bico nos pes!)
+	var near_r := 0.55
 	_cone_fill_imm.clear_surfaces()
 	_cone_fill_imm.surface_begin(Mesh.PRIMITIVE_TRIANGLES)
-	var apex := Vector3.ZERO
 	for i in range(segs):
 		var a0 := lerpf(-half_rad, half_rad, float(i) / float(segs))
 		var a1 := lerpf(-half_rad, half_rad, float(i + 1) / float(segs))
-		var p0 := Vector3(sin(a0) * cone_len, 0.0, -cos(a0) * cone_len)
-		var p1 := Vector3(sin(a1) * cone_len, 0.0, -cos(a1) * cone_len)
-		_cone_fill_imm.surface_add_vertex(apex)
-		_cone_fill_imm.surface_add_vertex(p0)
-		_cone_fill_imm.surface_add_vertex(p1)
+		var d0 := Vector3(sin(a0), 0.0, -cos(a0))
+		var d1 := Vector3(sin(a1), 0.0, -cos(a1))
+		var n0 := d0 * near_r
+		var n1 := d1 * near_r
+		var f0 := d0 * cone_len
+		var f1 := d1 * cone_len
+		_cone_fill_imm.surface_set_color(col_fill_near)
+		_cone_fill_imm.surface_add_vertex(n0)
+		_cone_fill_imm.surface_set_color(col_fill_far)
+		_cone_fill_imm.surface_add_vertex(f0)
+		_cone_fill_imm.surface_set_color(col_fill_far)
+		_cone_fill_imm.surface_add_vertex(f1)
+		_cone_fill_imm.surface_set_color(col_fill_near)
+		_cone_fill_imm.surface_add_vertex(n0)
+		_cone_fill_imm.surface_set_color(col_fill_far)
+		_cone_fill_imm.surface_add_vertex(f1)
+		_cone_fill_imm.surface_set_color(col_fill_near)
+		_cone_fill_imm.surface_add_vertex(n1)
 	_cone_fill_imm.surface_end()
 
-	# 2. Duas bordas luminosas + arco frontal espesso (faixas em triangulos para ficarem nitidas em 640x360!)
+	# 2. Bordas laterais nitidas (zero quebra sub-pixel em 480x270/640x360) + arco base + arco pontilhado + linha central!
 	_cone_edge_imm.clear_surfaces()
 	_cone_edge_imm.surface_begin(Mesh.PRIMITIVE_TRIANGLES)
-	var w := 0.022 if aim_focus >= FOCUS_CRIT_THRESHOLD else 0.018
+	var w := 0.017 if aim_focus >= FOCUS_CRIT_THRESHOLD else 0.0145
 	for side_ang in [-half_rad, half_rad]:
 		var dir_v := Vector3(sin(side_ang), 0.0, -cos(side_ang))
 		var perp := Vector3(cos(side_ang), 0.0, sin(side_ang)) * w
-		var s0 := apex - perp * 0.5
-		var s1 := apex + perp * 0.5
+		var s0 := dir_v * near_r - perp * 0.75
+		var s1 := dir_v * near_r + perp * 0.75
 		var e0 := dir_v * cone_len - perp
 		var e1 := dir_v * cone_len + perp
+		_cone_edge_imm.surface_set_color(col_edge_near)
 		_cone_edge_imm.surface_add_vertex(s0)
+		_cone_edge_imm.surface_set_color(col_edge_far)
 		_cone_edge_imm.surface_add_vertex(e0)
+		_cone_edge_imm.surface_set_color(col_edge_far)
 		_cone_edge_imm.surface_add_vertex(e1)
+		_cone_edge_imm.surface_set_color(col_edge_near)
 		_cone_edge_imm.surface_add_vertex(s0)
+		_cone_edge_imm.surface_set_color(col_edge_far)
 		_cone_edge_imm.surface_add_vertex(e1)
+		_cone_edge_imm.surface_set_color(col_edge_near)
 		_cone_edge_imm.surface_add_vertex(s1)
-	# Arco frontal na extremidade do cone (fecha visualmente a area aleatoria do tiro!)
-	var arc_thick := 0.032
+
+	# Arco proximo sutil fechando a base na frente da Miriam
+	var near_thick := 0.014
+	for i in range(segs):
+		var a0 := lerpf(-half_rad, half_rad, float(i) / float(segs))
+		var a1 := lerpf(-half_rad, half_rad, float(i + 1) / float(segs))
+		var d0 := Vector3(sin(a0), 0.0, -cos(a0))
+		var d1 := Vector3(sin(a1), 0.0, -cos(a1))
+		_cone_edge_imm.surface_set_color(col_edge_near)
+		_cone_edge_imm.surface_add_vertex(d0 * near_r)
+		_cone_edge_imm.surface_set_color(col_edge_near)
+		_cone_edge_imm.surface_add_vertex(d0 * (near_r + near_thick))
+		_cone_edge_imm.surface_set_color(col_edge_near)
+		_cone_edge_imm.surface_add_vertex(d1 * (near_r + near_thick))
+		_cone_edge_imm.surface_set_color(col_edge_near)
+		_cone_edge_imm.surface_add_vertex(d0 * near_r)
+		_cone_edge_imm.surface_set_color(col_edge_near)
+		_cone_edge_imm.surface_add_vertex(d1 * (near_r + near_thick))
+		_cone_edge_imm.surface_set_color(col_edge_near)
+		_cone_edge_imm.surface_add_vertex(d1 * near_r)
+
+	# Arco frontal fino na extremidade
+	var arc_thick := 0.020
 	for i in range(segs):
 		var a0 := lerpf(-half_rad, half_rad, float(i) / float(segs))
 		var a1 := lerpf(-half_rad, half_rad, float(i + 1) / float(segs))
@@ -831,12 +916,65 @@ func _rebuild_aim_cone_geometry(half_angle_deg: float, cone_len: float) -> void:
 		var out0 := d0 * cone_len
 		var in1 := d1 * (cone_len - arc_thick)
 		var out1 := d1 * cone_len
+		_cone_edge_imm.surface_set_color(col_edge_far)
 		_cone_edge_imm.surface_add_vertex(in0)
+		_cone_edge_imm.surface_set_color(col_edge_far)
 		_cone_edge_imm.surface_add_vertex(out0)
+		_cone_edge_imm.surface_set_color(col_edge_far)
 		_cone_edge_imm.surface_add_vertex(out1)
+		_cone_edge_imm.surface_set_color(col_edge_far)
 		_cone_edge_imm.surface_add_vertex(in0)
+		_cone_edge_imm.surface_set_color(col_edge_far)
 		_cone_edge_imm.surface_add_vertex(out1)
+		_cone_edge_imm.surface_set_color(col_edge_far)
 		_cone_edge_imm.surface_add_vertex(in1)
+
+	# Arco interno pontilhado a 58% da distancia (estilizacao tatica do Preview 2!)
+	var mid_r := cone_len * 0.58
+	var mid_thick := 0.018
+	var col_dash := Color(col.r, col.g, col.b, clampf(edge_far_a * 1.15, 0.0, 0.85))
+	for i in range(segs):
+		if i % 2 == 1:
+			continue
+		var a0 := lerpf(-half_rad, half_rad, float(i) / float(segs))
+		var a1 := lerpf(-half_rad, half_rad, float(i + 1) / float(segs))
+		var d0 := Vector3(sin(a0), 0.0, -cos(a0))
+		var d1 := Vector3(sin(a1), 0.0, -cos(a1))
+		_cone_edge_imm.surface_set_color(col_dash)
+		_cone_edge_imm.surface_add_vertex(d0 * (mid_r - mid_thick))
+		_cone_edge_imm.surface_set_color(col_dash)
+		_cone_edge_imm.surface_add_vertex(d0 * mid_r)
+		_cone_edge_imm.surface_set_color(col_dash)
+		_cone_edge_imm.surface_add_vertex(d1 * mid_r)
+		_cone_edge_imm.surface_set_color(col_dash)
+		_cone_edge_imm.surface_add_vertex(d0 * (mid_r - mid_thick))
+		_cone_edge_imm.surface_set_color(col_dash)
+		_cone_edge_imm.surface_add_vertex(d1 * mid_r)
+		_cone_edge_imm.surface_set_color(col_dash)
+		_cone_edge_imm.surface_add_vertex(d1 * (mid_r - mid_thick))
+
+	# Linha central de precisao sutil quando o foco passa de 65% (Preview 2 — lado direito!)
+	if aim_focus >= 0.65:
+		var cw := 0.011
+		var ca := clampf((aim_focus - 0.65) / 0.25, 0.0, 1.0) * 0.72
+		var c_center := Color(c_crit.r, c_crit.g, c_crit.b, ca)
+		var c_center_far := Color(c_crit.r, c_crit.g, c_crit.b, ca * 0.48)
+		var cp := Vector3(cw, 0.0, 0.0)
+		var cs := Vector3(0.0, 0.0, -near_r)
+		var ce := Vector3(0.0, 0.0, -cone_len)
+		_cone_edge_imm.surface_set_color(c_center)
+		_cone_edge_imm.surface_add_vertex(cs - cp)
+		_cone_edge_imm.surface_set_color(c_center_far)
+		_cone_edge_imm.surface_add_vertex(ce - cp)
+		_cone_edge_imm.surface_set_color(c_center_far)
+		_cone_edge_imm.surface_add_vertex(ce + cp)
+		_cone_edge_imm.surface_set_color(c_center)
+		_cone_edge_imm.surface_add_vertex(cs - cp)
+		_cone_edge_imm.surface_set_color(c_center_far)
+		_cone_edge_imm.surface_add_vertex(ce + cp)
+		_cone_edge_imm.surface_set_color(c_center)
+		_cone_edge_imm.surface_add_vertex(cs + cp)
+
 	_cone_edge_imm.surface_end()
 
 
@@ -981,7 +1119,7 @@ func start_reload() -> bool:
 
 
 func try_shoot() -> bool:
-	if is_dead or (not is_aiming) or _fire_timer > 0.0 or _reload_timer > 0.0 or _bite_stagger_timer > 0.15:
+	if is_dead or is_grabbed or _shove_timer > 0.0 or (not is_aiming) or _fire_timer > 0.0 or _reload_timer > 0.0 or _bite_stagger_timer > 0.15:
 		return false
 	if ammo <= 0:
 		start_reload()
@@ -1022,15 +1160,11 @@ func try_shoot() -> bool:
 	_play_sfx(_sfx_shot, pmin, pmax, voff)
 
 	var muzzle_pos := pistol_muzzle.global_position if (pistol_muzzle and pistol_muzzle.is_inside_tree()) else (global_position + Vector3(0.0, 1.25, 0.0))
-	var base_dir := (model_root.global_basis * Vector3(0.0, 0.0, 1.0)).normalized()
-	var to_cursor := Vector3(aim_world_point.x - muzzle_pos.x, 0.0, aim_world_point.z - muzzle_pos.z)
-	if to_cursor.length() > 0.30:
-		base_dir = to_cursor.normalized()
-	elif pistol_node and pistol_node.is_inside_tree():
-		var pd := pistol_node.global_basis.z
-		pd.y = 0.0
-		if pd.length() > 0.1:
-			base_dir = pd.normalized()
+	var base_dir := _cone_smooth_dir if _cone_smooth_dir.length() > 0.2 else (model_root.global_basis * Vector3(0.0, 0.0, 1.0)).normalized()
+	base_dir.y = 0.0
+	if base_dir.length() < 0.05:
+		base_dir = Vector3(0.0, 0.0, 1.0)
+	base_dir = base_dir.normalized()
 
 	var first_hit_pos := muzzle_pos + base_dir * 12.0
 	var enemy_hits: Dictionary = {} # collider -> {"dmg": int, "dir": Vector3}
@@ -1080,6 +1214,87 @@ func try_shoot() -> bool:
 	return true
 
 
+func start_zombie_grab(attacker: Node3D) -> bool:
+	if is_dead or is_grabbed or _shove_timer > 0.0:
+		return false
+	is_grabbed = true
+	grab_progress = 0.0
+	_grab_attacker = attacker
+	set_aiming(false)
+	set_crouching(false)
+	_reload_timer = 0.0
+	_pending_reload_bullets = 0
+	velocity = Vector3.ZERO
+	if attacker and is_instance_valid(attacker):
+		var to_z := attacker.global_position - global_position
+		to_z.y = 0.0
+		if to_z.length() > 0.05:
+			_facing_yaw = atan2(to_z.x, to_z.z)
+			if model_root:
+				model_root.rotation.y = _facing_yaw
+	if pistol_node:
+		pistol_node.visible = false
+	if hand_flashlight_node:
+		hand_flashlight_node.visible = false
+	if aim_cone_rig:
+		aim_cone_rig.visible = false
+	if _grab_struggle_anim_name != "":
+		_play_native_anim(_grab_struggle_anim_name, 0.10, true)
+	current_anim_label = "Agarrada! Aperte [E] para afastar!"
+	grab_state_changed.emit(true, grab_progress)
+	return true
+
+
+func apply_grab_bite_damage() -> bool:
+	if is_dead:
+		return false
+	var att_pos := _grab_attacker.global_position if (_grab_attacker and is_instance_valid(_grab_attacker)) else (global_position + model_root.global_basis.z * 0.65)
+	return receive_zombie_bite(att_pos, true)
+
+
+func press_struggle_action() -> bool:
+	if is_dead or not is_grabbed:
+		return false
+	grab_progress = minf(1.0, grab_progress + 0.36)
+	_play_sfx(_sfx_step, 1.15, 1.30, -3.0)
+	grab_state_changed.emit(true, grab_progress)
+	if grab_progress >= 1.0:
+		_complete_shove_escape()
+	return true
+
+
+func _complete_shove_escape() -> void:
+	var att := _grab_attacker
+	is_grabbed = false
+	grab_progress = 0.0
+	_grab_attacker = null
+	_shove_timer = 0.52
+	_bite_stagger_timer = 0.0
+	_bite_invuln_timer = 1.4
+	if _shove_push_anim_name != "":
+		_play_native_anim(_shove_push_anim_name, 0.06, true)
+	_play_sfx(_sfx_reload, 0.68, 0.78, 2.0)
+	var push_dir := (model_root.global_basis * Vector3(0.0, 0.0, 1.0)).normalized()
+	if att and is_instance_valid(att):
+		var to_a := att.global_position - global_position
+		to_a.y = 0.0
+		if to_a.length() > 0.05:
+			push_dir = to_a.normalized()
+		if att.has_method("on_shoved_away"):
+			att.call("on_shoved_away", push_dir)
+	current_anim_label = "Empurrou o Zumbi!"
+	grab_state_changed.emit(false, 0.0)
+	grab_escaped.emit()
+
+
+func release_grab_silently() -> void:
+	is_grabbed = false
+	grab_progress = 0.0
+	_grab_attacker = null
+	_apply_active_weapon_rig()
+	grab_state_changed.emit(false, 0.0)
+
+
 func receive_zombie_bite(attacker_pos: Vector3, force_ignore_invuln: bool = false) -> bool:
 	if is_dead:
 		return false
@@ -1096,8 +1311,9 @@ func receive_zombie_bite(attacker_pos: Vector3, force_ignore_invuln: bool = fals
 		_facing_yaw = atan2(to_z.x, to_z.z)
 		if model_root:
 			model_root.rotation.y = _facing_yaw
-		var push_away := -to_z.normalized()
-		velocity = push_away * (1.8 if hp > 0 else 0.5)
+		if not is_grabbed:
+			var push_away := -to_z.normalized()
+			velocity = push_away * (1.8 if hp > 0 else 0.5)
 
 	set_aiming(false)
 	set_crouching(false)
@@ -1110,6 +1326,14 @@ func receive_zombie_bite(attacker_pos: Vector3, force_ignore_invuln: bool = fals
 	hp_changed.emit(hp, MAX_HP)
 
 	if hp <= 0:
+		if is_grabbed:
+			var att := _grab_attacker
+			is_grabbed = false
+			grab_progress = 0.0
+			_grab_attacker = null
+			if att and is_instance_valid(att) and att.has_method("release_grab"):
+				att.call("release_grab")
+			grab_state_changed.emit(false, 0.0)
 		is_dead = true
 		_death_anim_time = 0.0
 		_bite_stagger_timer = 0.0
@@ -1127,10 +1351,13 @@ func receive_zombie_bite(attacker_pos: Vector3, force_ignore_invuln: bool = fals
 		bite_received.emit(bites_taken, hp, true)
 		player_died.emit()
 	else:
-		_bite_stagger_timer = BITE_STAGGER_DURATION
-		current_anim_label = "Mordida! (%d/3)" % bites_taken
-		if _hit_bite_anim_name != "":
-			_play_native_anim(_hit_bite_anim_name, 0.10, true)
+		if not is_grabbed:
+			_bite_stagger_timer = BITE_STAGGER_DURATION
+			current_anim_label = "Mordida! (%d/3)" % bites_taken
+			if _hit_bite_anim_name != "":
+				_play_native_anim(_hit_bite_anim_name, 0.10, true)
+		else:
+			current_anim_label = "Mordida no Agarrão! Aperte [E]!"
 		bite_received.emit(bites_taken, hp, false)
 
 	return true
@@ -1174,6 +1401,10 @@ func clear_all_fx() -> void:
 func reset_player() -> void:
 	clear_all_fx()
 	is_dead = false
+	is_grabbed = false
+	grab_progress = 0.0
+	_grab_attacker = null
+	_shove_timer = 0.0
 	hp = MAX_HP
 	bites_taken = 0
 	weapon_mag_ammo = {"glock": 12, "rifle": 20, "shotgun": 2}
@@ -1181,6 +1412,7 @@ func reset_player() -> void:
 	ammo = get_current_mag_size()
 	_apply_active_weapon_rig()
 	aim_focus = 0.0
+	grab_state_changed.emit(false, 0.0)
 	_fire_timer = 0.0
 	_recoil_kick = 0.0
 	_recoil_anim_timer = 0.0
@@ -1339,31 +1571,65 @@ func _play_native_anim(anim_name: String, blend_sec: float = 0.22, reset_pos: bo
 
 
 func _apply_upper_body_aim_overlay(aim_weight: float, recoil_weight: float = 0.0) -> void:
-	if not skeleton or _aim_upper_quats.is_empty() or aim_weight <= 0.005:
+	if not skeleton:
+		return
+	var long_gun := is_using_long_gun()
+	var base_dict: Dictionary = _longgun_aim_quats if (long_gun and not _longgun_aim_quats.is_empty()) else _aim_upper_quats
+	var rec_dict: Dictionary = _longgun_recoil_quats if (long_gun and not _longgun_recoil_quats.is_empty()) else _recoil_upper_quats
+	var idle_dict: Dictionary = _longgun_idle_quats if (long_gun and not _longgun_idle_quats.is_empty()) else {}
+
+	# Quando segura Rifle/Escopeta fora de mira, aplica overlay low-ready sobre caminhada/agachar!
+	if long_gun and (not idle_dict.is_empty()) and aim_weight < 0.99:
+		var w_aim := clampf(aim_weight, 0.0, 1.0)
+		var sm_aim := w_aim * w_aim * (3.0 - 2.0 * w_aim)
+		for bidx in _upper_aim_bones:
+			if not idle_dict.has(bidx) or not base_dict.has(bidx):
+				continue
+			var q_idle: Quaternion = idle_dict[bidx]
+			var q_aim: Quaternion = base_dict[bidx]
+			if recoil_weight > 0.01 and rec_dict.has(bidx):
+				q_aim = q_aim.slerp(rec_dict[bidx], clampf(recoil_weight, 0.0, 1.0))
+			if q_idle.dot(q_aim) < 0.0:
+				q_aim = -q_aim
+			var q_out := q_idle.slerp(q_aim, sm_aim).normalized()
+			skeleton.set_bone_pose_rotation(bidx, q_out)
+		if is_crouching and sm_aim > 0.01:
+			var comp_q := Quaternion(Vector3.RIGHT, deg_to_rad(-36.0 * sm_aim))
+			for arm_bidx in [_r_arm_idx, _l_arm_idx]:
+				if arm_bidx < 0:
+					continue
+				var p_idx := skeleton.get_bone_parent(arm_bidx)
+				var parent_g := skeleton.get_bone_global_pose(p_idx).basis if p_idx >= 0 else Basis.IDENTITY
+				var cur_local := Basis(skeleton.get_bone_pose_rotation(arm_bidx))
+				var fixed_local := parent_g.inverse() * Basis(comp_q) * parent_g * cur_local
+				skeleton.set_bone_pose_rotation(arm_bidx, fixed_local.orthonormalized().get_rotation_quaternion())
+		return
+
+	if base_dict.is_empty() or aim_weight <= 0.005:
 		return
 	var w := clampf(aim_weight, 0.0, 1.0)
 	var smooth_w := w * w * (3.0 - 2.0 * w)
 	for bidx in _upper_aim_bones:
-		if not _aim_upper_quats.has(bidx):
+		if not base_dict.has(bidx):
 			continue
-		var target_q: Quaternion = _aim_upper_quats[bidx]
-		if recoil_weight > 0.01 and _recoil_upper_quats.has(bidx):
-			target_q = target_q.slerp(_recoil_upper_quats[bidx], clampf(recoil_weight, 0.0, 1.0))
+		var target_q: Quaternion = base_dict[bidx]
+		if recoil_weight > 0.01 and rec_dict.has(bidx):
+			target_q = target_q.slerp(rec_dict[bidx], clampf(recoil_weight, 0.0, 1.0))
 		var cur_q := skeleton.get_bone_pose_rotation(bidx)
 		if cur_q.dot(target_q) < 0.0:
 			target_q = -target_q
 		skeleton.set_bone_pose_rotation(bidx, cur_q.slerp(target_q, smooth_w).normalized())
 
 	if is_crouching:
-		var comp_q := Quaternion(Vector3.RIGHT, deg_to_rad(-36.0 * smooth_w))
+		var comp_q2 := Quaternion(Vector3.RIGHT, deg_to_rad(-36.0 * smooth_w))
 		for arm_bidx in [_r_arm_idx, _l_arm_idx]:
 			if arm_bidx < 0:
 				continue
-			var p_idx := skeleton.get_bone_parent(arm_bidx)
-			var parent_g := skeleton.get_bone_global_pose(p_idx).basis if p_idx >= 0 else Basis.IDENTITY
-			var cur_local := Basis(skeleton.get_bone_pose_rotation(arm_bidx))
-			var fixed_local := parent_g.inverse() * Basis(comp_q) * parent_g * cur_local
-			skeleton.set_bone_pose_rotation(arm_bidx, fixed_local.orthonormalized().get_rotation_quaternion())
+			var p_idx2 := skeleton.get_bone_parent(arm_bidx)
+			var parent_g2 := skeleton.get_bone_global_pose(p_idx2).basis if p_idx2 >= 0 else Basis.IDENTITY
+			var cur_local2 := Basis(skeleton.get_bone_pose_rotation(arm_bidx))
+			var fixed_local2 := parent_g2.inverse() * Basis(comp_q2) * parent_g2 * cur_local2
+			skeleton.set_bone_pose_rotation(arm_bidx, fixed_local2.orthonormalized().get_rotation_quaternion())
 
 
 func play_pose_for_capture(anim_name: String, seek_sec: float, overlay_aim: bool = false, recoil_weight: float = 0.0) -> void:
@@ -1372,24 +1638,35 @@ func play_pose_for_capture(anim_name: String, seek_sec: float, overlay_aim: bool
 	_active_anim = anim_name
 	_aim_blend = 1.0 if (is_aiming or overlay_aim) else 0.0
 	if pistol_node:
-		pistol_node.visible = (is_aiming or overlay_aim) and not is_dead
+		pistol_node.visible = (is_using_long_gun() or is_aiming or overlay_aim) and (not is_dead) and (not is_grabbed)
+	if hand_flashlight_node:
+		hand_flashlight_node.visible = (not is_using_long_gun()) and (not is_grabbed)
 	anim_player.play(anim_name, 0.0)
 	anim_player.seek(seek_sec, true)
 	if overlay_aim:
 		_apply_upper_body_aim_overlay(1.0, recoil_weight)
+	elif is_using_long_gun() and (anim_name == _crouch_idle_anim_name or anim_name == _walk_anim_name):
+		_apply_upper_body_aim_overlay(0.0, 0.0)
 	_snapshot_pose_smoother()
 	_update_blend_shapes(1.0)
 
 
 func sync_equipment_rigs(delta: float = 1.0, instant: bool = false) -> void:
 	var blend := 1.0 if instant else clampf(14.0 * delta, 0.0, 1.0)
+	var body_fwd_xz := Vector3(model_root.global_basis.z.x, 0.0, model_root.global_basis.z.z)
+	if body_fwd_xz.length() < 0.05:
+		body_fwd_xz = Vector3(0.0, 0.0, 1.0)
+	body_fwd_xz = body_fwd_xz.normalized()
+
 	if flashlight_rig:
-		var fl_origin := global_position + (model_root.basis * Vector3(0.20, 0.72 if is_crouching else 1.12, 0.30))
+		var fl_origin := global_position + (model_root.basis * Vector3(0.16, 0.78 if is_crouching else 1.18, 0.34))
 		var body_fwd := (model_root.global_basis * Vector3(0.0, -0.22, 1.0)).normalized()
 		var fl_dir := body_fwd
-		if flashlight_tip and flashlight_tip.is_inside_tree():
+		if (not is_using_long_gun()) and (not is_grabbed) and flashlight_tip and flashlight_tip.is_inside_tree():
 			fl_origin = flashlight_tip.global_position
-		if hand_flashlight_node and hand_flashlight_node.is_inside_tree():
+		elif is_using_long_gun() and pistol_muzzle and pistol_muzzle.is_inside_tree():
+			fl_origin = pistol_muzzle.global_position
+		if (not is_using_long_gun()) and (not is_grabbed) and hand_flashlight_node and hand_flashlight_node.is_inside_tree():
 			var hand_fl_dir := hand_flashlight_node.global_basis.z.normalized()
 			if is_aiming and not is_dead:
 				var target_y := 0.88 if is_crouching else 1.24
@@ -1400,29 +1677,28 @@ func sync_equipment_rigs(delta: float = 1.0, instant: bool = false) -> void:
 					fl_dir = hand_fl_dir
 			else:
 				fl_dir = hand_fl_dir.slerp(body_fwd, 0.45).normalized()
+		elif is_aiming and not is_dead:
+			fl_dir = Vector3(body_fwd_xz.x, -0.10, body_fwd_xz.z).normalized()
 		flashlight_rig.global_position = fl_origin
 		if fl_dir.length() > 0.15 and absf(fl_dir.dot(Vector3.UP)) < 0.99:
 			var desired_fl := Transform3D().looking_at(fl_dir, Vector3.UP).basis
 			flashlight_rig.global_basis = desired_fl if instant else flashlight_rig.global_basis.slerp(desired_fl, blend)
 
 	if aim_cone_rig:
-		var show_cone := is_aiming and _reload_timer <= 0.0 and not is_dead
+		var show_cone := is_aiming and _reload_timer <= 0.0 and (not is_dead) and (not is_grabbed)
 		aim_cone_rig.visible = show_cone
 		if show_cone:
-			var muzzle_pos := global_position + (model_root.basis * Vector3(-0.08, 0.86 if is_crouching else 1.24, 0.56))
-			if pistol_muzzle and pistol_muzzle.is_inside_tree():
-				muzzle_pos = pistol_muzzle.global_position
-			# Projeta o cone logo acima do piso (ou na altura da mira) acompanhando exatamente a direcao do cursor!
-			var aim_vec := Vector3(aim_world_point.x - muzzle_pos.x, 0.0, aim_world_point.z - muzzle_pos.z)
-			var cone_len := clampf(aim_vec.length(), 2.4, 7.2)
-			var dir_xz := aim_vec.normalized() if aim_vec.length() > 0.25 else (model_root.global_basis * Vector3(0.0, 0.0, 1.0)).normalized()
-			dir_xz.y = 0.0
-			if dir_xz.length() < 0.05:
-				dir_xz = Vector3(0.0, 0.0, 1.0)
-			dir_xz = dir_xz.normalized()
-			aim_cone_rig.global_position = Vector3(muzzle_pos.x, 0.08 if not is_crouching else 0.06, muzzle_pos.z)
-			var desired_cone := Transform3D().looking_at(dir_xz, Vector3.UP).basis
-			aim_cone_rig.global_basis = desired_cone if instant else aim_cone_rig.global_basis.slerp(desired_cone, clampf(18.0 * delta, 0.0, 1.0))
+			# CONE FIXO NA FRENTE DO CORPO DA MIRIAM (nunca chacoalha com a mao, respiracao ou recuo!)
+			if instant:
+				_cone_smooth_dir = body_fwd_xz
+			else:
+				_cone_smooth_dir = _cone_smooth_dir.slerp(body_fwd_xz, clampf(10.0 * delta, 0.0, 1.0)).normalized()
+			if _cone_smooth_dir.length() < 0.05:
+				_cone_smooth_dir = body_fwd_xz
+			var cone_len := 4.8
+			aim_cone_rig.global_position = Vector3(global_position.x, 0.055, global_position.z)
+			var desired_cone := Transform3D().looking_at(_cone_smooth_dir, Vector3.UP).basis
+			aim_cone_rig.global_basis = desired_cone
 			_rebuild_aim_cone_geometry(get_aim_half_angle_deg(), cone_len)
 
 
@@ -1455,6 +1731,11 @@ func step_movement(delta: float, cam_basis: Basis) -> void:
 			if aim_cone_rig:
 				aim_cone_rig.visible = is_aiming and not is_dead
 
+	if _shove_timer > 0.0:
+		_shove_timer = maxf(0.0, _shove_timer - delta)
+		if _shove_timer <= 0.0:
+			_apply_active_weapon_rig()
+
 	_step_fx(delta)
 
 	# ANIMACAO REAL DE MORTE DA MIRIAM (controle explicito de _death_anim_time — NUNCA reseta em pe!):
@@ -1468,6 +1749,25 @@ func step_movement(delta: float, cam_basis: Basis) -> void:
 				anim_player.play(_death_fall_anim_name, 0.0)
 			anim_player.seek(_death_anim_time, true)
 			_smooth_skeleton_pose(delta, 14.0)
+		_update_blend_shapes(delta)
+		sync_equipment_rigs(delta, false)
+		return
+
+	# AGARRAO DO ZUMBI (trava movimento ate o jogador apertar [E]/[Espaco] para afastar!):
+	if is_grabbed:
+		velocity = Vector3.ZERO
+		move_and_slide()
+		grab_progress = maxf(0.0, grab_progress - 0.10 * delta)
+		if _grab_attacker and is_instance_valid(_grab_attacker):
+			var to_a := _grab_attacker.global_position - global_position
+			to_a.y = 0.0
+			if to_a.length() > 0.05:
+				_facing_yaw = atan2(to_a.x, to_a.z)
+				model_root.rotation.y = lerp_angle(model_root.rotation.y, _facing_yaw, clampf(14.0 * delta, 0.0, 1.0))
+		if anim_player and _grab_struggle_anim_name != "":
+			_play_native_anim(_grab_struggle_anim_name, 0.10)
+			anim_player.advance(delta * (1.0 + grab_progress * 0.9))
+			_smooth_skeleton_pose(delta, 16.0)
 		_update_blend_shapes(delta)
 		sync_equipment_rigs(delta, false)
 		return
@@ -1526,10 +1826,12 @@ func step_movement(delta: float, cam_basis: Basis) -> void:
 		aim_focus = move_toward(aim_focus, 0.0, 3.0 * delta)
 		_prev_aim_yaw = model_root.rotation.y
 
-	var aim_target := 1.0 if (is_aiming and _reload_timer <= 0.0 and _bite_stagger_timer <= 0.0) else 0.0
+	var aim_target := 1.0 if (is_aiming and _reload_timer <= 0.0 and _bite_stagger_timer <= 0.0 and _shove_timer <= 0.0) else 0.0
 	_aim_blend = move_toward(_aim_blend, aim_target, 4.2 * delta)
 	if pistol_node:
-		pistol_node.visible = (is_aiming or _aim_blend > 0.12 or _reload_timer > 0.0) and not is_dead
+		pistol_node.visible = (is_using_long_gun() or is_aiming or _aim_blend > 0.12 or _reload_timer > 0.0) and (not is_dead) and (not is_grabbed) and (_shove_timer <= 0.0)
+	if hand_flashlight_node:
+		hand_flashlight_node.visible = (not is_using_long_gun()) and (not is_grabbed) and (_shove_timer <= 0.0)
 
 	_update_animation(delta, horiz_speed, sprinting)
 	_update_blend_shapes(delta)
@@ -1538,6 +1840,13 @@ func step_movement(delta: float, cam_basis: Basis) -> void:
 
 func _update_animation(delta: float, horiz_speed: float, sprinting: bool) -> void:
 	if not anim_player:
+		return
+
+	if _shove_timer > 0.0 and _shove_push_anim_name != "":
+		_play_native_anim(_shove_push_anim_name, 0.06)
+		anim_player.advance(delta)
+		_smooth_skeleton_pose(delta, 22.0)
+		current_anim_label = "Empurrando Zumbi!"
 		return
 
 	if _bite_stagger_timer > 0.0 and _hit_bite_anim_name != "":
@@ -1555,6 +1864,7 @@ func _update_animation(delta: float, horiz_speed: float, sprinting: bool) -> voi
 		return
 
 	var smooth_rate := 11.5
+	var long_gun := is_using_long_gun()
 
 	if is_crouching:
 		if horiz_speed > 0.18:
@@ -1562,13 +1872,13 @@ func _update_animation(delta: float, horiz_speed: float, sprinting: bool) -> voi
 			var spd := clampf(horiz_speed / maxf(crouch_speed, 0.1), 0.65, 1.25)
 			anim_player.advance(delta * spd)
 			_check_step_sfx(0.82, 0.94, -4.5)
-			if _aim_blend > 0.01:
+			if _aim_blend > 0.01 or long_gun:
 				_apply_upper_body_aim_overlay(_aim_blend, _recoil_kick)
 			current_anim_label = "Mirando Agachada" if is_aiming else "Andando Agachada"
 		else:
 			_play_native_anim(_crouch_idle_anim_name, 0.26)
 			anim_player.advance(delta)
-			if _aim_blend > 0.01:
+			if _aim_blend > 0.01 or long_gun:
 				_apply_upper_body_aim_overlay(_aim_blend, _recoil_kick)
 			current_anim_label = "Disparando Agachada!" if _recoil_kick > 0.2 else ("Mira Agachada" if is_aiming else "Agachada (Furtiva)")
 		_smooth_skeleton_pose(delta, 22.0 if _recoil_kick > 0.15 else 10.5)
@@ -1580,7 +1890,7 @@ func _update_animation(delta: float, horiz_speed: float, sprinting: bool) -> voi
 		var speed_scale := clampf(horiz_speed / (run_speed if sprinting else walk_speed), 0.60, 1.25)
 		anim_player.advance(delta * speed_scale)
 		_check_step_sfx(1.02 if sprinting else 0.94, 1.14 if sprinting else 1.06, 2.0 if sprinting else 0.0)
-		if _aim_blend > 0.01:
+		if _aim_blend > 0.01 or long_gun:
 			_apply_upper_body_aim_overlay(_aim_blend, _recoil_kick)
 		smooth_rate = 24.0 if _recoil_kick > 0.15 else 13.0
 		if _recoil_kick > 0.2:
@@ -1589,24 +1899,27 @@ func _update_animation(delta: float, horiz_speed: float, sprinting: bool) -> voi
 			current_anim_label = "Correndo (Feminino)" if sprinting else ("Mira Zomboid + Andando" if is_aiming else "Andando (Feminino)")
 	else:
 		if is_aiming:
-			if _recoil_anim_timer > 0.0 and _shoot_recoil_anim_name != "":
+			var rec_name := _longgun_recoil_anim_name if (long_gun and _longgun_recoil_anim_name != "") else _shoot_recoil_anim_name
+			var aim_name := _longgun_aim_anim_name if (long_gun and _longgun_aim_anim_name != "") else _aim_idle_anim_name
+			if _recoil_anim_timer > 0.0 and rec_name != "":
 				var restart_recoil := _recoil_just_fired
 				_recoil_just_fired = false
-				_play_native_anim(_shoot_recoil_anim_name, 0.04, restart_recoil)
+				_play_native_anim(rec_name, 0.04, restart_recoil)
 				anim_player.advance(delta)
 				smooth_rate = 28.0
 			else:
-				_play_native_anim(_aim_idle_anim_name, 0.24)
+				_play_native_anim(aim_name, 0.24)
 				anim_player.advance(delta)
 				smooth_rate = 11.0
 			current_anim_label = "Disparando!" if _recoil_kick > 0.2 else ("FOCO CRÍTICO!" if aim_focus >= FOCUS_CRIT_THRESHOLD else "Focando Mira...")
 		else:
-			_play_native_anim(_idle_anim_name, 0.26)
+			var idle_name := _longgun_idle_anim_name if (long_gun and _longgun_idle_anim_name != "") else _idle_anim_name
+			_play_native_anim(idle_name, 0.26)
 			anim_player.advance(delta)
 			if _aim_blend > 0.01:
 				_apply_upper_body_aim_overlay(_aim_blend, 0.0)
 			smooth_rate = 10.0
-			current_anim_label = "Parada (%s)" % get_health_state_label()
+			current_anim_label = "Pronta (%s)" % String(get_current_weapon_data().get("name", "")) if long_gun else ("Parada (%s)" % get_health_state_label())
 
 	_smooth_skeleton_pose(delta, smooth_rate)
 
@@ -1655,4 +1968,8 @@ func get_diagnostics() -> Dictionary:
 		"reload_anim": _reload_anim_name,
 		"hit_bite_anim": _hit_bite_anim_name,
 		"death_fall_anim": _death_fall_anim_name,
+		"longgun_idle_anim": _longgun_idle_anim_name,
+		"longgun_aim_anim": _longgun_aim_anim_name,
+		"grab_struggle_anim": _grab_struggle_anim_name,
+		"shove_push_anim": _shove_push_anim_name,
 	}

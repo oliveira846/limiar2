@@ -415,6 +415,9 @@ def check_ps1_3d_preview(tr: TestRunner) -> None:
         bs_count = int(diag.get("blend_shape_count", 0))
         mouse_shoot_ok = bool(diag.get("mouse_shoot_ok", False))
         aim_cone_ok = bool(diag.get("aim_cone_ok", False))
+        slow_focus_ok = bool(diag.get("slow_focus_ok", False))
+        longgun_poses_ok = bool(diag.get("longgun_poses_ok", False))
+        grapple_struggle_ok = bool(diag.get("grapple_struggle_ok", False))
         zomboid_facing_ok = bool(diag.get("zomboid_facing_ok", False))
         bite_3x_ok = bool(diag.get("bite_3x_ok", False))
         miriam_death_ok = bool(diag.get("miriam_death_floor_ok", False))
@@ -443,9 +446,12 @@ def check_ps1_3d_preview(tr: TestRunner) -> None:
             proc.returncode == 0
             and ("RESULTADO:PASSOU" in out)
             and bool(diag.get("bones_resolved", False))
-            and anim_count >= 10
+            and anim_count >= 15
             and weapons_loaded == 3
             and weapon_switch_ok
+            and slow_focus_ok
+            and longgun_poses_ok
+            and grapple_struggle_ok
             and bs_count >= 2
             and bool(diag.get("has_grip_right_bs", False))
             and bool(diag.get("has_grip_left_bs", False))
@@ -474,7 +480,7 @@ def check_ps1_3d_preview(tr: TestRunner) -> None:
         tr.check(
             "Preview 3D PS1 — Godot 4.4.1 --headless --self-check",
             ok_run,
-            f"exit 0, anims={anim_count}, armas=3/3, ragdoll={zombie_ragdoll_bodies}b({zombie_dead_y:.2f}m), Miriam={miriam_dead_y:.2f}m, RE4(8x5,4p,11i)=OK"
+            f"exit 0, anims={anim_count}, armas=3/3, longgun=OK, grapple=OK, slow_cone=OK, ragdoll={zombie_ragdoll_bodies}b({zombie_dead_y:.2f}m), RE4(8x5,4p,11i,cleanHUD)=OK"
             if ok_run
             else out.strip()[:260],
         )

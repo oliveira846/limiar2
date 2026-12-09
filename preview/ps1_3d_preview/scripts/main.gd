@@ -107,6 +107,8 @@ func _setup_viewport_and_world() -> void:
 	player.shot_fired.connect(_on_player_shot_fired)
 	player.bite_received.connect(_on_player_bite_received)
 	player.weapon_changed.connect(_on_player_weapon_changed)
+	player.grab_state_changed.connect(_on_player_grab_state_changed)
+	player.grab_escaped.connect(_on_player_grab_escaped)
 	sub_viewport.add_child(player)
 	player.set_facing_yaw(atan2(2.75, -0.9))
 
@@ -190,13 +192,25 @@ func _on_attache_case_toggled(opened: bool) -> void:
 		player.set_aiming(false)
 
 
-func _on_player_shot_fired(_hit_pos: Vector3, kick: float, was_crit: bool) -> void:
+func _on_player_shot_fired(_hit_pos: Vector3, kick: float, _was_crit: bool) -> void:
 	_cam_shake = maxf(_cam_shake, kick)
-	if was_crit and hud:
-		hud.show_notice("DISPARO FOCADO CRÍTICO (2×)!", 1.4, true)
 
 
-func _on_player_bite_received(bites: int, hp_left: int, is_fatal: bool) -> void:
+func _on_player_grab_state_changed(grabbed: bool, _progress: float) -> void:
+	if grabbed:
+		_rmb_held = false
+		_aim_toggle_q = false
+		if hud and hud.is_open:
+			hud.close_case()
+	_sync_hud_now(0.0)
+
+
+func _on_player_grab_escaped() -> void:
+	_cam_shake = maxf(_cam_shake, 0.14)
+	_sync_hud_now(0.0)
+
+
+func _on_player_bite_received(_bites: int, _hp_left: int, is_fatal: bool) -> void:
 	_cam_shake = maxf(_cam_shake, 0.22 if is_fatal else 0.15)
 	if hud:
 		hud.trigger_damage_flash(0.58 if is_fatal else 0.42)
@@ -205,8 +219,6 @@ func _on_player_bite_received(bites: int, hp_left: int, is_fatal: bool) -> void:
 			_rmb_held = false
 			hud.close_case()
 			hud.set_death_banner_visible(true)
-		else:
-			hud.show_notice("Miriam foi mordida (%d/3)! Restam %d/3 — use [TAB] para curar!" % [bites, hp_left], 2.8, true)
 		_sync_hud_now(0.0)
 
 
@@ -221,6 +233,21 @@ func _apply_resolution_preset(idx: int) -> void:
 	_sync_hud_now(0.0)
 
 
+func _project_world_to_screen(world_pt: Vector3) -> Vector2:
+	if not camera or not sub_viewport:
+		return Vector2(-1.0, -1.0)
+	if camera.is_position_behind(world_pt):
+		return Vector2(-1.0, -1.0)
+	var sub_pt := camera.unproject_position(world_pt)
+	var win_sz := get_viewport_rect().size
+	if sub_viewport.size.x <= 0 or sub_viewport.size.y <= 0 or win_sz.x <= 1.0 or win_sz.y <= 1.0:
+		return Vector2(-1.0, -1.0)
+	return Vector2(
+		(sub_pt.x / float(sub_viewport.size.x)) * win_sz.x,
+		(sub_pt.y / float(sub_viewport.size.y)) * win_sz.y
+	)
+
+
 func _sync_hud_now(delta: float) -> void:
 	if not hud or not player:
 		return
@@ -229,6 +256,9 @@ func _sync_hud_now(delta: float) -> void:
 	var dith_str := "Dither ON" if _dither_on else "Limpo"
 	var mode_s := "%s • %s • %s" % [preset_name, dith_str, cam_str]
 	var wdata := player.get_current_weapon_data()
+	var grab_scr := Vector2(-1.0, -1.0)
+	if player.is_grabbed:
+		grab_scr = _project_world_to_screen(player.global_position + Vector3(0.0, 1.32, 0.0))
 	hud.sync_hud_state(
 		delta,
 		mode_s,
@@ -247,7 +277,10 @@ func _sync_hud_now(delta: float) -> void:
 		zombie.hp if zombie else 0,
 		zombie.max_hp if zombie else 4,
 		zombie.is_dead if zombie else false,
-		zombie.ragdoll_active if zombie else false
+		zombie.ragdoll_active if zombie else false,
+		player.is_grabbed,
+		player.grab_progress,
+		grab_scr
 	)
 
 
@@ -290,14 +323,21 @@ func _input(event: InputEvent) -> void:
 			return
 
 		match event.physical_keycode:
+			KEY_H:
+				if hud:
+					hud.toggle_help_overlay()
+			KEY_E:
+				if player and player.is_grabbed:
+					if player.press_struggle_action() and hud:
+						hud.pulse_grapple_tap()
 			KEY_1:
-				if player and not player.is_dead:
+				if player and not player.is_dead and not player.is_grabbed:
 					player.equip_weapon("glock")
 			KEY_2:
-				if player and not player.is_dead:
+				if player and not player.is_dead and not player.is_grabbed:
 					player.equip_weapon("rifle")
 			KEY_3:
-				if player and not player.is_dead:
+				if player and not player.is_dead and not player.is_grabbed:
 					player.equip_weapon("shotgun")
 			KEY_F1:
 				_apply_resolution_preset(0)
@@ -309,7 +349,7 @@ func _input(event: InputEvent) -> void:
 				if player:
 					player.toggle_flashlight()
 			KEY_C, KEY_CTRL:
-				if player:
+				if player and not player.is_grabbed:
 					player.toggle_crouch()
 			KEY_V:
 				_closeup_cam = not _closeup_cam
@@ -317,29 +357,36 @@ func _input(event: InputEvent) -> void:
 				_dither_on = not _dither_on
 				_apply_resolution_preset(_res_idx)
 			KEY_Q:
-				if player and not player.is_dead:
+				if player and not player.is_dead and not player.is_grabbed:
 					_aim_toggle_q = not _aim_toggle_q
 					player.set_aiming(_rmb_held or _aim_toggle_q)
 			KEY_SPACE:
 				if player and not player.is_dead:
-					if player.is_aiming:
+					if player.is_grabbed:
+						if player.press_struggle_action() and hud:
+							hud.pulse_grapple_tap()
+					elif player.is_aiming:
 						player.try_shoot()
 					elif hud:
-						hud.show_notice("Segure Botão Direito (ou aperte Q) para focar o cone e atirar!", 1.8)
+						hud.show_notice("Segure Botão Direito (ou aperte Q) para focar e atirar", 1.8)
 			KEY_R:
-				if player:
+				if player and not player.is_grabbed:
 					if not player.start_reload() and player.ammo < player.get_current_mag_size() and hud:
 						var cal := String(player.get_current_weapon_data().get("caliber", "9mm"))
-						hud.show_notice("Sem munição %s na Maleta [TAB]!" % cal, 2.0)
+						hud.show_notice("Sem munição %s na Maleta [TAB]" % cal, 1.8)
 			KEY_B:
 				if zombie and player and not player.is_dead:
 					if zombie.is_dead:
 						zombie.reset_zombie()
+					if zombie.is_grabbing:
+						zombie.release_grab(true)
 					var fwd := (player.model_root.global_basis * Vector3(0.0, 0.0, 1.0)).normalized()
-					zombie.global_position = player.global_position + fwd * 0.85
+					zombie.global_position = player.global_position + fwd * 0.72
 					zombie._bite_cooldown = 0.0
+					zombie._shove_stun_timer = 0.0
 					player._bite_invuln_timer = 0.0
-					zombie.trigger_bite_now()
+					player._shove_timer = 0.0
+					zombie.start_grapple_now()
 			KEY_T, KEY_ENTER, KEY_KP_ENTER:
 				_reset_encounter()
 			KEY_ESCAPE:
@@ -348,8 +395,10 @@ func _input(event: InputEvent) -> void:
 		# Se a maleta RE4 esta aberta, nunca deixa o clique disparar arma no fundo!
 		if hud and hud.is_open:
 			return
-		# Ignora cliques sobre o dock RE4 (botoes 1/2/3 e [TAB] MALETA)
+		# Ignora cliques sobre a capsula de municao / botao TAB
 		if hud and hud.re4_dock and hud.re4_dock.get_global_rect().has_point(event.position):
+			return
+		if player and player.is_grabbed:
 			return
 		if event.button_index == MOUSE_BUTTON_RIGHT and player:
 			_rmb_held = event.pressed
@@ -362,7 +411,7 @@ func _input(event: InputEvent) -> void:
 			elif player.is_aiming:
 				player.try_shoot()
 			elif hud:
-				hud.show_notice("Segure Botão Direito (ou Q) para abrir o cone de mira e clique Esquerdo para atirar!", 2.2)
+				hud.show_notice("Segure Botão Direito (ou Q) para abrir o cone e clique para atirar", 1.8)
 
 
 func _notification(what: int) -> void:
@@ -493,20 +542,23 @@ func _process_capture_sequence(_delta: float) -> void:
 			_capture_stage = 1
 			_capture_frame = 0
 	elif _capture_stage == 1:
-		# Cena 2: Cone de mira focavel em 3/4 + postura Harries duas maos!
+		# Cena 2: Cone de mira FIXO, discreto e estilizado (Preview 2) + Glock 19 + linha de foco fina!
 		if _capture_frame == 1:
 			_closeup_cam = false
 			_dither_on = true
 			_apply_resolution_preset(1)
+			player.equip_weapon("glock", false)
 			player.set_crouching(false)
 			player.set_aiming(true)
-			player.aim_focus = 0.42
+			player.aim_focus = 0.45
 			player.current_anim_label = "Focando Mira..."
 			var aim_pt := player.global_position + Vector3(3.2, 0.95, -1.6)
 			player.set_aim_target(aim_pt)
 			var look_v := aim_pt - player.global_position
 			player.set_facing_yaw(atan2(look_v.x, look_v.z))
 			player.play_pose_for_capture(player._aim_idle_anim_name, 0.0, false, 0.0)
+			if hud:
+				hud.reset_visual_feedback()
 			camera.position = player.global_position + Vector3(-2.6, 3.6, 3.4)
 			camera.look_at(player.global_position + Vector3(1.1, 0.65, -0.5), Vector3.UP)
 			_sync_hud_now(0.0)
@@ -518,16 +570,21 @@ func _process_capture_sequence(_delta: float) -> void:
 			_capture_stage = 2
 			_capture_frame = 0
 	elif _capture_stage == 2:
+		# Cena 3: RIFLE M4 postura PRONTA (LongGun_Idle duas maos — referencia do criador!) em 480x270 PS1!
 		if _capture_frame == 1:
-			_closeup_cam = false
+			_closeup_cam = true
 			_dither_on = true
 			_apply_resolution_preset(0)
+			player.equip_weapon("rifle", false)
 			player.set_crouching(false)
 			player.set_aiming(false)
-			player.current_anim_label = "Andando (Feminino)"
-			player.play_pose_for_capture(player._walk_anim_name, 0.35, false, 0.0)
-			player.set_facing_yaw(atan2(2.6, 1.5))
-			_snap_camera_immediately()
+			player.current_anim_label = "Pronta (Rifle M4)"
+			player.set_facing_yaw(atan2(1.4, 2.2))
+			player.play_pose_for_capture(player._longgun_idle_anim_name, 0.25, false, 0.0)
+			if hud:
+				hud.reset_visual_feedback()
+			camera.position = player.global_position + Vector3(-1.35, 1.55, 2.45)
+			camera.look_at(player.global_position + Vector3(0.0, 1.02, 0.0), Vector3.UP)
 			_sync_hud_now(0.0)
 		if _capture_frame == 3:
 			player.sync_equipment_rigs(1.0, true)
@@ -537,7 +594,7 @@ func _process_capture_sequence(_delta: float) -> void:
 			_capture_stage = 3
 			_capture_frame = 0
 	elif _capture_stage == 3:
-		# Cena 4: RIFLE M4 (Meshy 3D) agachada atirando com foco critico!
+		# Cena 4: RIFLE M4 (Meshy 3D) agachada mirando duas maos (coronha no ombro + mao esquerda no guarda-mao, Preview 3)!
 		if _capture_frame == 1:
 			_closeup_cam = true
 			_dither_on = true
@@ -547,13 +604,13 @@ func _process_capture_sequence(_delta: float) -> void:
 			player.set_aiming(true)
 			player.aim_focus = 0.96
 			player.current_anim_label = "Rifle M4 — FOCO CRÍTICO!"
-			var aim_pt := player.global_position + Vector3(-2.6, 0.90, 2.0)
+			var aim_pt := player.global_position + Vector3(2.8, 0.90, 1.6)
 			player.set_aim_target(aim_pt)
 			var look_v := aim_pt - player.global_position
 			player.set_facing_yaw(atan2(look_v.x, look_v.z))
 			player.play_pose_for_capture(player._crouch_idle_anim_name, 0.0, true, 0.0)
-			camera.position = player.global_position + Vector3(-0.92, 1.48, 2.65)
-			camera.look_at(player.global_position + Vector3(-0.08, 0.78, 0.08), Vector3.UP)
+			camera.position = player.global_position + Vector3(1.15, 1.48, 2.55)
+			camera.look_at(player.global_position + Vector3(0.22, 0.80, 0.14), Vector3.UP)
 			if hud:
 				hud.reset_visual_feedback()
 			_sync_hud_now(0.0)
@@ -561,8 +618,7 @@ func _process_capture_sequence(_delta: float) -> void:
 			player.sync_equipment_rigs(1.0, true)
 			player.try_shoot()
 			player.aim_focus = 0.95
-			player.current_anim_label = "Rifle M4 — Disparo Crítico!"
-			player.play_pose_for_capture(player._crouch_idle_anim_name, 0.0, true, 0.85)
+			player.play_pose_for_capture(player._crouch_idle_anim_name, 0.0, true, 0.75)
 			_sync_hud_now(0.0)
 		if _capture_frame == 6:
 			player.sync_equipment_rigs(1.0, true)
@@ -572,7 +628,7 @@ func _process_capture_sequence(_delta: float) -> void:
 			_capture_stage = 4
 			_capture_frame = 0
 	elif _capture_stage == 4:
-		# Cena 5: ESCOPETA DE CANO DUPLO (Meshy 3D) mirando e disparando 5 balins contra o Zumbi mancando!
+		# Cena 5: ESCOPETA DE CANO DUPLO (Meshy 3D) em pe mirando com 2 maos (LongGun_Aim — Preview 4) contra o Zumbi!
 		if _capture_frame == 1:
 			_closeup_cam = false
 			_dither_on = true
@@ -581,36 +637,34 @@ func _process_capture_sequence(_delta: float) -> void:
 			player.equip_weapon("shotgun", false)
 			player.set_crouching(false)
 			player.set_aiming(true)
-			player.aim_focus = 0.72
+			player.aim_focus = 0.78
 			player.position = Vector3(-0.85, 0.0, 0.45)
 			if zombie:
 				zombie.reset_zombie()
-				zombie.position = Vector3(1.15, 0.0, -0.85)
+				zombie.position = Vector3(1.25, 0.0, -0.85)
 				var to_p := player.position - zombie.position
 				zombie.model_root.rotation.y = atan2(to_p.x, to_p.z)
 				if zombie.anim_player and zombie._walk_anim_name != "":
 					zombie.anim_player.play(zombie._walk_anim_name)
 					zombie.anim_player.seek(0.28, true)
 					zombie.apply_zombie_shamble_pose(0.28 * TAU, 0.0)
-			var aim_z := zombie.global_position + Vector3(0.0, 1.0, 0.0) if zombie else Vector3(1.15, 1.0, -0.85)
+			var aim_z := zombie.global_position + Vector3(0.0, 1.0, 0.0) if zombie else Vector3(1.25, 1.0, -0.85)
 			player.set_aim_target(aim_z)
 			var lv := aim_z - player.global_position
 			player.set_facing_yaw(atan2(lv.x, lv.z))
-			player.play_pose_for_capture(player._aim_idle_anim_name, 0.0, false, 0.0)
-			camera.position = Vector3(-2.35, 2.55, 2.95)
-			camera.look_at(Vector3(0.15, 0.92, -0.20), Vector3.UP)
-			player.current_anim_label = "Escopeta Cano Duplo (12ga)"
+			player.play_pose_for_capture(player._longgun_aim_anim_name, 0.0, false, 0.0)
+			camera.position = Vector3(-1.85, 2.05, 3.05)
+			camera.look_at(Vector3(0.05, 0.96, -0.15), Vector3.UP)
 			if hud:
 				hud.reset_visual_feedback()
-				hud.show_notice("Escopeta Cano Duplo (Meshy 3D) — 5 balins + impulso ragdoll!", 4.0, true)
 			_sync_hud_now(0.0)
 		if _capture_frame == 4:
 			player.sync_equipment_rigs(1.0, true)
 			player.try_shoot()
-			player.play_pose_for_capture(player._aim_idle_anim_name, 0.0, true, 0.75)
+			player.play_pose_for_capture(player._longgun_aim_anim_name, 0.0, false, 0.0)
 			if zombie:
 				zombie.reset_zombie()
-				zombie.position = Vector3(1.15, 0.0, -0.85)
+				zombie.position = Vector3(1.25, 0.0, -0.85)
 				var to_p2 := player.position - zombie.position
 				zombie.model_root.rotation.y = atan2(to_p2.x, to_p2.z)
 				if zombie.anim_player and zombie._walk_anim_name != "":
@@ -626,7 +680,7 @@ func _process_capture_sequence(_delta: float) -> void:
 			_capture_stage = 5
 			_capture_frame = 0
 	elif _capture_stage == 5:
-		# Cena 6: Zumbi mordendo Miriam + Retrato de vida FERIDA (2/3) com sangue no rosto!
+		# Cena 6: ZUMBI AGARRANDO MIRIAM + Luta Grab_Struggle + Anel [E] AFASTAR + Rosto ensanguentado (Preview 5)!
 		if _capture_frame == 1:
 			_closeup_cam = true
 			_dither_on = true
@@ -635,27 +689,28 @@ func _process_capture_sequence(_delta: float) -> void:
 			player.position = Vector3(-0.2, 0.0, 0.1)
 			if zombie:
 				zombie.reset_zombie()
-				zombie.position = Vector3(0.55, 0.0, -0.35)
-				var to_p := player.position - zombie.position
-				zombie.model_root.rotation.y = atan2(to_p.x, to_p.z)
-				if zombie.anim_player and zombie._walk_anim_name != "":
-					zombie.anim_player.play(zombie._walk_anim_name)
-					zombie.anim_player.seek(0.25, true)
-					zombie.apply_zombie_shamble_pose(0.25 * TAU, 0.95)
-			player.receive_zombie_bite(zombie.global_position if zombie else Vector3(0.6, 0.0, -0.3), true)
-			player.play_pose_for_capture(player._hit_bite_anim_name, 0.15, false, 0.0)
-			camera.position = player.global_position + Vector3(-1.35, 1.65, 2.35)
-			camera.look_at(player.global_position + Vector3(0.28, 1.05, -0.15), Vector3.UP)
+				zombie.position = Vector3(0.50, 0.0, -0.22)
+				zombie.trigger_grapple_for_capture()
+			player.start_zombie_grab(zombie)
+			player.apply_grab_bite_damage()
+			player.grab_progress = 0.45
+			player.play_pose_for_capture(player._grab_struggle_anim_name, 0.22, false, 0.0)
+			if hud:
+				hud.reset_visual_feedback()
+				hud.trigger_damage_flash(0.22)
+			camera.position = player.global_position + Vector3(-1.35, 1.75, 2.35)
+			camera.look_at(player.global_position + Vector3(0.26, 1.05, -0.10), Vector3.UP)
 			_sync_hud_now(0.0)
 		if _capture_frame == 3:
 			player.sync_equipment_rigs(1.0, true)
+			_sync_hud_now(0.0)
 		if _capture_frame >= 10:
 			get_viewport().get_texture().get_image().save_png(shots_dir.path_join("shot_6_zombie_bite.png"))
 			print("[capture] Saved shot_6_zombie_bite.png")
 			_capture_stage = 6
 			_capture_frame = 0
 	elif _capture_stage == 6:
-		# Cena 7: RAGDOLL FISICO REAL DO ZUMBI (80 frames reais de fisica!) + Miriam Death_Fall + Retrato MORTA!
+		# Cena 7: RAGDOLL FISICO REAL DO ZUMBI (80 frames reais de fisica!) + Miriam Death_Fall + Rosto MORTA!
 		if _capture_frame == 1:
 			_closeup_cam = false
 			_dither_on = true
@@ -675,7 +730,6 @@ func _process_capture_sequence(_delta: float) -> void:
 			if hud:
 				hud.reset_visual_feedback()
 				hud.set_death_banner_visible(false)
-				hud.show_notice("Ragdoll físico real no Zumbi (11 corpos + 10 juntas) + Morte da Miriam!", 6.0, true)
 			camera.position = Vector3(-2.35, 3.15, 3.25)
 			camera.look_at(Vector3(0.25, 0.18, -0.20), Vector3.UP)
 			_sync_hud_now(0.0)
@@ -692,7 +746,7 @@ func _process_capture_sequence(_delta: float) -> void:
 			_capture_stage = 7
 			_capture_frame = 0
 	elif _capture_stage == 7:
-		# Cena 8: Maleta Tatica RE4 8x5 ABERTA com os 11 icones ilustrados + Retrato CRITICA (1/3) ensanguentado!
+		# Cena 8: Maleta Tatica RE4 8x5 ABERTA com os 11 icones ilustrados + Rosto CRITICA (1/3) ensanguentado!
 		if _capture_frame == 1:
 			_reset_encounter()
 			player.hp = 1
@@ -706,7 +760,6 @@ func _process_capture_sequence(_delta: float) -> void:
 					hud.case_shell.modulate.a = 1.0
 				hud.selected_id = "shotgun"
 				hud._refresh_inspector()
-				hud.show_notice("Maleta RE4 8×5 com 11 ícones ilustrados — clique em EQUIPAR ARMA ou USAR cura!", 5.0, true)
 			_sync_hud_now(0.0)
 		if _capture_frame >= 10:
 			get_viewport().get_texture().get_image().save_png(shots_dir.path_join("shot_8_re4_attache_case.png"))
@@ -730,6 +783,9 @@ func _run_headless_self_check() -> void:
 	var crouch_drop_m := 0.0
 	var mouse_shoot_ok := false
 	var aim_cone_ok := false
+	var slow_focus_ok := false
+	var longgun_poses_ok := false
+	var grapple_struggle_ok := false
 	var weapon_switch_ok := false
 	var zomboid_facing_ok := false
 	var miriam_death_floor_ok := false
@@ -766,14 +822,20 @@ func _run_headless_self_check() -> void:
 			var lh_g2 := sk.global_transform * sk.get_bone_global_pose(l_hand)
 			harries_fl_pistol_dist = (rh_g2 * player.pistol_node.transform).origin.distance_to((lh_g2 * player.hand_flashlight_node.transform).origin)
 
-		# 1. Testa CONE DE MIRA FOCAVEL + DISPARO Glock + Troca das 3 armas do Meshy!
+		# 1. Testa CONE DE MIRA LENTO E FIXO + DISPARO Glock + Troca das 3 armas do Meshy!
+		player.set_facing_yaw(0.0)
+		player.set_aim_target(player.global_position + Vector3(0.0, 0.95, 3.5))
 		player.set_aiming(false)
 		var ev_rmb := InputEventMouseButton.new()
 		ev_rmb.button_index = MOUSE_BUTTON_RIGHT
 		ev_rmb.pressed = true
 		_input(ev_rmb)
 		var spread_open := player.get_aim_half_angle_deg()
-		for _f in range(24):
+		for _f1 in range(10):
+			player.step_movement(0.06, Basis.IDENTITY)
+		var focus_at_06s := player.aim_focus
+		slow_focus_ok = (focus_at_06s > 0.12) and (focus_at_06s < 0.50)
+		for _f2 in range(52):
 			player.step_movement(0.06, Basis.IDENTITY)
 		var spread_focused := player.get_aim_half_angle_deg()
 		var ammo_before := player.ammo
@@ -783,7 +845,9 @@ func _run_headless_self_check() -> void:
 		_input(ev_lmb)
 		mouse_shoot_ok = player.is_aiming and (player.ammo == ammo_before - 1) and (player._recoil_kick > 0.5)
 		var spread_after_shot := player.get_aim_half_angle_deg()
-		aim_cone_ok = (spread_open > 15.0) and (spread_focused <= 4.0) and (spread_after_shot > spread_focused + 5.0) and (absf(player.last_shot_offset_deg) <= spread_focused + 0.1)
+		var cone_fwd_after := (-player.aim_cone_rig.global_basis.z).normalized() if player.aim_cone_rig else Vector3.ZERO
+		var cone_stable_ok := cone_fwd_after.z >= 0.96
+		aim_cone_ok = slow_focus_ok and cone_stable_ok and (spread_open > 18.0) and (spread_focused <= 4.0) and (spread_after_shot > spread_focused + 5.0) and (absf(player.last_shot_offset_deg) <= spread_focused + 0.1)
 
 		# 2. Testa recarga real da Glock consumindo caixa 9mm da Maleta RE4!
 		var reserve_before := hud.get_reserve_ammo("ammo_9mm") if hud else 0
@@ -791,11 +855,24 @@ func _run_headless_self_check() -> void:
 		player.step_movement(1.1, Basis.IDENTITY)
 		diag["reload_ok"] = reload_started and (player.ammo == 12) and ((hud.get_reserve_ammo("ammo_9mm") if hud else 0) == reserve_before - 1)
 
-		# 2b. Testa troca entre as 3 armas 3D do Meshy (Glock -> Rifle -> Escopeta -> Glock) + tiro de cada uma!
+		# 2b. Testa troca entre as 3 armas 3D do Meshy + Poses dedicadas de Rifle/Escopeta (LongGun_Idle/Aim)!
 		var sw_rifle := player.equip_weapon("rifle", false) and player.current_weapon_id == "rifle" and player.get_current_mag_size() == 20 and player.try_shoot() and player.ammo == 19
+		var rifle_hides_fl := (player.hand_flashlight_node == null) or (not player.hand_flashlight_node.visible)
+		player.set_facing_yaw(0.0)
+		player.set_crouching(false)
+		player.set_aiming(true)
+		player.play_pose_for_capture(player._longgun_aim_anim_name, 0.0, false, 0.0)
+		var lg_fwd_z := 0.0
+		if r_hand >= 0 and player.pistol_node:
+			var rh_lg := sk.global_transform * sk.get_bone_global_pose(r_hand)
+			lg_fwd_z = (rh_lg.basis * player.pistol_node.basis).orthonormalized().z.normalized().z
 		var sw_shotgun := player.equip_weapon("shotgun", false) and player.current_weapon_id == "shotgun" and player.get_current_mag_size() == 2 and player.try_shoot() and player.ammo == 1
+		var shotgun_hides_fl := (player.hand_flashlight_node == null) or (not player.hand_flashlight_node.visible)
 		var sw_glock := player.equip_weapon("glock", false) and player.current_weapon_id == "glock" and player.get_current_mag_size() == 12
 		weapon_switch_ok = (int(diag.get("weapons_loaded", 0)) == 3) and sw_rifle and sw_shotgun and sw_glock
+		longgun_poses_ok = (player._longgun_idle_anim_name != "") and (player._longgun_aim_anim_name != "") and (player._grab_struggle_anim_name != "") and (player._shove_push_anim_name != "") and (lg_fwd_z >= 0.85) and rifle_hides_fl and shotgun_hides_fl
+		diag["longgun_aim_fwd_z"] = snappedf(lg_fwd_z, 0.02)
+		diag["focus_at_06s"] = snappedf(focus_at_06s, 0.02)
 
 		# 3. Testa Project Zomboid facing
 		var ev_rmb_up := InputEventMouseButton.new()
@@ -876,6 +953,24 @@ func _run_headless_self_check() -> void:
 		zombie.reset_zombie()
 		z_hit_ok = first_hit_ok and zombie_ragdoll_ok and (not zombie.is_dead) and (not zombie.ragdoll_active) and (zombie.hp == zombie.max_hp)
 
+	# 7b. Testa AGARRAO DO ZUMBI + DRENO DE VIDA + EMPURRAO [E] AFASTAR!
+	if zombie and player:
+		_reset_encounter()
+		zombie.global_position = player.global_position + Vector3(0.75, 0.0, 0.0)
+		zombie._bite_cooldown = 0.0
+		var started_g := zombie.start_grapple_now()
+		var locked_ok := started_g and player.is_grabbed and zombie.is_grabbing
+		for _gt in range(10):
+			zombie.step_zombie(0.06)
+			player.step_movement(0.06, Basis.IDENTITY)
+		var drained_hp_ok := player.hp == 2
+		var p1 := player.press_struggle_action()
+		var p2 := player.press_struggle_action()
+		var p3 := player.press_struggle_action()
+		var escaped_ok := p1 and p2 and p3 and (not player.is_grabbed) and (not zombie.is_grabbing) and (zombie._shove_stun_timer > 0.5) and (player._shove_timer > 0.2)
+		grapple_struggle_ok = locked_ok and drained_hp_ok and escaped_ok
+		_reset_encounter()
+
 	# 8. Testa Maleta RE4 8x5 + 4 Retratos + 11 Icones + Cura Real!
 	var inv_check := hud.run_inventory_self_check() if hud else {"all_ok": false}
 	var heal_via_case_ok := false
@@ -902,6 +997,9 @@ func _run_headless_self_check() -> void:
 	diag["shot_ok"] = mouse_shoot_ok
 	diag["mouse_shoot_ok"] = mouse_shoot_ok
 	diag["aim_cone_ok"] = aim_cone_ok
+	diag["slow_focus_ok"] = slow_focus_ok
+	diag["longgun_poses_ok"] = longgun_poses_ok
+	diag["grapple_struggle_ok"] = grapple_struggle_ok
 	diag["weapon_switch_ok"] = weapon_switch_ok
 	diag["zomboid_facing_ok"] = zomboid_facing_ok
 	diag["bite_3x_ok"] = bite_3x_ok
@@ -922,9 +1020,12 @@ func _run_headless_self_check() -> void:
 		and bool(diag.get("has_grip_left_bs", false))
 		and bool(diag.get("bones_resolved", false))
 		and bool(diag.get("has_anim_player", false))
-		and anim_count >= 10
+		and anim_count >= 15
 		and int(diag.get("weapons_loaded", 0)) == 3
 		and weapon_switch_ok
+		and longgun_poses_ok
+		and grapple_struggle_ok
+		and slow_focus_ok
 		and bool(diag.get("has_flashlight", false))
 		and bool(diag.get("has_aim_cone", false))
 		and bool(diag.get("has_pistol", false))
