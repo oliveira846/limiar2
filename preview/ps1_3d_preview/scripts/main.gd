@@ -570,21 +570,22 @@ func _process_capture_sequence(_delta: float) -> void:
 			_capture_stage = 2
 			_capture_frame = 0
 	elif _capture_stage == 2:
-		# Cena 3: RIFLE M4 postura PRONTA (LongGun_Idle duas maos — referencia do criador!) em 480x270 PS1!
+		# Cena 3: RIFLE M4 mirando em pe girando com passos (Aim_Turn_Left + coronha na frente do ombro + mao esquerda supinada!)
 		if _capture_frame == 1:
 			_closeup_cam = true
 			_dither_on = true
-			_apply_resolution_preset(0)
+			_apply_resolution_preset(1)
 			player.equip_weapon("rifle", false)
 			player.set_crouching(false)
-			player.set_aiming(false)
-			player.current_anim_label = "Pronta (Rifle M4)"
-			player.set_facing_yaw(atan2(1.4, 2.2))
-			player.play_pose_for_capture(player._longgun_idle_anim_name, 0.25, false, 0.0)
+			player.set_aiming(true)
+			player.aim_focus = 0.76
+			player.set_facing_yaw(atan2(2.6, 1.4))
+			player.set_aim_target(player.global_position + Vector3(2.6, 0.95, 1.4))
+			player.play_pose_for_capture(player._aim_turn_left_anim_name, 0.25, true, 0.0)
 			if hud:
 				hud.reset_visual_feedback()
-			camera.position = player.global_position + Vector3(-1.35, 1.55, 2.45)
-			camera.look_at(player.global_position + Vector3(0.0, 1.02, 0.0), Vector3.UP)
+			camera.position = player.global_position + Vector3(1.15, 1.42, 2.35)
+			camera.look_at(player.global_position + Vector3(0.18, 0.96, 0.08), Vector3.UP)
 			_sync_hud_now(0.0)
 		if _capture_frame == 3:
 			player.sync_equipment_rigs(1.0, true)
@@ -785,6 +786,10 @@ func _run_headless_self_check() -> void:
 	var aim_cone_ok := false
 	var slow_focus_ok := false
 	var longgun_poses_ok := false
+	var longgun_palm_up_ok := false
+	var turn_in_place_ok := false
+	var walk_torso_stable_ok := false
+	var walk_spine_yaw_span_deg := 99.0
 	var grapple_struggle_ok := false
 	var weapon_switch_ok := false
 	var zomboid_facing_ok := false
@@ -863,16 +868,45 @@ func _run_headless_self_check() -> void:
 		player.set_aiming(true)
 		player.play_pose_for_capture(player._longgun_aim_anim_name, 0.0, false, 0.0)
 		var lg_fwd_z := 0.0
+		var lh_palm_up_y := 0.0
 		if r_hand >= 0 and player.pistol_node:
 			var rh_lg := sk.global_transform * sk.get_bone_global_pose(r_hand)
 			lg_fwd_z = (rh_lg.basis * player.pistol_node.basis).orthonormalized().z.normalized().z
+		if l_hand >= 0:
+			var lh_lg := sk.global_transform * sk.get_bone_global_pose(l_hand)
+			var l_palm_local := Vector3(0.9705, -0.0670, 0.2315).normalized()
+			lh_palm_up_y = (lh_lg.basis.orthonormalized() * l_palm_local).normalized().y
 		var sw_shotgun := player.equip_weapon("shotgun", false) and player.current_weapon_id == "shotgun" and player.get_current_mag_size() == 2 and player.try_shoot() and player.ammo == 1
 		var shotgun_hides_fl := (player.hand_flashlight_node == null) or (not player.hand_flashlight_node.visible)
 		var sw_glock := player.equip_weapon("glock", false) and player.current_weapon_id == "glock" and player.get_current_mag_size() == 12
 		weapon_switch_ok = (int(diag.get("weapons_loaded", 0)) == 3) and sw_rifle and sw_shotgun and sw_glock
-		longgun_poses_ok = (player._longgun_idle_anim_name != "") and (player._longgun_aim_anim_name != "") and (player._grab_struggle_anim_name != "") and (player._shove_push_anim_name != "") and (lg_fwd_z >= 0.85) and rifle_hides_fl and shotgun_hides_fl
+		longgun_palm_up_ok = lh_palm_up_y >= 0.65
+		longgun_poses_ok = (player._longgun_idle_anim_name != "") and (player._longgun_aim_anim_name != "") and (player._aim_turn_left_anim_name != "") and (player._aim_turn_right_anim_name != "") and (player._grab_struggle_anim_name != "") and (player._shove_push_anim_name != "") and (lg_fwd_z >= 0.85) and longgun_palm_up_ok and rifle_hides_fl and shotgun_hides_fl
 		diag["longgun_aim_fwd_z"] = snappedf(lg_fwd_z, 0.02)
+		diag["longgun_lh_palm_up_y"] = snappedf(lh_palm_up_y, 0.02)
 		diag["focus_at_06s"] = snappedf(focus_at_06s, 0.02)
+
+		# 2c. Testa GIRO COM PASSOS MIRANDO (Turn-in-Place — zero deslize no chao!)
+		player.set_facing_yaw(0.0)
+		player.set_crouching(false)
+		player.set_aiming(true)
+		player.set_aim_target(player.global_position + Vector3(3.0, 0.95, -2.0))
+		for _tl in range(6):
+			player.step_movement(0.06, Basis.IDENTITY)
+		var turned_left_ok := (player._turn_in_place_hold > 0.0) and (player.anim_player.current_animation == player._aim_turn_left_anim_name)
+		player.set_facing_yaw(0.0)
+		player.set_aim_target(player.global_position + Vector3(-3.0, 0.95, -2.0))
+		for _tr in range(6):
+			player.step_movement(0.06, Basis.IDENTITY)
+		var turned_right_ok := (player._turn_in_place_hold > 0.0) and (player.anim_player.current_animation == player._aim_turn_right_anim_name)
+		player.set_crouching(true)
+		player.set_facing_yaw(0.0)
+		player.set_aim_target(player.global_position + Vector3(3.0, 0.95, -2.0))
+		for _tc in range(6):
+			player.step_movement(0.06, Basis.IDENTITY)
+		var turned_crouch_ok := (player._turn_in_place_hold > 0.0) and (player.anim_player.current_animation == player._crouch_walk_anim_name)
+		player.set_crouching(false)
+		turn_in_place_ok = turned_left_ok and turned_right_ok and turned_crouch_ok
 
 		# 3. Testa Project Zomboid facing
 		var ev_rmb_up := InputEventMouseButton.new()
@@ -885,24 +919,34 @@ func _run_headless_self_check() -> void:
 		player.step_movement(0.25, Basis.IDENTITY)
 		zomboid_facing_ok = (not player.is_aiming) and absf(player.model_root.rotation.y - yaw_before) < 0.01
 
-		# 4. Walk/Run zero cruzamento
+		# 4. Walk/Run zero cruzamento + estabilidade yaw do tronco andando (zero balanco direita/esquerda!)
 		if player.anim_player and l_foot >= 0 and r_foot >= 0:
+			var sp2 := sk.find_bone("mixamorig_Spine2")
 			for mode_info in [[player._walk_anim_name, false], [player._run_anim_name, true]]:
 				var aname: String = mode_info[0]
 				var is_run: bool = mode_info[1]
 				player.anim_player.play(aname, 0.0)
 				var alen := maxf(player.anim_player.get_animation(aname).length, 0.1)
 				var msep := 99.0
+				var min_syaw := 999.0
+				var max_syaw := -999.0
 				for i in range(12):
 					var t := alen * float(i) / 12.0
 					player.anim_player.seek(t, true)
 					var lfx := sk.get_bone_global_pose(l_foot).origin.x * 0.01
 					var rfx := sk.get_bone_global_pose(r_foot).origin.x * 0.01
 					msep = minf(msep, lfx - rfx)
+					if (not is_run) and sp2 >= 0:
+						var s_fwd := sk.get_bone_global_pose(sp2).basis.orthonormalized().z
+						var sy := rad_to_deg(atan2(s_fwd.x, s_fwd.z))
+						min_syaw = minf(min_syaw, sy)
+						max_syaw = maxf(max_syaw, sy)
 				if is_run:
 					run_min_fsep = msep
 				else:
 					walk_min_fsep = msep
+					walk_spine_yaw_span_deg = max_syaw - min_syaw
+					walk_torso_stable_ok = walk_spine_yaw_span_deg <= 6.0
 
 		# 5. Agachamento natural + mira agachada nivelada
 		player.set_facing_yaw(0.0)
@@ -999,6 +1043,10 @@ func _run_headless_self_check() -> void:
 	diag["aim_cone_ok"] = aim_cone_ok
 	diag["slow_focus_ok"] = slow_focus_ok
 	diag["longgun_poses_ok"] = longgun_poses_ok
+	diag["longgun_palm_up_ok"] = longgun_palm_up_ok
+	diag["turn_in_place_ok"] = turn_in_place_ok
+	diag["walk_torso_stable_ok"] = walk_torso_stable_ok
+	diag["walk_spine_yaw_span_deg"] = snappedf(walk_spine_yaw_span_deg, 0.1)
 	diag["grapple_struggle_ok"] = grapple_struggle_ok
 	diag["weapon_switch_ok"] = weapon_switch_ok
 	diag["zomboid_facing_ok"] = zomboid_facing_ok
@@ -1020,10 +1068,13 @@ func _run_headless_self_check() -> void:
 		and bool(diag.get("has_grip_left_bs", false))
 		and bool(diag.get("bones_resolved", false))
 		and bool(diag.get("has_anim_player", false))
-		and anim_count >= 15
+		and anim_count >= 17
 		and int(diag.get("weapons_loaded", 0)) == 3
 		and weapon_switch_ok
 		and longgun_poses_ok
+		and longgun_palm_up_ok
+		and turn_in_place_ok
+		and walk_torso_stable_ok
 		and grapple_struggle_ok
 		and slow_focus_ok
 		and bool(diag.get("has_flashlight", false))

@@ -16,7 +16,7 @@ signal grab_escaped()
 @export var accel: float = 10.5
 @export var decel: float = 12.0
 @export var turn_speed: float = 9.0
-@export var aim_turn_speed: float = 12.5
+@export var aim_turn_speed: float = 6.8
 
 const MAG_SIZE: int = 12
 const MAX_HP: int = 3
@@ -80,8 +80,8 @@ const WEAPONS: Dictionary = {
 		"shot_bloom": 0.48,
 		"ragdoll_impulse": 1.48,
 		"cam_shake": 0.10,
-		"muzzle_local": Vector3(0.0, 0.103, 0.520),
-		"model_offset": Vector3(0.0, -0.012, -0.025),
+		"muzzle_local": Vector3(0.0, 0.103, 0.548),
+		"model_offset": Vector3(0.0, -0.006, 0.008),
 		"flash_scale": 1.25,
 		"pitch_min": 0.78,
 		"pitch_max": 0.88,
@@ -106,8 +106,8 @@ const WEAPONS: Dictionary = {
 		"shot_bloom": 0.90,
 		"ragdoll_impulse": 2.65,
 		"cam_shake": 0.18,
-		"muzzle_local": Vector3(0.0, 0.097, 0.582),
-		"model_offset": Vector3(0.0, -0.005, -0.030),
+		"muzzle_local": Vector3(0.0, 0.097, 0.618),
+		"model_offset": Vector3(0.0, -0.004, 0.012),
 		"flash_scale": 1.55,
 		"pitch_min": 0.55,
 		"pitch_max": 0.65,
@@ -141,9 +141,12 @@ var spawn_pos: Vector3 = Vector3(-0.9, 0.0, -0.3)
 # Callback opcional da Maleta RE4: recebe (ammo_prefix: String, needed: int) -> retorna balas consumidas!
 var reserve_ammo_provider: Callable = Callable()
 
-# Estilo Project Zomboid: mantem ultima direcao escolhida fora de mira
+# Estilo Project Zomboid: mantem ultima direcao escolhida fora de mira + passos de giro mirando!
 var _facing_yaw: float = 0.0
 var _prev_aim_yaw: float = 0.0
+var _turn_yaw_vel: float = 0.0
+var _turn_in_place_dir: int = 0
+var _turn_in_place_hold: float = 0.0
 
 var model_root: Node3D
 var model_instance: Node3D
@@ -185,13 +188,15 @@ var _bs_grip_left: int = -1
 var _grip_r_val: float = 0.0
 var _grip_l_val: float = 1.0
 
-# 15 animacoes nativas gravadas no Blender 5.3 dentro de protagonist.glb
+# 17 animacoes nativas gravadas no Blender 5.3 dentro de protagonist.glb
 var _idle_anim_name: String = ""
 var _walk_anim_name: String = ""
 var _run_anim_name: String = ""
 var _crouch_idle_anim_name: String = ""
 var _crouch_walk_anim_name: String = ""
 var _aim_idle_anim_name: String = ""
+var _aim_turn_left_anim_name: String = ""
+var _aim_turn_right_anim_name: String = ""
 var _shoot_recoil_anim_name: String = ""
 var _reload_anim_name: String = ""
 var _hit_bite_anim_name: String = ""
@@ -392,6 +397,10 @@ func _setup_animations_and_skeleton(root: Node) -> void:
 				_crouch_walk_anim_name = sname
 			elif "crouch_idle" in low or ("crouch" in low and _crouch_idle_anim_name == ""):
 				_crouch_idle_anim_name = sname
+			elif "aim_turn_left" in low or "turn_left" in low:
+				_aim_turn_left_anim_name = sname
+			elif "aim_turn_right" in low or "turn_right" in low:
+				_aim_turn_right_anim_name = sname
 			elif "aim" in low:
 				_aim_idle_anim_name = sname
 			elif "recoil" in low or "shoot" in low:
@@ -1423,6 +1432,9 @@ func reset_player() -> void:
 	_bite_stagger_timer = 0.0
 	_bite_invuln_timer = 0.0
 	_aim_blend = 0.0
+	_turn_yaw_vel = 0.0
+	_turn_in_place_dir = 0
+	_turn_in_place_hold = 0.0
 	position = spawn_pos
 	velocity = Vector3.ZERO
 	if col_node:
@@ -1549,8 +1561,8 @@ func _step_fx(delta: float) -> void:
 func _update_blend_shapes(delta: float) -> void:
 	if not char_mesh:
 		return
-	var t_r := 1.0 if (is_aiming or _reload_timer > 0.0) else 0.0
-	var t_l := 1.0 if (flashlight_on and not is_dead) else 0.20
+	var t_r := 1.0 if ((is_aiming or is_using_long_gun() or _reload_timer > 0.0) and not is_dead and not is_grabbed) else 0.0
+	var t_l := 1.0 if ((is_using_long_gun() or flashlight_on) and not is_dead and not is_grabbed) else 0.18
 	var rate := clampf(11.0 * delta, 0.0, 1.0)
 	_grip_r_val = lerpf(_grip_r_val, t_r, rate)
 	_grip_l_val = lerpf(_grip_l_val, t_l, rate)
@@ -1798,6 +1810,7 @@ func step_movement(delta: float, cam_basis: Basis) -> void:
 	velocity.y = 0.0
 	move_and_slide()
 
+	var prev_body_yaw := model_root.rotation.y
 	if is_aiming and _bite_stagger_timer <= 0.1:
 		var look_vec := aim_world_point - global_position
 		look_vec.y = 0.0
@@ -1809,8 +1822,21 @@ func step_movement(delta: float, cam_basis: Basis) -> void:
 			_facing_yaw = atan2(move_dir.x, move_dir.z)
 		model_root.rotation.y = lerp_angle(model_root.rotation.y, _facing_yaw, clampf(turn_speed * delta, 0.0, 1.0))
 
-	# Atualiza foco progressivo do cone de mira (fecha parada/agachada; abre ao andar, girar rapido ou atirar!)
+	# Detecta giro no lugar enquanto mira para dar passos reais de ajuste (zero deslize no chao!)
+	var yaw_step := angle_difference(prev_body_yaw, model_root.rotation.y)
+	_turn_yaw_vel = yaw_step / maxf(delta, 0.001)
 	var horiz_speed := Vector2(velocity.x, velocity.z).length()
+	var yaw_remain := angle_difference(model_root.rotation.y, _facing_yaw)
+	if is_aiming and horiz_speed <= 0.22 and _reload_timer <= 0.0 and _bite_stagger_timer <= 0.0 and (absf(_turn_yaw_vel) > 0.35 or absf(yaw_remain) > 0.14):
+		var sgn := yaw_step if absf(yaw_step) > 0.001 else yaw_remain
+		_turn_in_place_dir = 1 if sgn >= 0.0 else -1
+		_turn_in_place_hold = 0.16
+	else:
+		_turn_in_place_hold = maxf(0.0, _turn_in_place_hold - delta)
+		if _turn_in_place_hold <= 0.0:
+			_turn_in_place_dir = 0
+
+	# Atualiza foco progressivo do cone de mira (fecha parada/agachada; abre ao andar, girar rapido ou atirar!)
 	if is_aiming and _reload_timer <= 0.0 and _bite_stagger_timer <= 0.0:
 		var yaw_delta := absf(angle_difference(_prev_aim_yaw, model_root.rotation.y))
 		_prev_aim_yaw = model_root.rotation.y
@@ -1875,6 +1901,13 @@ func _update_animation(delta: float, horiz_speed: float, sprinting: bool) -> voi
 			if _aim_blend > 0.01 or long_gun:
 				_apply_upper_body_aim_overlay(_aim_blend, _recoil_kick)
 			current_anim_label = "Mirando Agachada" if is_aiming else "Andando Agachada"
+		elif is_aiming and _turn_in_place_hold > 0.0 and _crouch_walk_anim_name != "":
+			_play_native_anim(_crouch_walk_anim_name, 0.18)
+			var cturn_spd := clampf(absf(_turn_yaw_vel) / 2.2, 0.70, 1.45)
+			anim_player.advance(delta * cturn_spd)
+			_check_step_sfx(0.80, 0.92, -6.5)
+			_apply_upper_body_aim_overlay(1.0, _recoil_kick)
+			current_anim_label = "Girando Agachada (Passos)"
 		else:
 			_play_native_anim(_crouch_idle_anim_name, 0.26)
 			anim_player.advance(delta)
@@ -1901,17 +1934,31 @@ func _update_animation(delta: float, horiz_speed: float, sprinting: bool) -> voi
 		if is_aiming:
 			var rec_name := _longgun_recoil_anim_name if (long_gun and _longgun_recoil_anim_name != "") else _shoot_recoil_anim_name
 			var aim_name := _longgun_aim_anim_name if (long_gun and _longgun_aim_anim_name != "") else _aim_idle_anim_name
+			var turn_anim := _aim_turn_left_anim_name if _turn_in_place_dir >= 0 else _aim_turn_right_anim_name
 			if _recoil_anim_timer > 0.0 and rec_name != "":
 				var restart_recoil := _recoil_just_fired
 				_recoil_just_fired = false
 				_play_native_anim(rec_name, 0.04, restart_recoil)
 				anim_player.advance(delta)
 				smooth_rate = 28.0
+			elif _turn_in_place_hold > 0.0 and turn_anim != "":
+				# Passos reais de pivo ao girar mirando (zero deslize no chao!)
+				_play_native_anim(turn_anim, 0.16)
+				var turn_spd := clampf(absf(_turn_yaw_vel) / 2.2, 0.85, 1.85)
+				anim_player.advance(delta * turn_spd)
+				_check_step_sfx(0.88, 1.02, -6.0)
+				_apply_upper_body_aim_overlay(1.0, _recoil_kick)
+				smooth_rate = 14.0
 			else:
 				_play_native_anim(aim_name, 0.24)
 				anim_player.advance(delta)
 				smooth_rate = 11.0
-			current_anim_label = "Disparando!" if _recoil_kick > 0.2 else ("FOCO CRÍTICO!" if aim_focus >= FOCUS_CRIT_THRESHOLD else "Focando Mira...")
+			if _recoil_kick > 0.2:
+				current_anim_label = "Disparando!"
+			elif _turn_in_place_hold > 0.0 and turn_anim != "":
+				current_anim_label = "Girando Mira (Passos)"
+			else:
+				current_anim_label = "FOCO CRÍTICO!" if aim_focus >= FOCUS_CRIT_THRESHOLD else "Focando Mira..."
 		else:
 			var idle_name := _longgun_idle_anim_name if (long_gun and _longgun_idle_anim_name != "") else _idle_anim_name
 			_play_native_anim(idle_name, 0.26)
@@ -1970,6 +2017,8 @@ func get_diagnostics() -> Dictionary:
 		"death_fall_anim": _death_fall_anim_name,
 		"longgun_idle_anim": _longgun_idle_anim_name,
 		"longgun_aim_anim": _longgun_aim_anim_name,
+		"aim_turn_left_anim": _aim_turn_left_anim_name,
+		"aim_turn_right_anim": _aim_turn_right_anim_name,
 		"grab_struggle_anim": _grab_struggle_anim_name,
 		"shove_push_anim": _shove_push_anim_name,
 	}

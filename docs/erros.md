@@ -321,6 +321,19 @@ Todo novo erro adicionado a este arquivo deve seguir exatamente os campos abaixo
 
 ---
 
+### `ERR-029` — Mão esquerda pronada na arma longa, deslize dos pés ao girar mirando e balanço lateral `20.4°` do tronco andando (`PG-PS1-09`)
+- **Data:** `2026-12-09`
+- **Categoria:** `3D/Gameplay/Animation`
+- **Sintoma:** (1) Segurando Rifle M4 ou Escopeta Cano Duplo, a coronha entrava `~5 cm` atrás do ombro e a mão esquerda ficava com a palma virada para baixo (ou dedos sobressaindo fora da telha da escopeta); (2) ao girar o mouse parado mirando, Miriam girava como estátua deslizando as botas no concreto; (3) caminhando em `Walk_Female`, o peito (`Spine2`) oscilava `20.4°` para a esquerda e direita a cada passo.
+- **Causa Raiz:** `target_rh.y = sh_r.y - 0.220 m` não compensava o comprimento real da coronha (`0.265–0.284 m`), o 2-bone IK do braço esquerdo não supinava o antebraço (`l_palm_in_lf`) nem deslocava o punho para `+X` de modo a centralizar a palma sob o cano; `Aim_Idle`/`LongGun_Aim` tinham pernas estáticas sem estado *turn-in-place*; e `bake_mocap("Walking")` somava rotação yaw artificial sobre um mocap Mixamo que já tinha torção lateral.
+- **Solução:**
+  1. Medir o `bbox` real de `rifle.glb`/`shotgun.glb` e a normal real da palma de `mixamorig:LeftHand` (`Basis` vs `GripLeft`) no Blender 5.3; calibrar `LongGun_Aim` com postura bladed (`Hips = -32°`), soleira da coronha `+0.010 m` à frente da junta do ombro direito, supinação real via `align_left_hand_palm` (`lh_palm_up_y = +0.86`) e punho deslocado `+0.058 m` em `+X` para encaixar a palma exatamente embaixo do guarda-mão / telha de madeira.
+  2. Gravar `Aim_Turn_Left` e `Aim_Turn_Right` (`17` animações NLA em `protagonist.glb`, `1562 KB`) e detectar giro parado em `player_ps1.gd` (`_turn_yaw_vel` + histerese `_turn_in_place_hold`, `aim_turn_speed = 6.8`), acionando passos reais em pé e `Crouch_Walk` proporcional ao giro agachada com overlay de mira + SFX de passos.
+  3. Estabilizar o yaw mundial de `Hips`/`Spine`/`Spine1`/`Spine2`/`Neck`/`Head` em `Walk_Female` via `rotate_bone_world_z` (reduzindo o span de `Spine2` de `20.4°` para **`1.2°`**) e travar `longgun_palm_up_ok`, `turn_in_place_ok` (em pé + agachada) e `walk_torso_stable_ok` no `--self-check` e em `testes/rodar_testes.py`.
+- **Prevenção:** Sempre medir vetores reais de palma/coronha no Blender antes de posicionar mãos em armas longas, jamais girar `model_root` parado mirando sem ciclo *turn-in-place* e manter o limite `walk_spine_yaw_span_deg <= 6.0°` no CI local.
+
+---
+
 ## Registro de Rodadas de Build, Testes e CI
 
 > Preencher abaixo a cada rodada de implementação em `preview/` ou `src/`, mesmo quando houver apenas warnings relevantes.
@@ -349,5 +362,6 @@ Todo novo erro adicionado a este arquivo deve seguir exatamente os campos abaixo
 | `PS1-R06 — 2026-12-09` | **Mortes Esqueletais Reais (Zumbi `Zombie_Death` + Miriam `Death_Fall` no chão) + Cone de Mira 3D Focável com Tiro Aleatório + HUD & Maleta Tática `6×4` RE4 (`AttacheHUD`)** | **`PG-PS1-06` APROVADO (`9.8 / 10`)**; `20/20` em `testes/rodar_testes.py` (0 erros/warnings/leaks Godot `4.4.1`) | `ERR-026` resolvido (`miriam_dead_head_y=0.26 m`, `zombie_dead_head_y=0.22 m`, `aim_cone_ok=true`, `re4_case.all_ok=true`, `heal_via_case_ok=true`, `protag=1430 KB`, `zumbi=1871 KB`, 8 renders OpenGL3). |
 | `PS1-R07 — 2026-12-09` | **Retrato de Vida com Sangue Progressivo (Referência) + 11 Ícones Ilustrados na Maleta RE4 `8×5` + 3 Armas 3D no Meshy (Glock, Rifle M4, Escopeta Cano Duplo) + Ragdoll Físico Real no Zumbi** | **`PG-PS1-07` APROVADO (`9.8 / 10`)**; `20/20` em `testes/rodar_testes.py` (0 erros/warnings/leaks Godot `4.4.1`) | `ERR-027` resolvido (`armas=3/3`, `retratos=4/4`, `icones=11/11` com `halo=0`, `ragdoll=11b(0.10–0.12 m)`, `Miriam=0.26 m`, `RE4(8×5)=OK`, 8 renders OpenGL3). |
 | `PS1-R08 — 2026-12-09` | **6 Melhorias Aprovadas (Cone Lento/Fixo/Estilizado + HUD Minimalista Só Rosto + Poses Rifle/Escopeta no Blender 5.3 + Agarrão Zumbi com Anel `[E] AFASTAR`, `15` Anims NLA)** | **`PG-PS1-08` APROVADO (`9.9 / 10`)**; `20/20` em `testes/rodar_testes.py` (0 erros/warnings/leaks Godot `4.4.1`) | `ERR-028` resolvido (`anims=15`, `protag=1523 KB`, `slow_focus_ok`, `cone_stable_ok`, `longgun_poses_ok`, `grapple_struggle_ok`, `hud_clean_ok`, 8 renders OpenGL3). |
+| `PS1-R09 — 2026-12-09` | **Coronha na Frente do Ombro + Palma Esquerda Supinada sob Guarda-Mão/Telha + Passos de Giro Mirando (`Aim_Turn_Left`/`Right` + Agachada) + Caminhada Estável (`1.2°` yaw, `17` Anims NLA)** | **`PG-PS1-09` APROVADO (`9.8 / 10`)**; `20/20` em `testes/rodar_testes.py` (0 erros/warnings/leaks Godot `4.4.1`) | `ERR-029` resolvido (`anims=17`, `protag=1562 KB`, `longgun_lh_palm_up_y=0.86`, `turn_in_place_ok=true`, `walk_spine_yaw_span_deg=1.2°`, 8 renders OpenGL3). |
 
-*(Adicione novos blocos `ERR-029`... acima desta tabela sempre que surgir um defeito real durante o desenvolvimento ou CI.)*
+*(Adicione novos blocos `ERR-030`... acima desta tabela sempre que surgir um defeito real durante o desenvolvimento ou CI.)*
