@@ -397,6 +397,18 @@ Todo novo erro adicionado a este arquivo deve seguir exatamente os campos abaixo
 
 ---
 
+### `ERR-035` — Aspecto "Playmobil" no bloco liso da mão e listras escuras artificiais na 1ª tentativa de sulcos (`PG-PS1-15`)
+- **Data:** `2026-12-09`
+- **Categoria:** `3D/Hands/UV/QA`
+- **Sintoma:** (1) Embora o bloco unido PS1 de `PG-PS1-14` tivesse resolvido o "garfo" e as penetrações, a silhueta lisa sem divisão entre dedos parecia mão de "Playmobil"; (2) na 1ª iteração de marcação dos dedos, usar UV sombreado a `0.68×` da luminância da pele, bandas largas (`22%/78%`) e faces flat (`f.smooth = False`) gerou 3 listras marrom-escuras artificiais nos close-ups 1:1.
+- **Causa Raiz:** Um bloco sem ondulação geométrica nem escadinha natural de comprimento dos dedos perde leitura anatômica de perto; por outro lado, vincos com contraste forte demais (`< 0.78×`) e normais quebradas (`smooth = False`) viram faixas pintadas na textura *nearest* PS1. Além disso, o eixo `r = f.cross(u)` inverte o sinal de `Z` entre mão esquerda (`+1`) e direita (`-1`), exigindo `z_sign` para alinhar indicador→mindinho corretamente em ambos os lados.
+- **Solução:**
+  1. Em `tools/rebuild_hands_blender.py`: evoluir `build_ps1_finger_block(..., n_fingers=4|3)` para esculpir um **perfil contínuo fechado com lóbulos arredondados individuais** (4 dedos na mão esquerda, 3 na mão direita ao lado do indicador no gatilho), sulcos geométricos de `~48–50%` com bandas estreitas (`11%/89%`, `f.smooth = True`), comprimentos naturais escalonados (`[+0.001, +0.0065, +0.0015, -0.0105]` esquerda; `[+0.005, +0.0005, -0.0095]` direita com `z_sign`) e pontas arredondadas individuais.
+  2. Implementar `find_skin_and_crease_uvs(skin_uvs, mesh_obj)` buscando na própria textura da Miriam um pixel de pele pêssego levemente sombreado (`target = 0.86×`, faixa estrita `0.78..0.91×`) aplicado apenas no fundo estreito dos sulcos, mantendo `protagonist.glb` em `1750 KB <= 2 MB` (`9097` verts) e `[FOREND FIT] shotgun=0, rifle=0`.
+- **Prevenção:** Manter a luminância de `crease_uv` sempre na faixa `0.78..0.92×` em relação ao `skin_uv` base, com `f.smooth = True` e inspeção visual em recortes 1:1 reais antes de qualquer revisão.
+
+---
+
 ## Registro de Rodadas de Build, Testes e CI
 
 > Preencher abaixo a cada rodada de implementação em `preview/` ou `src/`, mesmo quando houver apenas warnings relevantes.
@@ -431,5 +443,6 @@ Todo novo erro adicionado a este arquivo deve seguir exatamente os campos abaixo
 | `PS1-R12 — 2026-12-09` | **Pegada no Cano (Rifle/Escopeta) + Postura Feminina + Lanterna Lateral + Zero Clipping Agachada + `Zombie_Eat` no Torso Caído + Mecânica de Barulho 3D & Furtividade** | **`PG-PS1-12` APROVADO (`9.6 / 10`)**; `20/20` em `testes/rodar_testes.py` (`armIntegrity=OK(flips=0,max=28.7°)`, `barrelGrip=0.34m`, `crouchClear=OK`, `noiseStealth=OK`, `zombieEat=OK`) | `ERR-032` resolvido (IK analítico sem singularidade em `90°`, `R_FL_IN_LH` lateral, `+12.5 cm` folga na coxa, `Zombie_Eat` + `death_banner` no topo, `CHASE` estável em cooldown, `.blend` editável + 8 painéis close-up + 8 renders OpenGL3). |
 | `PS1-R13 — 2026-12-09` | **Encaixe Geométrico Exato da Escopeta & Rifle (`T_pistol_w` + `LH_GRIP_CENTER_IN_LH`, Zero Vão na Telha, Zero Clipping no Ombro, Pistol Grip & `Weapon_Refs` no `.blend`)** | **`PG-PS1-13` APROVADO (`9.7 / 10`)**; `20/20` em `testes/rodar_testes.py` (`anims=33`, `protag=1725KB`, `barrelGrip=0.38m`, `forend_palm_err<=0.025m`, `palmZ=+0.96`) | `ERR-033` resolvido (palma esquerda colada na telha/guarda-mão nas 14 anims de arma longa incl. *low-ready*, coronha encostada sem rasgar a manga, `Shotgun_Ref`/`Rifle_Ref` no `miriam_editable.blend` + 8 close-ups + 8 renders OpenGL3). |
 | `PS1-R14 — 2026-12-09` | **Mãos Estilizadas PS1/Signalis em Bloco Unido (`GripForend` U `84°`) + Pulso Reto na Lanterna (`13°–21°`) + Trava Geométrica `0` Vértices Penetrando Telha/Trilho** | R1 `7.8` (reprovado em recorte 1:1) → **R2 `PG-PS1-14` APROVADO (`9.6 / 10`)**; `20/20` em `testes/rodar_testes.py` (`protag=1707KB`, `[FOREND FIT] shotgun=0, rifle=0`, `wristBend<=21.4°`) | `ERR-034` resolvido (zero efeito garfo, zero dedo penetrando madeira/trilho, zero pulso quebrado na lanterna, 6 recortes 1:1 validados + 8 renders OpenGL3). |
+| `PS1-R15 — 2026-12-09` | **Marcação Esculpida dos Dedinhos no Bloco PS1 (Lóbulos Contínuos, Escadinha Natural e Sulcos Pêssego Suaves `0.86×` Sem Efeito Playmobil)** | **`PG-PS1-15` APROVADO (`9.7 / 10`)**; `20/20` em `testes/rodar_testes.py` (`protag=1750KB`, `9097` verts, `[FOREND FIT] shotgun=0, rifle=0`, `wristBend<=21.4°`) | `ERR-035` resolvido (zero Playmobil, zero listras escuras artificiais, zero garfo, zero penetração em armas longas, 6 recortes 1:1 + 8 renders OpenGL3 validados). |
 
-*(Adicione novos blocos `ERR-035`... acima desta tabela sempre que surgir um defeito real durante o desenvolvimento ou CI.)*
+*(Adicione novos blocos `ERR-036`... acima desta tabela sempre que surgir um defeito real durante o desenvolvimento ou CI.)*

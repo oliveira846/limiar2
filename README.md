@@ -2,7 +2,7 @@
 
 *Survival horror* isométrico 2D em **Hi-Bit HD Pixel Art** (`960×540` *full-bleed* próximo, tiles `144×72`, protagonista `160×160` com `150 px` úteis e paleta fixa de `64` cores, Godot `4.4.1-stable`, `gl_compatibility`, Web Single-Threaded + PC + Mobile), estruturado com o **Kit de Workflow Multi-IA** (`AGENTS.md`, `CLAUDE.md`, `.agents/`, `.claude/`, `DOCUMENTOS/`, `testes/`).
 
-> **Estado Atual:** **Fase 0 — Direção de Arte (`preview/`)** com o **Preview 3D Low-Poly PS1 / Project Zomboid / RE4 jogável** (`preview/ps1_3d_preview/`, aprovado no `PG-PS1-14`: **`9.6/10`** em recortes 1:1 — **33 animações NLA autocontidas com mocap real dos 3 Packs do Mixamo**, **mãos estilizadas PS1/Signalis em bloco unido + polegar (`GripRight`/`GripLeft`/`GripForend`) sem efeito garfo nem penetração na Escopeta/Rifle M4 (`[FOREND FIT] = 0`)**, **lanterna com pulso reto (`13°–21°`) e zero clipping na coxa ao agachar**, **zumbi caminhando e devorando o corpo da Miriam quando ela cai (`Zombie_Eat`)**, **mecânica de barulho 3D e furtividade (`PATRULHA → INVESTIGAR → CAÇANDO` + ondas no piso + medidor 5 barras)**, HUD minimalista só rosto de vida, **cone de mira lento/fixo/estilizado**, **agarrão `[E] AFASTAR`**, **Maleta RE4 `8×5` (11 ícones)** e **ragdoll físico real no zumbi**) e o **Estúdio 2D Hi-Bit HD (`960×540`)** (`preview/art_bible_preview.html`, `PG-V3-01`: **`9.8/10`**), com **`20/20` testes passando**.  
+> **Estado Atual:** **Fase 0 — Direção de Arte (`preview/`)** com o **Preview 3D Low-Poly PS1 / Project Zomboid / RE4 jogável** (`preview/ps1_3d_preview/`, aprovado no `PG-PS1-15`: **`9.7/10`** em recortes 1:1 — **33 animações NLA autocontidas com mocap real dos 3 Packs do Mixamo**, **mãos PS1/PS2 com dedinhos esculpidos em bloco contínuo (`GripRight`/`GripLeft`/`GripForend`, escadinha natural e sulcos pêssego suaves sem efeito Playmobil, garfo nem penetração na Escopeta/Rifle M4 `[FOREND FIT] = 0`)**, **lanterna com pulso reto (`13°–21°`) e zero clipping na coxa ao agachar**, **zumbi caminhando e devorando o corpo da Miriam quando ela cai (`Zombie_Eat`)**, **mecânica de barulho 3D e furtividade (`PATRULHA → INVESTIGAR → CAÇANDO` + ondas no piso + medidor 5 barras)**, HUD minimalista só rosto de vida, **cone de mira lento/fixo/estilizado**, **agarrão `[E] AFASTAR`**, **Maleta RE4 `8×5` (11 ícones)** e **ragdoll físico real no zumbi**) e o **Estúdio 2D Hi-Bit HD (`960×540`)** (`preview/art_bible_preview.html`, `PG-V3-01`: **`9.8/10`**), com **`20/20` testes passando**.  
 > Nenhum código de jogo em `src/` será criado até a aprovação visual do criador.  
 > *(O estado anterior do repositório está arquivado na tag `archive/legacy-v1`.)*
 
@@ -35,7 +35,7 @@
   - [`PASSAGEM.md`](DOCUMENTOS/PASSAGEM.md) (estado atual, pronto e próximos passos — **leia primeiro**),
   - [`CONTEXTO_IA.md`](DOCUMENTOS/CONTEXTO_IA.md) (identidade, regras numeradas e changelog),
   - [`DOCUMENTO_DO_JOGO.md`](DOCUMENTOS/DOCUMENTO_DO_JOGO.md) (aprovado vs. em discussão),
-  - [`LICOES_E_ERROS.md`](DOCUMENTOS/LICOES_E_ERROS.md) (34 lições que não podem voltar),
+  - [`LICOES_E_ERROS.md`](DOCUMENTOS/LICOES_E_ERROS.md) (35 lições que não podem voltar),
   - [`prompts/`](DOCUMENTOS/prompts/) (`PROMPTS_ARTE.md` e `PROMPTS_SONS.md`).
 - [`preview/`](preview/README.md) — Preview 3D PS1/Signalis jogável (`ps1_3d_preview/`), Bíblia de Arte 2D (`art_bible_spec.md`), estúdio interativo (`art_bible_preview.html`) e `62` PNGs auditados (`assets/`).
 - [`raw_videos/`](raw_videos/) — Vídeos 1080p Chroma Blue originais da protagonista (Google Flow).
