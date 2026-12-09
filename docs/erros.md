@@ -334,6 +334,18 @@ Todo novo erro adicionado a este arquivo deve seguir exatamente os campos abaixo
 
 ---
 
+### `ERR-030` — Armadilhas de retargeting Mixamo FBX (`turn 90` *In-Place*, eixo da lanterna `fl_beam_in_lh` e compensação `-36°` em agachamento mocap) (`PG-PS1-10`)
+- **Data:** `2026-12-09`
+- **Categoria:** `3D/Animation/Pipeline`
+- **Sintoma:** Na 1ª execução do retargeting dos 3 Packs Mixamo (`Pro_Rifle_Pack`, `Pistol_Handgun_Locomotion_Pack`, `Female_Locomotion_Pack`) em `tools/apply_mixamo_mocap_blender.py`: (1) `Aim_Turn_Left`/`Right` reportavam `src_turn=+0.0deg` porque o loop fechava o último frame no frame `0` antes de descontar os `±90°`; (2) `aim_flashlight_fwd_z` caiu para `0.0` por usar vetor fixo em vez da projeção rest-pose de `(0, -1, 0)`; (3) `crouch_aim_pistol_y` subiu para `+0.26` porque a compensação `-36°` do antigo `Crouch_Idle` procedural era forte demais para o tronco mais ereto de `pro_rifle/idle crouching.fbx`.
+- **Causa Raiz:** Diferenças de rest-pose entre `X Bot` e `Miriam`, fechamento prematuro de loop em clipes com *root rotation* (`±90°`) e compensação angular acoplada a uma pose procedural antiga.
+- **Solução:**
+  1. Em `tools/apply_mixamo_mocap_blender.py`, transferir todas as `16` animações de mocap via **World-Space Delta Retargeting** topológico (`R_delta_w = R_src_pose_w @ R_src_rest_w_inv`), amostrar os 4 clipes `turn 90` com `sample_loop=False` antes de descontar `-(hips_yaw - y_start)` para *In-Place* limpo, e calcular `fl_beam_in_lf`/`fl_beam_in_lh` dinamicamente a partir de `Vector((0, -1, 0))` em rest-pose (`aim_flashlight_fwd_z = 1.0`, `harries_fl_pistol_dist = 0.14 m`).
+  2. Integrar `Crouch_LongGun_Aim`, `Crouch_Turn_Left`, `Crouch_Turn_Right`, `LongGun_Walk` e `Pistol_Walk` nativos em `player_ps1.gd` (`22` animações NLA em `protagonist.glb`, `1539 KB`) e recalibrar a compensação de mira agachada para `-14°` (`crouch_aim_pistol_y = -0.10`, `z = 0.98`).
+- **Prevenção:** Nunca amostrar clipes *root-rotation* com `loop=True` antes do desconto de yaw, derivar vetores de acessório (`fl_beam_in_lh`, `l_palm_in_lf`) do rest-pose real do esqueleto destino e manter a validação automática de todas as `22` animações no `--self-check` e `testes/rodar_testes.py`.
+
+---
+
 ## Registro de Rodadas de Build, Testes e CI
 
 > Preencher abaixo a cada rodada de implementação em `preview/` ou `src/`, mesmo quando houver apenas warnings relevantes.
@@ -363,5 +375,6 @@ Todo novo erro adicionado a este arquivo deve seguir exatamente os campos abaixo
 | `PS1-R07 — 2026-12-09` | **Retrato de Vida com Sangue Progressivo (Referência) + 11 Ícones Ilustrados na Maleta RE4 `8×5` + 3 Armas 3D no Meshy (Glock, Rifle M4, Escopeta Cano Duplo) + Ragdoll Físico Real no Zumbi** | **`PG-PS1-07` APROVADO (`9.8 / 10`)**; `20/20` em `testes/rodar_testes.py` (0 erros/warnings/leaks Godot `4.4.1`) | `ERR-027` resolvido (`armas=3/3`, `retratos=4/4`, `icones=11/11` com `halo=0`, `ragdoll=11b(0.10–0.12 m)`, `Miriam=0.26 m`, `RE4(8×5)=OK`, 8 renders OpenGL3). |
 | `PS1-R08 — 2026-12-09` | **6 Melhorias Aprovadas (Cone Lento/Fixo/Estilizado + HUD Minimalista Só Rosto + Poses Rifle/Escopeta no Blender 5.3 + Agarrão Zumbi com Anel `[E] AFASTAR`, `15` Anims NLA)** | **`PG-PS1-08` APROVADO (`9.9 / 10`)**; `20/20` em `testes/rodar_testes.py` (0 erros/warnings/leaks Godot `4.4.1`) | `ERR-028` resolvido (`anims=15`, `protag=1523 KB`, `slow_focus_ok`, `cone_stable_ok`, `longgun_poses_ok`, `grapple_struggle_ok`, `hud_clean_ok`, 8 renders OpenGL3). |
 | `PS1-R09 — 2026-12-09` | **Coronha na Frente do Ombro + Palma Esquerda Supinada sob Guarda-Mão/Telha + Passos de Giro Mirando (`Aim_Turn_Left`/`Right` + Agachada) + Caminhada Estável (`1.2°` yaw, `17` Anims NLA)** | **`PG-PS1-09` APROVADO (`9.8 / 10`)**; `20/20` em `testes/rodar_testes.py` (0 erros/warnings/leaks Godot `4.4.1`) | `ERR-029` resolvido (`anims=17`, `protag=1562 KB`, `longgun_lh_palm_up_y=0.86`, `turn_in_place_ok=true`, `walk_spine_yaw_span_deg=1.2°`, 8 renders OpenGL3). |
+| `PS1-R10 — 2026-12-09` | **Integração Completa de 3 Packs de Mocap Real do Mixamo (`Pro_Rifle`, `Pistol`, `Female` → `22` Anims NLA via World-Space Retargeting `tools/apply_mixamo_mocap_blender.py`)** | **`PG-PS1-10` APROVADO (`9.8 / 10`)**; `20/20` em `testes/rodar_testes.py` (0 erros/warnings/leaks Godot `4.4.1`) | `ERR-030` resolvido (`anims=22`, `protag=1539 KB`, `walkYaw=0.7°`, `walk/run_fsep=0.18/0.16 m`, `Harries=0.14 m`, `palm_up=0.86`, `Crouch_LongGun_Aim`, `Crouch_Turn_Left/Right`, `Death_Fall` mocap `0.26 m`, 8 renders OpenGL3). |
 
-*(Adicione novos blocos `ERR-030`... acima desta tabela sempre que surgir um defeito real durante o desenvolvimento ou CI.)*
+*(Adicione novos blocos `ERR-031`... acima desta tabela sempre que surgir um defeito real durante o desenvolvimento ou CI.)*

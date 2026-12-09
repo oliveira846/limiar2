@@ -449,7 +449,7 @@ def check_ps1_3d_preview(tr: TestRunner) -> None:
             proc.returncode == 0
             and ("RESULTADO:PASSOU" in out)
             and bool(diag.get("bones_resolved", False))
-            and anim_count >= 17
+            and anim_count >= 22
             and weapons_loaded == 3
             and weapon_switch_ok
             and slow_focus_ok

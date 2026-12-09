@@ -188,13 +188,17 @@ var _bs_grip_left: int = -1
 var _grip_r_val: float = 0.0
 var _grip_l_val: float = 1.0
 
-# 17 animacoes nativas gravadas no Blender 5.3 dentro de protagonist.glb
+# 22 animacoes nativas gravadas no Blender 5.3 (16 mocap Mixamo real + 6 combate/agarrao)
 var _idle_anim_name: String = ""
 var _walk_anim_name: String = ""
 var _run_anim_name: String = ""
 var _crouch_idle_anim_name: String = ""
 var _crouch_walk_anim_name: String = ""
+var _crouch_longgun_aim_anim_name: String = ""
+var _crouch_turn_left_anim_name: String = ""
+var _crouch_turn_right_anim_name: String = ""
 var _aim_idle_anim_name: String = ""
+var _pistol_walk_anim_name: String = ""
 var _aim_turn_left_anim_name: String = ""
 var _aim_turn_right_anim_name: String = ""
 var _shoot_recoil_anim_name: String = ""
@@ -203,6 +207,7 @@ var _hit_bite_anim_name: String = ""
 var _death_fall_anim_name: String = ""
 var _longgun_idle_anim_name: String = ""
 var _longgun_aim_anim_name: String = ""
+var _longgun_walk_anim_name: String = ""
 var _longgun_recoil_anim_name: String = ""
 var _grab_struggle_anim_name: String = ""
 var _shove_push_anim_name: String = ""
@@ -383,12 +388,22 @@ func _setup_animations_and_skeleton(root: Node) -> void:
 					anim.loop_mode = Animation.LOOP_NONE
 				else:
 					anim.loop_mode = Animation.LOOP_LINEAR
-			if "longgun_idle" in low:
+			if "crouch_longgun_aim" in low:
+				_crouch_longgun_aim_anim_name = sname
+			elif "crouch_turn_left" in low:
+				_crouch_turn_left_anim_name = sname
+			elif "crouch_turn_right" in low:
+				_crouch_turn_right_anim_name = sname
+			elif "longgun_idle" in low:
 				_longgun_idle_anim_name = sname
 			elif "longgun_aim" in low:
 				_longgun_aim_anim_name = sname
+			elif "longgun_walk" in low:
+				_longgun_walk_anim_name = sname
 			elif "longgun_recoil" in low:
 				_longgun_recoil_anim_name = sname
+			elif "pistol_walk" in low:
+				_pistol_walk_anim_name = sname
 			elif "grab_struggle" in low or "struggle" in low:
 				_grab_struggle_anim_name = sname
 			elif "shove_push" in low or "shove" in low:
@@ -1606,7 +1621,7 @@ func _apply_upper_body_aim_overlay(aim_weight: float, recoil_weight: float = 0.0
 			var q_out := q_idle.slerp(q_aim, sm_aim).normalized()
 			skeleton.set_bone_pose_rotation(bidx, q_out)
 		if is_crouching and sm_aim > 0.01:
-			var comp_q := Quaternion(Vector3.RIGHT, deg_to_rad(-36.0 * sm_aim))
+			var comp_q := Quaternion(Vector3.RIGHT, deg_to_rad(-14.0 * sm_aim))
 			for arm_bidx in [_r_arm_idx, _l_arm_idx]:
 				if arm_bidx < 0:
 					continue
@@ -1633,7 +1648,7 @@ func _apply_upper_body_aim_overlay(aim_weight: float, recoil_weight: float = 0.0
 		skeleton.set_bone_pose_rotation(bidx, cur_q.slerp(target_q, smooth_w).normalized())
 
 	if is_crouching:
-		var comp_q2 := Quaternion(Vector3.RIGHT, deg_to_rad(-36.0 * smooth_w))
+		var comp_q2 := Quaternion(Vector3.RIGHT, deg_to_rad(-14.0 * smooth_w))
 		for arm_bidx in [_r_arm_idx, _l_arm_idx]:
 			if arm_bidx < 0:
 				continue
@@ -1893,6 +1908,9 @@ func _update_animation(delta: float, horiz_speed: float, sprinting: bool) -> voi
 	var long_gun := is_using_long_gun()
 
 	if is_crouching:
+		var cturn_anim := (_crouch_turn_left_anim_name if _turn_in_place_dir >= 0 else _crouch_turn_right_anim_name)
+		if cturn_anim == "":
+			cturn_anim = _crouch_walk_anim_name
 		if horiz_speed > 0.18:
 			_play_native_anim(_crouch_walk_anim_name, 0.24)
 			var spd := clampf(horiz_speed / maxf(crouch_speed, 0.1), 0.65, 1.25)
@@ -1901,13 +1919,20 @@ func _update_animation(delta: float, horiz_speed: float, sprinting: bool) -> voi
 			if _aim_blend > 0.01 or long_gun:
 				_apply_upper_body_aim_overlay(_aim_blend, _recoil_kick)
 			current_anim_label = "Mirando Agachada" if is_aiming else "Andando Agachada"
-		elif is_aiming and _turn_in_place_hold > 0.0 and _crouch_walk_anim_name != "":
-			_play_native_anim(_crouch_walk_anim_name, 0.18)
-			var cturn_spd := clampf(absf(_turn_yaw_vel) / 2.2, 0.70, 1.45)
+		elif is_aiming and _turn_in_place_hold > 0.0 and cturn_anim != "":
+			_play_native_anim(cturn_anim, 0.16)
+			var cturn_spd := clampf(absf(_turn_yaw_vel) / 2.0, 0.75, 1.65)
 			anim_player.advance(delta * cturn_spd)
 			_check_step_sfx(0.80, 0.92, -6.5)
 			_apply_upper_body_aim_overlay(1.0, _recoil_kick)
 			current_anim_label = "Girando Agachada (Passos)"
+		elif is_aiming and long_gun and _crouch_longgun_aim_anim_name != "":
+			# Mocap real dedicado de mira agachada com Rifle/Escopeta (coronha no ombro + palma esquerda supinada!)
+			_play_native_anim(_crouch_longgun_aim_anim_name, 0.22)
+			anim_player.advance(delta)
+			if _recoil_kick > 0.05:
+				_apply_upper_body_aim_overlay(1.0, _recoil_kick)
+			current_anim_label = "Disparando Agachada!" if _recoil_kick > 0.2 else "Mira Agachada"
 		else:
 			_play_native_anim(_crouch_idle_anim_name, 0.26)
 			anim_player.advance(delta)
@@ -1919,11 +1944,22 @@ func _update_animation(delta: float, horiz_speed: float, sprinting: bool) -> voi
 
 	if horiz_speed > 0.20:
 		var target_anim := _run_anim_name if sprinting else _walk_anim_name
-		_play_native_anim(target_anim, 0.24)
+		var native_aim_walk := false
+		if not sprinting:
+			if long_gun and _longgun_walk_anim_name != "":
+				target_anim = _longgun_walk_anim_name
+				native_aim_walk = is_aiming
+			elif is_aiming and (not long_gun) and _pistol_walk_anim_name != "":
+				target_anim = _pistol_walk_anim_name
+				native_aim_walk = true
+		_play_native_anim(target_anim, 0.22)
 		var speed_scale := clampf(horiz_speed / (run_speed if sprinting else walk_speed), 0.60, 1.25)
 		anim_player.advance(delta * speed_scale)
 		_check_step_sfx(1.02 if sprinting else 0.94, 1.14 if sprinting else 1.06, 2.0 if sprinting else 0.0)
-		if _aim_blend > 0.01 or long_gun:
+		if native_aim_walk:
+			if _recoil_kick > 0.05:
+				_apply_upper_body_aim_overlay(1.0, _recoil_kick)
+		elif _aim_blend > 0.01 or long_gun:
 			_apply_upper_body_aim_overlay(_aim_blend, _recoil_kick)
 		smooth_rate = 24.0 if _recoil_kick > 0.15 else 13.0
 		if _recoil_kick > 0.2:

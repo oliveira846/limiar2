@@ -595,7 +595,7 @@ func _process_capture_sequence(_delta: float) -> void:
 			_capture_stage = 3
 			_capture_frame = 0
 	elif _capture_stage == 3:
-		# Cena 4: RIFLE M4 (Meshy 3D) agachada mirando duas maos (coronha no ombro + mao esquerda no guarda-mao, Preview 3)!
+		# Cena 4: RIFLE M4 (Meshy 3D) agachada mirando com MOCAP REAL dedicado (Crouch_LongGun_Aim)!
 		if _capture_frame == 1:
 			_closeup_cam = true
 			_dither_on = true
@@ -609,7 +609,8 @@ func _process_capture_sequence(_delta: float) -> void:
 			player.set_aim_target(aim_pt)
 			var look_v := aim_pt - player.global_position
 			player.set_facing_yaw(atan2(look_v.x, look_v.z))
-			player.play_pose_for_capture(player._crouch_idle_anim_name, 0.0, true, 0.0)
+			var c_aim_name := player._crouch_longgun_aim_anim_name if player._crouch_longgun_aim_anim_name != "" else player._crouch_idle_anim_name
+			player.play_pose_for_capture(c_aim_name, 0.20, c_aim_name == player._crouch_idle_anim_name, 0.0)
 			camera.position = player.global_position + Vector3(1.15, 1.48, 2.55)
 			camera.look_at(player.global_position + Vector3(0.22, 0.80, 0.14), Vector3.UP)
 			if hud:
@@ -619,7 +620,8 @@ func _process_capture_sequence(_delta: float) -> void:
 			player.sync_equipment_rigs(1.0, true)
 			player.try_shoot()
 			player.aim_focus = 0.95
-			player.play_pose_for_capture(player._crouch_idle_anim_name, 0.0, true, 0.75)
+			var c_aim_name2 := player._crouch_longgun_aim_anim_name if player._crouch_longgun_aim_anim_name != "" else player._crouch_idle_anim_name
+			player.play_pose_for_capture(c_aim_name2, 0.20, c_aim_name2 == player._crouch_idle_anim_name, 0.0)
 			_sync_hud_now(0.0)
 		if _capture_frame == 6:
 			player.sync_equipment_rigs(1.0, true)
@@ -722,7 +724,7 @@ func _process_capture_sequence(_delta: float) -> void:
 			player.play_death_pose_for_capture(1.40)
 			if zombie:
 				zombie.reset_zombie()
-				zombie.position = Vector3(0.45, 0.0, -0.35)
+				zombie.position = Vector3(0.25, 0.0, -0.35)
 				zombie.model_root.rotation.y = -1.75
 				if zombie.anim_player and zombie._walk_anim_name != "":
 					zombie.anim_player.play(zombie._walk_anim_name, 0.0)
@@ -737,7 +739,7 @@ func _process_capture_sequence(_delta: float) -> void:
 		if _capture_frame == 3:
 			player.sync_equipment_rigs(1.0, true)
 			if zombie:
-				zombie.trigger_ragdoll_for_capture(Vector3(0.75, 0.0, -0.35), 1.35)
+				zombie.trigger_ragdoll_for_capture(Vector3(0.45, 0.0, -0.25), 0.95)
 		if _capture_frame > 3 and zombie:
 			zombie.step_zombie(1.0 / 60.0)
 			_sync_hud_now(1.0 / 60.0)
@@ -904,9 +906,16 @@ func _run_headless_self_check() -> void:
 		player.set_aim_target(player.global_position + Vector3(3.0, 0.95, -2.0))
 		for _tc in range(6):
 			player.step_movement(0.06, Basis.IDENTITY)
-		var turned_crouch_ok := (player._turn_in_place_hold > 0.0) and (player.anim_player.current_animation == player._crouch_walk_anim_name)
+		var exp_crouch_turn_l := player._crouch_turn_left_anim_name if player._crouch_turn_left_anim_name != "" else player._crouch_walk_anim_name
+		var turned_crouch_l_ok := (player._turn_in_place_hold > 0.0) and (player.anim_player.current_animation == exp_crouch_turn_l)
+		player.set_facing_yaw(0.0)
+		player.set_aim_target(player.global_position + Vector3(-3.0, 0.95, -2.0))
+		for _tcr in range(6):
+			player.step_movement(0.06, Basis.IDENTITY)
+		var exp_crouch_turn_r := player._crouch_turn_right_anim_name if player._crouch_turn_right_anim_name != "" else player._crouch_walk_anim_name
+		var turned_crouch_r_ok := (player._turn_in_place_hold > 0.0) and (player.anim_player.current_animation == exp_crouch_turn_r)
 		player.set_crouching(false)
-		turn_in_place_ok = turned_left_ok and turned_right_ok and turned_crouch_ok
+		turn_in_place_ok = turned_left_ok and turned_right_ok and turned_crouch_l_ok and turned_crouch_r_ok
 
 		# 3. Testa Project Zomboid facing
 		var ev_rmb_up := InputEventMouseButton.new()
@@ -1068,7 +1077,7 @@ func _run_headless_self_check() -> void:
 		and bool(diag.get("has_grip_left_bs", false))
 		and bool(diag.get("bones_resolved", false))
 		and bool(diag.get("has_anim_player", false))
-		and anim_count >= 17
+		and anim_count >= 22
 		and int(diag.get("weapons_loaded", 0)) == 3
 		and weapon_switch_ok
 		and longgun_poses_ok
